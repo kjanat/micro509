@@ -4,6 +4,7 @@
 	"github-actions": {
 		"enabled": false
 	},
+	"gitIgnoredAuthors": ["114827586+autofix-ci[bot]@users.noreply.github.com"],
 	"packageRules": [
 		{
 			"matchDatasources": ["npm"],
