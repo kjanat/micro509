@@ -1169,7 +1169,8 @@ export async function importPkcs8PemOrThrow(
 	algorithm?: PrivateKeyImportInput,
 	options?: PemDecodeOptions,
 ): Promise<CryptoKey> {
-	return importPkcs8DerOrThrow(importPemBytes('pkcs8', 'PRIVATE KEY', pem, options), algorithm);
+	const der = importPemBytes('pkcs8', 'PRIVATE KEY', pem, options);
+	return await importPkcs8DerOrThrow(der, algorithm);
 }
 
 /**
