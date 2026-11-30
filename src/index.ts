@@ -166,6 +166,7 @@ export type {
 	CategorizedPemBlocks,
 	CategorizePemBlocksResult,
 	PemBlock,
+	PemDecodeOptions,
 	PemDecodeResult,
 	PemErrorCode,
 	PemFailure,

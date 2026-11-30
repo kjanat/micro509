@@ -123,6 +123,32 @@ it('rejects bundles, unsupported containers, encrypted keys, broken armor and fa
 	).toMatchObject({ details: { stage: 'algorithm', reason: 'algorithm_mismatch' } });
 });
 
+it('imports an Ed25519 PKCS#8 file with the whole-input policy', async () => {
+	const pair = await generateKeyPair({ kind: 'ed25519' });
+	const pem = await pair.exportPkcs8Pem();
+	const algorithm = { kind: 'ed25519' } as const;
+	const options = { wholeInput: true } as const;
+	const crlf = pem.replaceAll('\n', '\r\n');
+	const imported = unwrap(await importPkcs8Pem(crlf, algorithm, options));
+	const inferred = await importPkcs8PemOrThrow(crlf.trimEnd(), undefined, options);
+	const message = Uint8Array.of(1, 2, 3);
+	const signature = await crypto.subtle.sign('Ed25519', imported, message);
+	expect(await crypto.subtle.verify('Ed25519', pair.publicKey, signature, message)).toBe(true);
+	expect(inferred.algorithm.name).toBe('Ed25519');
+
+	const withPreamble = `fixture note\n${pem}`;
+	expect(await importPkcs8Pem(withPreamble, algorithm)).toMatchObject({ ok: true });
+	expect(await importPkcs8Pem(withPreamble, algorithm, options)).toMatchObject({
+		ok: false,
+		code: 'malformed',
+		details: { container: 'pkcs8', stage: 'pem', reason: 'invalid_armor' },
+	});
+	expect(await importPkcs8Pem(pem + pem, algorithm, options)).toMatchObject({
+		ok: false,
+		code: 'malformed',
+	});
+});
+
 it('reports safe stages through result.error, flattened result, OrThrow and unwrap', async () => {
 	const badBody = '-----BEGIN PRIVATE KEY-----\nAB==\n-----END PRIVATE KEY-----';
 	const badDer = pemEncode('PRIVATE KEY', Uint8Array.of(0x30, 0));

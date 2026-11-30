@@ -13,6 +13,8 @@ import {
 	splitPemBlocks,
 	splitPemBlocksOrThrow,
 } from '#micro509';
+import type { PemDecodeOptions } from '#micro509/pem';
+import { pemDecode as subpathDecode } from '#micro509/pem';
 
 describe('pem', () => {
 	it('splits mixed PEM bundles by label', async () => {
@@ -189,6 +191,65 @@ describe('pem Result forms', () => {
 		if (!bad.ok) {
 			expect(bad.code).toBe('malformed');
 		}
+	});
+});
+
+describe('whole-input PEM decoding', () => {
+	const label = 'TEST DATA';
+	const der = Uint8Array.of(1, 2, 3, 4);
+	const pem = pemEncode(label, der).replace('AQIDBA==', 'AQID\nBA==');
+	const options: PemDecodeOptions = { wholeInput: true };
+
+	it.each(['\n', '\r\n'])('accepts %j with or without a final newline', (eol) => {
+		const withNewline = pem.replaceAll('\n', eol);
+		const withoutNewline = withNewline.slice(0, -eol.length);
+		for (const input of [withNewline, withoutNewline]) {
+			expect(subpathDecode(label, input, options)).toEqual({ ok: true, value: der });
+			expect(pemDecodeOrThrow(label, input, options)).toEqual(der);
+		}
+	});
+
+	it('allows LF and CRLF in the same block', () => {
+		expect(pemDecode(label, pem.replace('\n', '\r\n'), options)).toEqual({
+			ok: true,
+			value: der,
+		});
+	});
+
+	it.each([
+		['leading text', `comment\n${pem}`],
+		['trailing text', `${pem}comment`],
+		['leading blank line', `\n${pem}`],
+		['extra final newline', `${pem}\n`],
+		['leading horizontal whitespace', ` \t${pem}`],
+		['trailing horizontal whitespace', `${pem.trimEnd()} \t\n`],
+		['leading BOM', `\uFEFF${pem}`],
+		['bare CR', pem.replaceAll('\n', '\r')],
+		['bare CR after END', `${pem.trimEnd()}\r`],
+		['concatenated blocks', pem + pem],
+		['mixed-label bundle', pem + pemEncode('PUBLIC KEY', der)],
+		['wrong label', pemEncode('PUBLIC KEY', der)],
+		['mismatched end marker', pem.replace('END TEST DATA', 'END PUBLIC KEY')],
+		['body whitespace', pem.replace('AQID', 'AQ ID')],
+		['blank body line', pem.replace('\n', '\n\n')],
+		['empty body', pemEncode(label, Uint8Array.of())],
+		['noncanonical base64', pem.replace('BA==', 'BB==')],
+	])('rejects %s', (_reason, input) => {
+		expect(pemDecode(label, input, options)).toMatchObject({ ok: false, code: 'malformed' });
+	});
+
+	it('retains the default decoder and bundle scanner behavior', () => {
+		const input = `comment\n${pem}`;
+		expect(pemDecode(label, input)).toEqual({ ok: true, value: der });
+		expect(pemDecode(label, input, { wholeInput: false })).toEqual({ ok: true, value: der });
+		expect(pemDecode(label, pemEncode(label, Uint8Array.of()))).toEqual({
+			ok: true,
+			value: Uint8Array.of(),
+		});
+		expect(splitPemBlocksOrThrow(`${input}note\n${pem}`).map((block) => block.label)).toEqual([
+			label,
+			label,
+		]);
 	});
 });
 

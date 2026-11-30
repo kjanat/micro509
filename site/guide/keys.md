@@ -132,6 +132,33 @@ console.log(category, result.code, result.details?.reason);
 
 ### PKCS#8 (private keys)
 
+For a dedicated key file, pass `{ wholeInput: true }` as the third argument to
+`importPkcs8Pem`. The file must contain one unencrypted `PRIVATE KEY` block
+with exact boundary lines and nonempty base64 lines. Each line break may be LF
+or CRLF, and the final line break is optional. A BOM, surrounding whitespace,
+extra text, or additional blocks cause the import to fail.
+
+<LiveCode data-output="deterministic">
+
+```ts
+import { generateKeyPair, importPkcs8Pem } from 'micro509/keys';
+
+const pair = await generateKeyPair({ kind: 'ed25519' });
+const keyFile = await pair.exportPkcs8Pem();
+const result = await importPkcs8Pem(
+  keyFile,
+  { kind: 'ed25519' },
+  { wholeInput: true },
+);
+if (!result.ok) throw new Error(result.code);
+console.log('Imported algorithm:', result.value.algorithm.name);
+```
+
+</LiveCode>
+
+For another known PEM label, `pemDecode(label, text, { wholeInput: true })`
+from `micro509/pem` applies the same policy and returns the decoded bytes.
+
 <LiveCode>
 
 ```ts

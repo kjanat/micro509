@@ -65,6 +65,17 @@ export function pemEncode(label: string, der: Uint8Array): string {
 /** Machine-readable failure reason for the PEM decoders. */
 export type PemErrorCode = 'malformed';
 
+/** Controls how much of the input a PEM decoder consumes. */
+export interface PemDecodeOptions {
+	/**
+	 * Require the entire input to be one PEM block of the requested label.
+	 * The BEGIN and END lines must be exact, and the body must contain only
+	 * nonempty base64 lines. Each line break may be LF or CRLF, with at most
+	 * one optional line break after END. Defaults to false.
+	 */
+	readonly wholeInput?: boolean;
+}
+
 /** Structured failure payload for PEM decoding. */
 export interface PemFailure extends Micro509Error<PemErrorCode> {
 	/** Always `false` for failures. */
@@ -88,20 +99,30 @@ export type CategorizePemBlocksResult =
 
 /**
  * Throwing core for {@linkcode pemDecode}: extracts and base64-decodes the
- * DER content from a PEM string. Text ahead of the `BEGIN` line is ignored.
- * Throws if the `BEGIN`/`END` markers don't match `label`.
+ * DER content from a PEM string. By default, text ahead of the `BEGIN` line
+ * is ignored. Throws if the input fails the selected policy or the
+ * `BEGIN`/`END` markers don't match `label`.
  *
  * @param label Expected PEM type label.
  * @param pem PEM-encoded text (may contain `\r`).
+ * @param options Set `wholeInput` to require one block with exact boundaries.
  */
-export function pemDecodeOrThrow(label: string, pem: string): Uint8Array {
-	const normalized = trimPemDocument(pem.replace(/\r\n?/g, '\n'));
+export function pemDecodeOrThrow(
+	label: string,
+	pem: string,
+	options?: PemDecodeOptions,
+): Uint8Array {
+	const wholeInput = options?.wholeInput === true;
+	const normalized = wholeInput
+		? pem.replace(/\r\n/g, '\n')
+		: trimPemDocument(pem.replace(/\r\n?/g, '\n'));
 	const lines = normalized.split('\n');
-	const begin = findPreEncapsulationBoundary(lines);
+	if (wholeInput && lines.at(-1) === '') lines.pop();
+	const begin = wholeInput ? 0 : findPreEncapsulationBoundary(lines);
 	if (
 		begin === undefined ||
-		parsePemBoundaryLine(lines[begin] ?? '', 'BEGIN') !== label ||
-		parsePemBoundaryLine(lines[lines.length - 1] ?? '', 'END') !== label ||
+		parsePemBoundaryLine(lines[begin] ?? '', 'BEGIN', wholeInput) !== label ||
+		parsePemBoundaryLine(lines.at(-1) ?? '', 'END', wholeInput) !== label ||
 		lines.length - begin < 3
 	) {
 		throwMicro509Error('malformed', `Invalid PEM for ${label}`, {
@@ -109,15 +130,16 @@ export function pemDecodeOrThrow(label: string, pem: string): Uint8Array {
 			reason: 'invalid_armor',
 		} as const);
 	}
-	const bodyLines = normalizePemBodyLines(lines.slice(begin + 1, -1));
-	if (bodyLines === undefined) {
+	const bodyLines = lines.slice(begin + 1, -1);
+	const base64Lines = wholeInput ? bodyLines : normalizePemBodyLines(bodyLines);
+	if (!base64Lines.every((line) => /^[A-Za-z0-9+/=]+$/.test(line))) {
 		throwMicro509Error('malformed', `Invalid PEM for ${label}`, {
 			stage: 'base64',
 			reason: 'invalid_base64',
 		} as const);
 	}
 	try {
-		return base64Decode(bodyLines.join(''));
+		return base64Decode(base64Lines.join(''));
 	} catch (error) {
 		rethrowIfInvariant(error);
 		throwMicro509Error('malformed', `Invalid PEM for ${label}`, {
@@ -238,22 +260,21 @@ export function categorizePemBlocksOrThrow(
 	return { certificates, certificateRequests, privateKeys, publicKeys, others };
 }
 
-function normalizePemBodyLines(lines: readonly string[]): readonly string[] | undefined {
-	const normalizedLines = lines.map((line) => line.replace(/[ \t]/g, ''));
-	const nonEmptyLines = normalizedLines.filter((line) => line !== '');
-	if (nonEmptyLines.length === 0) {
-		return [''];
-	}
-	return nonEmptyLines.every((line) => /^[A-Za-z0-9+/=]+$/.test(line)) ? nonEmptyLines : undefined;
+function normalizePemBodyLines(lines: readonly string[]): readonly string[] {
+	return lines.map((line) => line.replace(/[ \t]/g, '')).filter((line) => line !== '');
 }
 
-function parsePemBoundaryLine(line: string, kind: 'BEGIN' | 'END'): string | undefined {
+function parsePemBoundaryLine(
+	line: string,
+	kind: 'BEGIN' | 'END',
+	wholeInput = false,
+): string | undefined {
 	const prefix = `-----${kind} `;
-	const withoutSurroundingWsp = trimLwsp(line);
-	if (!withoutSurroundingWsp.startsWith(prefix) || !withoutSurroundingWsp.endsWith('-----')) {
+	const boundary = wholeInput ? line : trimLwsp(line);
+	if (!boundary.startsWith(prefix) || !boundary.endsWith('-----')) {
 		return undefined;
 	}
-	const label = withoutSurroundingWsp.slice(prefix.length, -5);
+	const label = boundary.slice(prefix.length, -5);
 	return isPemLabel(label) ? label : undefined;
 }
 
@@ -371,14 +392,15 @@ function isPemLabel(label: string): boolean {
 
 /**
  * Extracts and base64-decodes the DER content from a PEM string.
- * Text ahead of the `BEGIN` line is ignored.
+ * Text ahead of the `BEGIN` line is ignored by default. Set
+ * {@linkcode PemDecodeOptions.wholeInput} to require one complete block.
  *
  * Returns a typed failure (`code: 'malformed'`) when the `BEGIN`/`END`
- * markers don't match `label` or the body is not valid base64. For the
- * throwing form use {@linkcode pemDecodeOrThrow}.
+ * markers don't match `label`, the input fails the selected policy, or the
+ * body is not valid base64. For the throwing form use {@linkcode pemDecodeOrThrow}.
  */
-export function pemDecode(label: string, pem: string): PemDecodeResult {
-	return toPemResult(() => pemDecodeOrThrow(label, pem), 'Invalid PEM');
+export function pemDecode(label: string, pem: string, options?: PemDecodeOptions): PemDecodeResult {
+	return toPemResult(() => pemDecodeOrThrow(label, pem, options), 'Invalid PEM');
 }
 
 /**
