@@ -29,7 +29,10 @@ describe('utility domains', () => {
 			const publicImported = await keys.importSpkiPemOrThrow(publicPem, ecAlgorithm);
 			expect(await keys.exportSpkiPem(publicImported)).toBe(publicPem);
 
-			expect(() => keys.importPkcs8PemOrThrow('not a pem', ecAlgorithm)).toThrow();
+			const privateImportError: unknown = await keys
+				.importPkcs8PemOrThrow('not a pem', ecAlgorithm)
+				.catch((error: unknown) => error);
+			expect(result.isResultError(privateImportError)).toBe(true);
 			expect(() => keys.importSpkiPemOrThrow('not a pem', ecAlgorithm)).toThrow();
 		});
 

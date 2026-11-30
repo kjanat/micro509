@@ -1155,7 +1155,8 @@ export function importPkcs8Der(
  * When `algorithm` is omitted, it is inferred from the key's own
  * `privateKeyAlgorithm` (see {@linkcode importPkcs8DerOrThrow}).
  * Set `options.wholeInput` to require that the input consists of one
- * unencrypted `PRIVATE KEY` block.
+ * unencrypted `PRIVATE KEY` block. PEM decoding and key import failures
+ * reject the returned promise in either mode.
  *
  * @example
  * ```ts
@@ -1163,7 +1164,7 @@ export function importPkcs8Der(
  * const inferred = await importPkcs8PemOrThrow(pemString);
  * ```
  */
-export function importPkcs8PemOrThrow(
+export async function importPkcs8PemOrThrow(
 	pem: string,
 	algorithm?: PrivateKeyImportInput,
 	options?: PemDecodeOptions,

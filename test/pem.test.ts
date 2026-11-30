@@ -226,6 +226,8 @@ describe('whole-input PEM decoding', () => {
 		['extra final newline', `${pem}\n`],
 		['leading horizontal whitespace', ` \t${pem}`],
 		['trailing horizontal whitespace', `${pem.trimEnd()} \t\n`],
+		['whitespace after BEGIN', `${begin} \t\nAQID\nBA==\n${end}\n`],
+		['whitespace before END', `${begin}\nAQID\nBA==\n \t${end}\n`],
 		['leading BOM', `\uFEFF${pem}`],
 		['bare CR', pem.replaceAll('\n', '\r')],
 		['bare CR after END', `${pem.trimEnd()}\r`],
