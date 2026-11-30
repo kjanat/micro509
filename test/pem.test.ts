@@ -197,7 +197,9 @@ describe('pem Result forms', () => {
 describe('whole-input PEM decoding', () => {
 	const label = 'TEST DATA';
 	const der = Uint8Array.of(1, 2, 3, 4);
-	const pem = pemEncode(label, der).replace('AQIDBA==', 'AQID\nBA==');
+	const begin = `-----BEGIN ${label}-----`;
+	const end = `-----END ${label}-----`;
+	const pem = `${begin}\nAQID\nBA==\n${end}\n`;
 	const options: PemDecodeOptions = { wholeInput: true };
 
 	it.each(['\n', '\r\n'])('accepts %j with or without a final newline', (eol) => {
@@ -210,7 +212,8 @@ describe('whole-input PEM decoding', () => {
 	});
 
 	it('allows LF and CRLF in the same block', () => {
-		expect(pemDecode(label, pem.replace('\n', '\r\n'), options)).toEqual({
+		const mixed = `${begin}\r\nAQID\nBA==\r\n${end}\n`;
+		expect(pemDecode(label, mixed, options)).toEqual({
 			ok: true,
 			value: der,
 		});
@@ -231,7 +234,7 @@ describe('whole-input PEM decoding', () => {
 		['wrong label', pemEncode('PUBLIC KEY', der)],
 		['mismatched end marker', pem.replace('END TEST DATA', 'END PUBLIC KEY')],
 		['body whitespace', pem.replace('AQID', 'AQ ID')],
-		['blank body line', pem.replace('\n', '\n\n')],
+		['blank body line', `${begin}\n\nAQID\nBA==\n${end}\n`],
 		['empty body', pemEncode(label, Uint8Array.of())],
 		['noncanonical base64', pem.replace('BA==', 'BB==')],
 	])('rejects %s', (_reason, input) => {
