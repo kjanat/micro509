@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `importPrivateKeyPem` and `importPrivateKeyPemOrThrow` take a third
+  `options` argument of the new type `PrivateKeyPemImportOptions`. With
+  `{ extractable: false }` they return a private key that
+  `crypto.subtle.exportKey` refuses.
+
 ## [0.19.2] - 2026-12-01
 
 Every key import wrapper reports malformed input through its returned promise.

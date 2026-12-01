@@ -2,7 +2,9 @@
  * WebCrypto key generation plus import/export for PKCS#1, PKCS#8, SEC1, SPKI, and JWK.
  *
  * Supports RSA (PKCS#1v1.5, PSS, and OAEP), ECDSA (P-256, P-384, P-521), and Ed25519 keys.
- * All functions use the WebCrypto API and return extractable keys.
+ * All functions use the WebCrypto API and return extractable keys, except
+ * {@linkcode importPrivateKeyPem} and {@linkcode importPrivateKeyPemOrThrow} called with
+ * `{ extractable: false }`.
  *
  * @example
  * ```ts
@@ -193,6 +195,16 @@ export type PublicKeyImportInput = ImportRsaKeyInput | ImportEcKeyInput | Import
 
 /** Algorithm descriptor for private key import functions. Same shape as {@linkcode PublicKeyImportInput}. */
 export type PrivateKeyImportInput = PublicKeyImportInput;
+
+/** Options for {@linkcode importPrivateKeyPemOrThrow} and {@linkcode importPrivateKeyPem}. */
+export interface PrivateKeyPemImportOptions {
+	/**
+	 * Whether `crypto.subtle.exportKey` may export the returned private key. Defaults to `true`.
+	 * A non-extractable key still signs or decrypts. {@linkcode derivePublicKey} and the export
+	 * functions refuse it.
+	 */
+	readonly extractable?: boolean;
+}
 
 /** PBES2 encryption options for the encrypted PKCS#8 export/import functions. */
 export interface EncryptedPkcs8Options {
@@ -980,11 +992,14 @@ export function importSpkiPem(
  *
  * Without `algorithm`, existing inference applies (RSA defaults to PKCS#1v1.5/SHA-256).
  * An explicit descriptor additionally asserts key family/curve and selects RSA padding/hash.
+ * Pass `{ extractable: false }` as `options` to get a key that `crypto.subtle.exportKey` refuses.
  */
 export async function importPrivateKeyPemOrThrow(
 	pem: string,
 	algorithm?: PrivateKeyImportInput,
+	options?: PrivateKeyPemImportOptions,
 ): Promise<CryptoKey> {
+	const extractable = options?.extractable ?? true;
 	assertRuntimeImportKind(algorithm, true);
 	const blocks = importStage(undefined, 'pem', 'invalid_armor', () =>
 		splitPemTextBlocksOrThrow(pem),
@@ -1011,15 +1026,27 @@ export async function importPrivateKeyPemOrThrow(
 	if (legacy.headers.size > 0) throwImportFailure(container, 'container', 'encrypted_key');
 	switch (block.label) {
 		case 'PRIVATE KEY':
-			return await importPkcs8PemOrThrow(block.pem, algorithm);
+			return await importPkcs8DerKey(
+				importPemBytes('pkcs8', 'PRIVATE KEY', block.pem),
+				algorithm,
+				extractable,
+			);
 		case 'RSA PRIVATE KEY':
 			if (algorithm !== undefined && algorithm.kind !== 'rsa')
 				throwImportFailure('pkcs1', 'algorithm', 'algorithm_mismatch');
-			return await importPkcs1PemOrThrow(block.pem, algorithm);
+			return await importPkcs1DerKey(
+				importPemBytes('pkcs1', 'RSA PRIVATE KEY', block.pem),
+				algorithm ?? { kind: 'rsa' },
+				extractable,
+			);
 		case 'EC PRIVATE KEY':
 			if (algorithm !== undefined && algorithm.kind !== 'ecdsa')
 				throwImportFailure('sec1', 'algorithm', 'algorithm_mismatch');
-			return await importSec1PemOrThrow(block.pem, algorithm);
+			return await importSec1DerKey(
+				importPemBytes('sec1', 'EC PRIVATE KEY', block.pem),
+				algorithm,
+				extractable,
+			);
 		default:
 			throwImportFailure(undefined, 'container', 'unsupported_container');
 	}
@@ -1029,8 +1056,9 @@ export async function importPrivateKeyPemOrThrow(
 export function importPrivateKeyPem(
 	pem: string,
 	algorithm?: PrivateKeyImportInput,
+	options?: PrivateKeyPemImportOptions,
 ): Promise<ImportKeyResult<CryptoKey>> {
-	return importResult(() => importPrivateKeyPemOrThrow(pem, algorithm));
+	return importResult(() => importPrivateKeyPemOrThrow(pem, algorithm, options));
 }
 
 /**
@@ -1089,6 +1117,14 @@ export async function importPkcs8DerOrThrow(
 	der: Uint8Array,
 	algorithm?: PrivateKeyImportInput,
 ): Promise<CryptoKey> {
+	return await importPkcs8DerKey(der, algorithm, true);
+}
+
+async function importPkcs8DerKey(
+	der: Uint8Array,
+	algorithm: PrivateKeyImportInput | undefined,
+	extractable: boolean,
+): Promise<CryptoKey> {
 	assertRuntimeImportKind(algorithm, true);
 	const parsed = importStage('pkcs8', 'asn1', 'invalid_asn1', () => parsePkcs8PrivateKey(der));
 	const importInput = importStage(
@@ -1105,16 +1141,17 @@ export async function importPkcs8DerOrThrow(
 	const subtle = getCrypto().subtle;
 	const usages = privateKeyUsages(importInput);
 	const keyData = new Uint8Array(parsed.v1Der);
-	const privateKey = await importBackendStage('pkcs8', () =>
-		subtle.importKey('pkcs8', keyData, webCryptoAlgorithm, true, usages),
-	);
-	if (parsed.declaredPublicKey !== undefined) {
-		const declared = parsed.declaredPublicKey;
-		await importAsyncStage('pkcs8', 'asn1', 'public_key_mismatch', () =>
-			assertDeclaredPublicKeyMatches(privateKey, declared),
+	const importPrivateKey = (keyExtractable: boolean): Promise<CryptoKey> =>
+		importBackendStage('pkcs8', () =>
+			subtle.importKey('pkcs8', keyData, webCryptoAlgorithm, keyExtractable, usages),
 		);
-	}
-	return privateKey;
+	const declared = parsed.declaredPublicKey;
+	if (declared === undefined) return await importPrivateKey(extractable);
+	const declaredPublicKeyCheckKey = await importPrivateKey(true);
+	await importAsyncStage('pkcs8', 'asn1', 'public_key_mismatch', () =>
+		assertDeclaredPublicKeyMatches(declaredPublicKeyCheckKey, declared),
+	);
+	return extractable ? declaredPublicKeyCheckKey : await importPrivateKey(false);
 }
 
 /**
@@ -1353,10 +1390,18 @@ export async function importPkcs1DerOrThrow(
 	der: Uint8Array,
 	algorithm: ImportRsaKeyInput = { kind: 'rsa' },
 ): Promise<CryptoKey> {
+	return await importPkcs1DerKey(der, algorithm, true);
+}
+
+async function importPkcs1DerKey(
+	der: Uint8Array,
+	algorithm: ImportRsaKeyInput,
+	extractable: boolean,
+): Promise<CryptoKey> {
 	assertRuntimeImportKind(algorithm, true);
 	importStage('pkcs1', 'asn1', 'invalid_asn1', () => parsePkcs1PrivateKey(der));
 	return await importAsyncStage('pkcs1', 'backend', 'backend_rejected', () =>
-		importPkcs8DerOrThrow(wrapPkcs1InPkcs8(der), algorithm),
+		importPkcs8DerKey(wrapPkcs1InPkcs8(der), algorithm, extractable),
 	);
 }
 
@@ -1484,6 +1529,14 @@ export async function importSec1DerOrThrow(
 	der: Uint8Array,
 	algorithm?: ImportEcKeyInput,
 ): Promise<CryptoKey> {
+	return await importSec1DerKey(der, algorithm, true);
+}
+
+async function importSec1DerKey(
+	der: Uint8Array,
+	algorithm: ImportEcKeyInput | undefined,
+	extractable: boolean,
+): Promise<CryptoKey> {
 	assertRuntimeImportKind(algorithm, true);
 	const parsed = importStage('sec1', 'asn1', 'invalid_asn1', () => parseSec1PrivateKey(der));
 	const importInput = importStage(
@@ -1497,7 +1550,7 @@ export async function importSec1DerOrThrow(
 		},
 	);
 	return await importAsyncStage('sec1', 'backend', 'backend_rejected', () =>
-		importPkcs8DerOrThrow(wrapSec1InPkcs8(der, importInput.curve), importInput),
+		importPkcs8DerKey(wrapSec1InPkcs8(der, importInput.curve), importInput, extractable),
 	);
 }
 
