@@ -22,7 +22,9 @@ import {
 	importEncryptedPkcs8Pem,
 	importPkcs1DerOrThrow,
 	importPkcs1Pem,
+	importPkcs1PemOrThrow,
 	importPkcs8Base64,
+	importPkcs8Base64OrThrow,
 	importPkcs8Der,
 	importPkcs8Pem,
 	importPkcs8PemOrThrow,
@@ -34,8 +36,11 @@ import {
 	importPublicJwkOrThrow,
 	importSec1Der,
 	importSec1DerOrThrow,
+	importSec1PemOrThrow,
+	importSpkiBase64OrThrow,
 	importSpkiDer,
 	importSpkiPem,
+	importSpkiPemOrThrow,
 } from '#micro509/keys';
 import { pemEncode } from '#micro509/pem';
 import { isResultError, unwrap } from '#micro509/result';
@@ -167,6 +172,22 @@ it('rejects PKCS#8 PEM errors through the returned promise in either mode', asyn
 		if (!isResultError(failure)) throw new Error('Expected a typed key import failure');
 		expect(failure.code).toBe('malformed');
 		expect(failure.error.details).toMatchObject({ container: 'pkcs8', stage, reason });
+	}
+});
+
+it('rejects SPKI, PKCS#1, SEC 1 and base64 decoding errors through the returned promise', async () => {
+	const cases = [
+		[() => importSpkiPemOrThrow('not a pem'), 'spki', 'pem', 'invalid_armor'],
+		[() => importPkcs1PemOrThrow('not a pem'), 'pkcs1', 'pem', 'invalid_armor'],
+		[() => importSec1PemOrThrow('not a pem'), 'sec1', 'pem', 'invalid_armor'],
+		[() => importSpkiBase64OrThrow('@@@@'), 'spki', 'base64', 'invalid_base64'],
+		[() => importPkcs8Base64OrThrow('@@@@'), 'pkcs8', 'base64', 'invalid_base64'],
+	] as const;
+	for (const [importKey, container, stage, reason] of cases) {
+		const failure: unknown = await importKey().catch((error: unknown) => error);
+		if (!isResultError(failure)) throw new Error('Expected a typed key import failure');
+		expect(failure.code).toBe('malformed');
+		expect(failure.error.details).toMatchObject({ container, stage, reason });
 	}
 });
 

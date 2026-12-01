@@ -939,6 +939,8 @@ export function importSpkiDer(
 /**
  * Import a public key from PEM-encoded SubjectPublicKeyInfo.
  *
+ * PEM decoding and key import failures reject the returned promise.
+ *
  * @example
  * ```ts
  * const pem = `-----BEGIN PUBLIC KEY-----
@@ -949,11 +951,12 @@ export function importSpkiDer(
  *
  * @see {@linkcode exportSpkiPem} for the inverse operation
  */
-export function importSpkiPemOrThrow(
+export async function importSpkiPemOrThrow(
 	pem: string,
 	algorithm?: PublicKeyImportInput,
 ): Promise<CryptoKey> {
-	return importSpkiDerOrThrow(importPemBytes('spki', 'PUBLIC KEY', pem), algorithm);
+	const der = importPemBytes('spki', 'PUBLIC KEY', pem);
+	return await importSpkiDerOrThrow(der, algorithm);
 }
 
 /**
@@ -1033,14 +1036,17 @@ export function importPrivateKeyPem(
 /**
  * Import a public key from base64-encoded SubjectPublicKeyInfo (no PEM headers).
  *
+ * Base64 decoding and key import failures reject the returned promise.
+ *
  * @see {@linkcode exportBinaryBase64} for the inverse operation
  * @see {@linkcode importSpkiPem} for PEM input with headers
  */
-export function importSpkiBase64OrThrow(
+export async function importSpkiBase64OrThrow(
 	base64: string,
 	algorithm?: PublicKeyImportInput,
 ): Promise<CryptoKey> {
-	return importSpkiDerOrThrow(importBase64Bytes('spki', base64), algorithm);
+	const der = importBase64Bytes('spki', base64);
+	return await importSpkiDerOrThrow(der, algorithm);
 }
 
 /**
@@ -1369,16 +1375,18 @@ export function importPkcs1Der(
 /**
  * Import an RSA private key from PEM-encoded PKCS#1 RSAPrivateKey.
  *
- * Expects the `-----BEGIN RSA PRIVATE KEY-----` PEM label.
+ * Expects the `-----BEGIN RSA PRIVATE KEY-----` PEM label. PEM decoding and
+ * key import failures reject the returned promise.
  *
  * @see {@linkcode exportPkcs1Pem} for the inverse operation
  * @see {@linkcode importEncryptedPkcs1Pem} for encrypted PEM
  */
-export function importPkcs1PemOrThrow(
+export async function importPkcs1PemOrThrow(
 	pem: string,
 	algorithm: ImportRsaKeyInput = { kind: 'rsa' },
 ): Promise<CryptoKey> {
-	return importPkcs1DerOrThrow(importPemBytes('pkcs1', 'RSA PRIVATE KEY', pem), algorithm);
+	const der = importPemBytes('pkcs1', 'RSA PRIVATE KEY', pem);
+	return await importPkcs1DerOrThrow(der, algorithm);
 }
 
 /**
@@ -1430,14 +1438,17 @@ export function importEncryptedPkcs1Pem(
 /**
  * Import a private key from base64-encoded PKCS#8 PrivateKeyInfo (no PEM headers).
  *
+ * Base64 decoding and key import failures reject the returned promise.
+ *
  * @see {@linkcode exportBinaryBase64} for the inverse operation
  * @see {@linkcode importPkcs8Pem} for PEM input with headers
  */
-export function importPkcs8Base64OrThrow(
+export async function importPkcs8Base64OrThrow(
 	base64: string,
 	algorithm?: PrivateKeyImportInput,
 ): Promise<CryptoKey> {
-	return importPkcs8DerOrThrow(importBase64Bytes('pkcs8', base64), algorithm);
+	const der = importBase64Bytes('pkcs8', base64);
+	return await importPkcs8DerOrThrow(der, algorithm);
 }
 
 /**
@@ -1507,16 +1518,18 @@ export function importSec1Der(
  *
  * Expects the `-----BEGIN EC PRIVATE KEY-----` PEM label. When `algorithm` is
  * omitted, the curve is inferred from the embedded `parameters [0]` field
- * (see {@linkcode importSec1DerOrThrow}).
+ * (see {@linkcode importSec1DerOrThrow}). PEM decoding and key import failures
+ * reject the returned promise.
  *
  * @see {@linkcode exportSec1Pem} for the inverse operation
  * @see {@linkcode importEncryptedSec1Pem} for encrypted PEM
  */
-export function importSec1PemOrThrow(
+export async function importSec1PemOrThrow(
 	pem: string,
 	algorithm?: ImportEcKeyInput,
 ): Promise<CryptoKey> {
-	return importSec1DerOrThrow(importPemBytes('sec1', 'EC PRIVATE KEY', pem), algorithm);
+	const der = importPemBytes('sec1', 'EC PRIVATE KEY', pem);
+	return await importSec1DerOrThrow(der, algorithm);
 }
 
 /**

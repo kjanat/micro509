@@ -33,7 +33,10 @@ describe('utility domains', () => {
 				.importPkcs8PemOrThrow('not a pem', ecAlgorithm)
 				.catch((error: unknown) => error);
 			expect(result.isResultError(privateImportError)).toBe(true);
-			expect(() => keys.importSpkiPemOrThrow('not a pem', ecAlgorithm)).toThrow();
+			const publicImportError: unknown = await keys
+				.importSpkiPemOrThrow('not a pem', ecAlgorithm)
+				.catch((error: unknown) => error);
+			expect(result.isResultError(publicImportError)).toBe(true);
 		});
 
 		it('round-trips a public key through SPKI PEM', async () => {

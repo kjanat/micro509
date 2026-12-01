@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Malformed input now rejects the promise that `importSpkiPemOrThrow`,
+  `importPkcs1PemOrThrow`, `importSec1PemOrThrow`, `importSpkiBase64OrThrow`
+  and `importPkcs8Base64OrThrow` return, as `importPkcs8PemOrThrow` does since
+  0.19.1. Callers that caught a synchronous throw must await the call.
+
 ## [0.19.1] - 2026-12-01
 
 Decode a dedicated key file as exactly one PEM block with the opt-in
