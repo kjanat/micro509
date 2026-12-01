@@ -96,6 +96,7 @@ export type {
 	LegacyPemEncryptionOptions,
 	Pbes2Parameters,
 	PrivateKeyImportInput,
+	PrivateKeyPemImportOptions,
 	PublicKeyImportInput,
 	RsaHash,
 	RsaKeyAlgorithmInput,

@@ -11,6 +11,7 @@ import {
 import { OIDS } from '#micro509/internal/asn1/oids';
 import { signJwt, verifyJwt } from '#micro509/jose';
 import {
+	derivePublicKey,
 	exportEncryptedPkcs1Pem,
 	exportEncryptedPkcs8Pem,
 	exportEncryptedSec1Pem,
@@ -44,7 +45,7 @@ import {
 } from '#micro509/keys';
 import { pemEncode } from '#micro509/pem';
 import { isResultError, unwrap } from '#micro509/result';
-import { callUntyped, joseTestKeys, openSslAvailable } from '#test/helpers';
+import { callUntyped, hexToBytes, joseTestKeys, openSslAvailable } from '#test/helpers';
 
 const [rsa] = await joseTestKeys();
 const ec = await generateKeyPair({ kind: 'ecdsa', curve: 'P-256' });
@@ -88,6 +89,77 @@ it('dispatches single private-key labels using existing importers, inference and
 	expect(unwrap(await importPrivateKeyPem(await ed.exportPkcs8Pem())).algorithm.name).toBe(
 		'Ed25519',
 	);
+});
+
+it('imports non-extractable private keys from every supported PEM container on request', async () => {
+	const ed25519PublicKeyHex = 'd75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a';
+	const oneAsymmetricKeyV2Pem = (publicKeyHex: string) =>
+		pemEncode(
+			'PRIVATE KEY',
+			hexToBytes(
+				'3053020101300506032b657004220420' +
+					'9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60' +
+					`a000812100${publicKeyHex}`,
+			),
+		);
+	const ed25519PublicKey = await crypto.subtle.importKey(
+		'raw',
+		new Uint8Array(hexToBytes(ed25519PublicKeyHex)),
+		'Ed25519',
+		true,
+		['verify'],
+	);
+	const rsaSignature = { name: 'RSASSA-PKCS1-v1_5' };
+	const cases = [
+		[await rsa.exportPkcs8Pem(), rsa.publicKey, rsaSignature],
+		[await exportPkcs1Pem(rsa.privateKey), rsa.publicKey, rsaSignature],
+		[await exportSec1Pem(ec.privateKey), ec.publicKey, { name: 'ECDSA', hash: 'SHA-256' }],
+		[oneAsymmetricKeyV2Pem(ed25519PublicKeyHex), ed25519PublicKey, { name: 'Ed25519' }],
+	] as const;
+	const message = new TextEncoder().encode('micro509');
+	for (const [pem, publicKey, signature] of cases) {
+		const nonExtractable = unwrap(
+			await importPrivateKeyPem(pem, undefined, { extractable: false }),
+		);
+		expect(nonExtractable.extractable).toBe(false);
+		expect(
+			(await importPrivateKeyPemOrThrow(pem, undefined, { extractable: false })).extractable,
+		).toBe(false);
+		expect(
+			await crypto.subtle.verify(
+				signature,
+				publicKey,
+				await crypto.subtle.sign(signature, nonExtractable, message),
+				message,
+			),
+		).toBe(true);
+		const exportError: unknown = await crypto.subtle
+			.exportKey('pkcs8', nonExtractable)
+			.catch((error: unknown) => error);
+		expect(exportError).toBeInstanceOf(Error);
+
+		const deriveError: unknown = await derivePublicKey(nonExtractable).catch(
+			(error: unknown) => error,
+		);
+		expect(deriveError).toHaveProperty(
+			'message',
+			'Cannot derive public key from a non-extractable private key',
+		);
+		expect(unwrap(await importPrivateKeyPem(pem)).extractable).toBe(true);
+		expect(
+			(await importPrivateKeyPemOrThrow(pem, undefined, { extractable: true })).extractable,
+		).toBe(true);
+	}
+	const mismatchedPublicKeyHex = `${ed25519PublicKeyHex.slice(0, -2)}1b`;
+	for (const extractable of [true, false])
+		expect(
+			await importPrivateKeyPem(oneAsymmetricKeyV2Pem(mismatchedPublicKeyHex), undefined, {
+				extractable,
+			}),
+		).toMatchObject({
+			code: 'malformed',
+			details: { container: 'pkcs8', stage: 'asn1', reason: 'public_key_mismatch' },
+		});
 });
 
 it('rejects bundles, unsupported containers, encrypted keys, broken armor and family/curve mismatches', async () => {

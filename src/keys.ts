@@ -41,6 +41,7 @@ export type {
 	Pbes2Parameters,
 	Pbes2Prf,
 	PrivateKeyImportInput,
+	PrivateKeyPemImportOptions,
 	PublicKeyImportInput,
 	RsaHash,
 	RsaKeyAlgorithmInput,
