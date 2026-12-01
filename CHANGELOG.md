@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-01
+
+Decode a dedicated key file as exactly one PEM block with the opt-in
+`wholeInput` policy.
+
 ### Added
 
 - `pemDecode`, `pemDecodeOrThrow`, `importPkcs8Pem` and `importPkcs8PemOrThrow`
@@ -2243,7 +2248,8 @@ Initial prerelease. API may change before 1.0.
 - Zero runtime dependencies, WebCrypto-native, tree-shakeable subpath exports;
   runs on Node, Bun, Deno, browsers, and Cloudflare Workers.
 
-[Unreleased]: https://github.com/kjanat/micro509/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/kjanat/micro509/compare/v0.19.1...HEAD
+[0.19.1]: https://github.com/kjanat/micro509/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/kjanat/micro509/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/kjanat/micro509/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/kjanat/micro509/compare/v0.17.0...v0.17.1
