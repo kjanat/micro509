@@ -7,7 +7,14 @@
 		"defaultBranch": "master"
 	},
 	"files": {
-		"includes": ["**", "!!**/dist", "!!**/*.svg", "!.claude/workflows"]
+		"includes": [
+			"**",
+			"!!**/dist",
+			"!!**/*.svg",
+			"!!comparisons",
+			"!!docs/rfc-html",
+			"!.claude/workflows"
+		]
 	},
 	"formatter": {
 		"enabled": false,
