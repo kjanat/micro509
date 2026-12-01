@@ -133,8 +133,16 @@ it('imports non-extractable private keys from every supported PEM container on r
 				message,
 			),
 		).toBe(true);
-		await expect(crypto.subtle.exportKey('pkcs8', nonExtractable)).rejects.toThrow();
-		await expect(derivePublicKey(nonExtractable)).rejects.toThrow(
+		const exportError: unknown = await crypto.subtle
+			.exportKey('pkcs8', nonExtractable)
+			.catch((error: unknown) => error);
+		expect(exportError).toBeInstanceOf(Error);
+
+		const deriveError: unknown = await derivePublicKey(nonExtractable).catch(
+			(error: unknown) => error,
+		);
+		expect(deriveError).toHaveProperty(
+			'message',
 			'Cannot derive public key from a non-extractable private key',
 		);
 		expect(unwrap(await importPrivateKeyPem(pem)).extractable).toBe(true);
