@@ -123,6 +123,53 @@ it('rejects bundles, unsupported containers, encrypted keys, broken armor and fa
 	).toMatchObject({ details: { stage: 'algorithm', reason: 'algorithm_mismatch' } });
 });
 
+it('imports an Ed25519 PKCS#8 file with the whole-input policy', async () => {
+	const pair = await generateKeyPair({ kind: 'ed25519' });
+	const pem = await pair.exportPkcs8Pem();
+	const algorithm = { kind: 'ed25519' } as const;
+	const options = { wholeInput: true } as const;
+	const crlf = pem.replaceAll('\n', '\r\n');
+	const imported = unwrap(await importPkcs8Pem(crlf, algorithm, options));
+	const inferred = await importPkcs8PemOrThrow(crlf.trimEnd(), undefined, options);
+	const message = Uint8Array.of(1, 2, 3);
+	const signature = await crypto.subtle.sign('Ed25519', imported, message);
+	expect(await crypto.subtle.verify('Ed25519', pair.publicKey, signature, message)).toBe(true);
+	expect(inferred.algorithm.name).toBe('Ed25519');
+
+	const withPreamble = `fixture note\n${pem}`;
+	expect(await importPkcs8Pem(withPreamble, algorithm)).toMatchObject({ ok: true });
+	expect(await importPkcs8Pem(withPreamble, algorithm, options)).toMatchObject({
+		ok: false,
+		code: 'malformed',
+		details: { container: 'pkcs8', stage: 'pem', reason: 'invalid_armor' },
+	});
+	expect(await importPkcs8Pem(pem + pem, algorithm, options)).toMatchObject({
+		ok: false,
+		code: 'malformed',
+	});
+});
+
+it('rejects PKCS#8 PEM errors through the returned promise in either mode', async () => {
+	const pair = await generateKeyPair({ kind: 'ed25519' });
+	const pem = await pair.exportPkcs8Pem();
+	const badBase64 = '-----BEGIN PRIVATE KEY-----\nAB==\n-----END PRIVATE KEY-----';
+	const wholeInput = { wholeInput: true } as const;
+	const cases = [
+		['not a pem', undefined, 'pem', 'invalid_armor'],
+		[`fixture note\n${pem}`, wholeInput, 'pem', 'invalid_armor'],
+		[badBase64, undefined, 'base64', 'invalid_base64'],
+		[badBase64, wholeInput, 'base64', 'invalid_base64'],
+	] as const;
+	for (const [input, options, stage, reason] of cases) {
+		const failure: unknown = await importPkcs8PemOrThrow(input, undefined, options).catch(
+			(error: unknown) => error,
+		);
+		if (!isResultError(failure)) throw new Error('Expected a typed key import failure');
+		expect(failure.code).toBe('malformed');
+		expect(failure.error.details).toMatchObject({ container: 'pkcs8', stage, reason });
+	}
+});
+
 it('reports safe stages through result.error, flattened result, OrThrow and unwrap', async () => {
 	const badBody = '-----BEGIN PRIVATE KEY-----\nAB==\n-----END PRIVATE KEY-----';
 	const badDer = pemEncode('PRIVATE KEY', Uint8Array.of(0x30, 0));

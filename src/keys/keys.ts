@@ -59,6 +59,7 @@ import {
 } from '#micro509/internal/crypto/pbes2';
 import { getCrypto } from '#micro509/internal/crypto/webcrypto';
 import { base64Decode, base64Encode } from '#micro509/internal/shared/base64';
+import type { PemDecodeOptions } from '#micro509/pem/pem';
 import {
 	parseTraditionalPemOrThrow,
 	pemDecodeOrThrow,
@@ -873,8 +874,15 @@ async function importBackendStage(
 	}
 }
 
-function importPemBytes(container: ImportContainer, label: string, pem: string): Uint8Array {
-	return importStage(container, 'pem', 'invalid_armor', () => pemDecodeOrThrow(label, pem));
+function importPemBytes(
+	container: ImportContainer,
+	label: string,
+	pem: string,
+	options?: PemDecodeOptions,
+): Uint8Array {
+	return importStage(container, 'pem', 'invalid_armor', () =>
+		pemDecodeOrThrow(label, pem, options),
+	);
 }
 function importBase64Bytes(container: ImportContainer, value: string): Uint8Array {
 	return importStage(container, 'base64', 'invalid_base64', () => base64Decode(value));
@@ -1146,6 +1154,9 @@ export function importPkcs8Der(
  *
  * When `algorithm` is omitted, it is inferred from the key's own
  * `privateKeyAlgorithm` (see {@linkcode importPkcs8DerOrThrow}).
+ * Set `options.wholeInput` to require that the input consists of one
+ * unencrypted `PRIVATE KEY` block. PEM decoding and key import failures
+ * reject the returned promise in either mode.
  *
  * @example
  * ```ts
@@ -1153,23 +1164,27 @@ export function importPkcs8Der(
  * const inferred = await importPkcs8PemOrThrow(pemString);
  * ```
  */
-export function importPkcs8PemOrThrow(
+export async function importPkcs8PemOrThrow(
 	pem: string,
 	algorithm?: PrivateKeyImportInput,
+	options?: PemDecodeOptions,
 ): Promise<CryptoKey> {
-	return importPkcs8DerOrThrow(importPemBytes('pkcs8', 'PRIVATE KEY', pem), algorithm);
+	const der = importPemBytes('pkcs8', 'PRIVATE KEY', pem, options);
+	return await importPkcs8DerOrThrow(der, algorithm);
 }
 
 /**
  * Import a private key from PEM-encoded PKCS#8 PrivateKeyInfo.
+ * Set `options.wholeInput` to require one complete `PRIVATE KEY` block.
  *
  * @see `importPkcs8PemOrThrow` for the throwing variant
  */
 export function importPkcs8Pem(
 	pem: string,
 	algorithm?: PrivateKeyImportInput,
+	options?: PemDecodeOptions,
 ): Promise<ImportKeyResult<CryptoKey>> {
-	return importResult(() => importPkcs8PemOrThrow(pem, algorithm));
+	return importResult(() => importPkcs8PemOrThrow(pem, algorithm, options));
 }
 
 /**
