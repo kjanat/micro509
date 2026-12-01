@@ -18,6 +18,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `pemDecode`, `pemDecodeOrThrow`, `importPkcs8Pem` and `importPkcs8PemOrThrow`
+  take `{ wholeInput: true }` (`PemDecodeOptions`). The whole input must then
+  be one PEM block of the requested label with exact boundary lines and
+  nonempty base64 lines. Line breaks may be LF or CRLF, and the final line
+  break is optional. A BOM, surrounding whitespace, extra text or a second
+  block fails the decode. The default decoder still skips text ahead of the
+  `BEGIN` line. [#281](https://github.com/kjanat/micro509/issues/281)
+
+### Changed
+
+- Malformed PEM now rejects the promise `importPkcs8PemOrThrow` returns.
+  Callers that caught a synchronous throw must await the call.
+
 ## [0.19.0] - 2026-11-16
 
 Verify signatures WebCrypto cannot run, such as DSA, with caller verifiers
