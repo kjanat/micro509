@@ -1,0 +1,2 @@
+[mcp_servers.cloudflare-workers]
+url = "https://builds.mcp.cloudflare.com/mcp"

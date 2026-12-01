@@ -1,0 +1,17 @@
+{
+	"hooks": {
+		"PreToolUse": [
+			{
+				"matcher": "",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "bun '/home/kjanat/projects/ts-x509/.codex/hooks/spec-lookup-gate.ts'",
+						"timeout": 5,
+						"statusMessage": "spec-lookup gate"
+					}
+				]
+			}
+		]
+	}
+}
