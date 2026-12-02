@@ -11,6 +11,9 @@
 			"**",
 			"!!**/dist",
 			"!!**/*.svg",
+			// YAML is intentionally excluded from every Biome tool and its scanner.
+			"!!**/*.yml",
+			"!!**/*.yaml",
 			"!!comparisons",
 			"!!docs/rfc-html",
 			"!.claude/workflows"
