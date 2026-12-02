@@ -125,6 +125,9 @@ micro509/
 - `readonly` and exhaustive ADTs with `never` checks.
 - Keep complexity-reduction helpers beside their owning codec, engine, or
   lifecycle module so behavior and failure mapping remain locally traceable.
+- Biome must never process YAML. Keep `.yml` and `.yaml` force-ignored in
+  `biome.jsonc` and excluded from the Biome plugin associations in `.dprint.json`.
+  YAML formatting belongs to the dedicated YAML plugin.
 
 ## ANTI-PATTERNS (THIS PROJECT)
 

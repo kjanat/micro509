@@ -59,6 +59,7 @@
 		"printWidth": 160
 	},
 	"biome": {
+		"associations": ["!**/*.yml", "!**/*.yaml"],
 		"lineEnding": "lf",
 		"indentWidth": 2,
 		"indentStyle": "tab",
