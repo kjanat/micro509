@@ -225,28 +225,14 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - *SafeCheckout
-      - name: Probe preinstalled toolchain
+      - name: Set up Windows build shell
         if: runner.os == 'Windows'
-        continue-on-error: true
-        shell: pwsh
-        env: { MATRIX: "${{ toJSON(matrix) }}" }
-        run: |
-          $tool    = ($env:MATRIX | ConvertFrom-Json).tool
-          $missing = @(
-            foreach ($name in 'perl', 'cl', 'link', 'nmake', 'vswhere', 'Enter-VsDevShell', $tool) {
-              $command = Get-Command $name -ErrorAction Ignore | Select-Object -First 1
-              Write-Host ('{0,-18} {1}' -f $name, ($command.Source ?? 'missing'))
-              if (-not $command) { $name }
-            }
-            foreach ($name in 'INCLUDE', 'LIB', 'VCToolsInstallDir', 'WindowsSdkDir') {
-              $value = [Environment]::GetEnvironmentVariable($name)
-              Write-Host ('{0,-18} {1}' -f $name, ($value ?? 'unset'))
-              if (-not $value) { $name }
-            }
-          )
-          if ($missing) { "::warning::Not present before setup: $($missing -join ', ')"; exit 1 }
+        uses: kjanat/actions-shells@c76f860357b0960cb5643c5165725935f4d2b241 # v0.3.0
       - name: Build
-        shell: pwsh
+        shell: >-
+          ${{ runner.os == 'Windows'
+              && format('actions-shell msvc --host-arch {0} --arch {0} {{0}}', matrix.msvc-arch)
+              || 'pwsh' }}
         env:
           MATRIX: "${{ toJSON(matrix) }}"
           NASM: '{ "version": "2.16.01", "sha256": "029eed31faf0d2c5f95783294432cbea6c15bf633430f254bb3c1f195c67ca3a" }'
@@ -296,11 +282,6 @@ jobs:
               Expand-Archive "$tmp/$zip" -DestinationPath $tmp
               $env:PATH = "$tmp/nasm-$($nasm.version);$env:PATH"
             }
-
-            $vs   = vswhere -latest -products * -property installationPath
-            $arch = $matrix.'msvc-arch'
-            Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
-            Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=$arch -host_arch=$arch"
 
             Get-Command perl, nmake, cl, $matrix.tool | Format-Table Name, Source
             if (Select-String Configure -Pattern static-vcruntime -Quiet) { $options += 'enable-static-vcruntime' }
