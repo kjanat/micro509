@@ -5,18 +5,6 @@
       "packages": ["pkg:npm/micro509", "pkg:jsr/%40kjanat/micro509"],
       "versionScope": "one-for-stream",
       "mustPublish": ["pkg:jsr/%40kjanat/micro509", "pkg:npm/micro509"],
-      "workflows": {
-        "publish": {
-          "file": "publish.yml",
-          "mode": "observe",
-          "ref": "refs/tags/v*",
-          "publications": [
-            "pkg:jsr/%40kjanat/micro509",
-            "pkg:npm/micro509",
-            "pkg:github/kjanat/micro509"
-          ]
-        }
-      },
       "prepare": {
         "strategy": "managed",
         "workflow": {
@@ -33,13 +21,13 @@
       "promote": {
         "publishWhen": "version-pr-merged",
         "workflow": {
-          "setup": {
-            "job": "promote",
-            "tagPrefix": "v"
-          },
-          "file": "release.yml",
+          "file": "publish.yml",
           "ref": "master",
-          "publications": [],
+          "publications": [
+            "pkg:jsr/%40kjanat/micro509",
+            "pkg:npm/micro509",
+            "github-release:kjanat/micro509"
+          ],
           "refs": {
             "phase": "version",
             "prefix": "v"
@@ -67,5 +55,5 @@
       }
     }
   },
-  "managers": ["jsr", "npm", "workflow"]
+  "managers": ["github-release", "jsr", "npm", "workflow"]
 }

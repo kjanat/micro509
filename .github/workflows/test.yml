@@ -2,7 +2,12 @@
 # resolves to the caller ("Publish"), so a shared group would deadlock caller vs callee.
 ---
 name: Test
-on: { push: { branches: [master] }, pull_request: null, workflow_call: null }
+on:
+  push: { branches: [master] }
+  pull_request:
+  workflow_call:
+    inputs:
+      source-sha: { type: string, required: true }
 permissions: {}
 
 defaults: { run: { shell: "bash -euo pipefail {0}" } }
@@ -16,7 +21,7 @@ jobs:
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
+        with: { ref: "${{ inputs.source-sha }}", persist-credentials: false }
       - parallel:
           - uses: &TS $/.github/actions/setup
             id: setup

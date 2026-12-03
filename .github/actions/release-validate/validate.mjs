@@ -26,7 +26,7 @@ const input = (name) => {
 const readEnv = (name) => processEnv[name] ?? '';
 
 const EVENT_NAME = input('event-name') || readEnv('GITHUB_EVENT_NAME') || readEnv('EVENT_NAME');
-const REF_NAME = input('ref-name') || readEnv('GITHUB_REF_NAME') || readEnv('REF_NAME');
+const RELEASE_VERSION = input('release-version');
 const GITHUB_OUTPUT = readEnv('GITHUB_OUTPUT');
 
 /**
@@ -116,35 +116,19 @@ if (jsrVersion !== pkgVersion) {
 }
 
 const manifestSemver = parseSemver(jsrVersion, 'manifests');
-
-let version = `v${manifestSemver.value}`;
-let versionSemver = manifestSemver;
-let isPush = false;
-let isTag = false;
+const isRelease = EVENT_NAME === 'workflow_dispatch';
 
 switch (EVENT_NAME) {
 	case 'pull_request':
 		log(`PR mode: version from manifests: ${jsrVersion}`);
 		break;
 
-	case 'push': {
-		isPush = true;
-
-		if (!REF_NAME.startsWith('v')) {
-			fail(`Push event requires REF_NAME starting with 'v', got: ${REF_NAME}`);
+	case 'workflow_dispatch': {
+		const requested = parseSemver(RELEASE_VERSION, 'Beepboop release');
+		if (requested.value !== manifestSemver.value) {
+			fail(`Version mismatch: release=${requested.value}, manifests=${manifestSemver.value}`);
 		}
-
-		isTag = true;
-		const semver = REF_NAME.slice(1);
-		versionSemver = parseSemver(semver, 'tag');
-		version = `v${versionSemver.value}`;
-		log(`Tag version: ${semver}`);
-		log(`Manifest version: ${jsrVersion}`);
-
-		if (versionSemver.value !== jsrVersion) {
-			fail(`Version mismatch: tag=${semver}, manifests=${jsrVersion}`);
-		}
-
+		log(`Release version: ${requested.value}`);
 		break;
 	}
 
@@ -152,18 +136,14 @@ switch (EVENT_NAME) {
 		fail(`Unsupported event: ${EVENT_NAME || '<empty>'}`);
 }
 
-const prerelease = versionSemver.prerelease;
-const isStable = isTag && !prerelease;
-const mode = isTag ? 'publish' : 'dry-run';
-const versionNumber = version.replace(/^v/, '');
+const { value: versionNumber, prerelease } = manifestSemver;
 
 const outputs = {
-	version,
-	is_push: isPush,
-	is_tag: isTag,
+	version: `v${versionNumber}`,
+	is_release: isRelease,
 	prerelease,
-	is_stable: isStable,
-	mode,
+	is_stable: isRelease && !prerelease,
+	mode: isRelease ? 'publish' : 'dry-run',
 	jsr_url: `https://jsr.io/${jsrName}@${versionNumber}`,
 	npm_url: `https://npm.im/package/${pkgName}/v/${versionNumber}`,
 };
