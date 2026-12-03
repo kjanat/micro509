@@ -1,8 +1,12 @@
 name: Publish
+run-name: ${{ inputs.beepboop_title || github.workflow }}
 
 on:
-  push: { tags: ["v*.*.*"] }
   pull_request: { branches: [master] }
+  workflow_dispatch:
+    inputs:
+      beepboop_execution_id: { description: Beepboop execution ID, required: true, type: string }
+      beepboop_title: { description: Beepboop run title, type: string }
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -15,79 +19,119 @@ defaults: { run: { shell: "bash -euo pipefail {0}" } }
 jobs:
   test:
     name: Test
+    needs: validate
     uses: $/.github/workflows/test.yml
-    if: github.event_name == 'push'
+    if: needs.validate.outputs.is_release == 'true'
     permissions: { contents: read, id-token: write, attestations: read }
+    with:
+      source-sha: ${{ needs.validate.outputs.source-sha }}
 
   validate:
     name: Validate version
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: { contents: read }
-    if: github.repository == 'kjanat/micro509' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) # pretty-yaml-ignore
+    permissions: { contents: read, id-token: write }
+    if: >-
+      github.repository == 'kjanat/micro509' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     outputs:
-      version:    ${{ steps.version.outputs.version    }}
-      jsr_url:    ${{ steps.version.outputs.jsr_url    }}
-      npm_url:    ${{ steps.version.outputs.npm_url    }}
-      is_tag:     ${{ steps.version.outputs.is_tag     }}
+      version: ${{ steps.version.outputs.version    }}
+      jsr_url: ${{ steps.version.outputs.jsr_url    }}
+      npm_url: ${{ steps.version.outputs.npm_url    }}
+      is_release: ${{ steps.version.outputs.is_release }}
       prerelease: ${{ steps.version.outputs.prerelease }}
-      is_stable:  ${{ steps.version.outputs.is_stable  }}
-      mode:       ${{ steps.version.outputs.mode       }}
+      is_stable: ${{ steps.version.outputs.is_stable  }}
+      mode: ${{ steps.version.outputs.mode       }}
+      release-version: ${{ fromJSON(steps.beepboop.outputs.context || '{}').version }}
+      source-sha: ${{ fromJSON(steps.beepboop.outputs.context || '{}').sourceSha }}
+      execution-id: ${{ steps.beepboop.outputs.execution-id }}
+      draft-id: ${{ fromJSON(steps.beepboop.outputs.context || '{}').draftRelease.id }}
     steps:
+      - uses: kjanat/beepboop/actions/begin@v1
+        id: beepboop
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          execution-id: ${{ inputs.beepboop_execution_id }}
+          stream: main
+          operation: promote
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
+        with:
+          ref: ${{ fromJSON(steps.beepboop.outputs.context || '{}').sourceSha }}
+          persist-credentials: false
+      - name: Verify the release checkout
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          RELEASE_SHA: ${{ fromJSON(steps.beepboop.outputs.context).sourceSha }}
+        run: |
+          if [[ ! "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ || "$(git rev-parse HEAD)" != "${RELEASE_SHA}" ]]; then
+            echo "::error::Checkout does not match the Beepboop release commit."
+            exit 1
+          fi
       - uses: $/.github/actions/release-validate
         id: version
-        with: { event-name: "${{ github.event_name }}", ref-name: "${{ github.ref_name }}" }
+        with:
+          event-name: ${{ github.event_name }}
+          release-version: ${{ fromJSON(steps.beepboop.outputs.context || '{}').version }}
 
   publish-jsr:
     name: JSR (${{ needs.validate.outputs.mode }})
     needs: [test, validate]
-    if: ${{ !cancelled() && needs.validate.result == 'success' && (needs.test.result == 'success' || (needs.test.result == 'skipped' && github.event_name != 'push')) }}
+    if: ${{ !cancelled() && needs.validate.result == 'success' && (needs.test.result == 'success' || github.event_name == 'pull_request') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions: { contents: read, id-token: write } # pretty-yaml-ignore
     environment:
-      name: ${{ case(needs.validate.outputs.is_tag == 'true', 'jsr', '') }}
-      url:  ${{ case(needs.validate.outputs.is_tag == 'true', needs.validate.outputs.jsr_url, '') }}
+      name: ${{ case(needs.validate.outputs.is_release == 'true', 'jsr', '') }}
+      url:  ${{ case(needs.validate.outputs.is_release == 'true', needs.validate.outputs.jsr_url, '') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
+        with: { ref: "${{ needs.validate.outputs.source-sha }}", persist-credentials: false }
       - uses: $/.github/actions/setup
         id: setup
         with: { install-bun: "true" }
       - name: Install dependencies and build (tsdown regenerates jsr.json)
         run: runner install -f build
-      - shell: pwsh
+      - id: publish
+        shell: pwsh
         env: { OUTPUTS: "${{ toJSON(needs.validate.outputs) }}" }
         run: |
           $outputs = $env:OUTPUTS | ConvertFrom-Json
-          if ($outputs.is_tag -ne 'true') { bunx jsr publish --dry-run; exit $LASTEXITCODE }
+          if ($outputs.is_release -ne 'true') { bunx jsr publish --dry-run; exit $LASTEXITCODE }
 
           $pkg = Get-Content jsr.json | ConvertFrom-Json
           $meta = try { Invoke-RestMethod ("https://jsr.io/{0}/meta.json" -f $pkg.name) -ErrorAction Stop } catch {}
           if ($meta.versions.PSObject.Properties.Name -contains $pkg.version) { "::notice::{0}@{1} already on JSR, skipping" -f $pkg.name, $pkg.version; exit 0 }
 
           bunx jsr publish; exit $LASTEXITCODE
+      - uses: kjanat/beepboop/actions/report@v1
+        if: ${{ !cancelled() && needs.validate.outputs.is_release == 'true' && steps.publish.outcome != '' && steps.publish.outcome != 'skipped' }}
+        with:
+          execution-id: ${{ needs.validate.outputs.execution-id }}
+          publications: >-
+            [{"id":"pkg:jsr/%40kjanat/micro509","manager":"jsr","name":"@kjanat/micro509",
+            "version":"${{ needs.validate.outputs.release-version }}",
+            "required":true,"outcome":"${{ steps.publish.outcome == 'success' && 'succeeded' || 'failed' }}"}]
 
   publish-npm:
     name: npm (${{ needs.validate.outputs.mode }})
     needs: [test, validate]
-    if: ${{ !cancelled() && needs.validate.result == 'success' && (needs.test.result == 'success' || (needs.test.result == 'skipped' && github.event_name != 'push')) }}
+    if: ${{ !cancelled() && needs.validate.result == 'success' && (needs.test.result == 'success' || github.event_name == 'pull_request') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions: { contents: read, id-token: write }
     environment:
-      name: ${{ needs.validate.outputs.is_tag == 'true' && 'npm' || '' }}
-      url: ${{ needs.validate.outputs.is_tag == 'true' && needs.validate.outputs.npm_url || '' }}
+      name: ${{ needs.validate.outputs.is_release == 'true' && 'npm' || '' }}
+      url: ${{ needs.validate.outputs.is_release == 'true' && needs.validate.outputs.npm_url || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
+        with: { ref: "${{ needs.validate.outputs.source-sha }}", persist-credentials: false }
       - uses: $/.github/actions/setup
         id: setup
         with: { install-bun: true, install-node: true, update-npm: true, node-registry-url: https://registry.npmjs.org }
       - run: runner install -f build
-      - shell: pwsh
+      - id: publish
+        shell: pwsh
         env: { OUTPUTS: "${{ toJSON(needs.validate.outputs) }}" }
         run: |
           $outputs = ConvertFrom-Json $env:OUTPUTS
@@ -97,7 +141,7 @@ jobs:
           $versions = if ($LASTEXITCODE -eq 0) { $versionsJson | ConvertFrom-Json } else { @() }
           $published = $versions -contains $pkg.version
 
-          if ($outputs.is_tag -ne 'true') {
+          if ($outputs.is_release -ne 'true') {
             if ($published) { "::notice::{0} already on npm, skipping" -f $spec; exit 0 }
             npm publish --dry-run; exit $LASTEXITCODE
           }
@@ -115,56 +159,74 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
           Move-Item -Force $tarball dist.tar.gz
-      - if: needs.validate.outputs.is_tag == 'true'
+      - if: needs.validate.outputs.is_release == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: npm-package, path: dist.tar.gz, if-no-files-found: error }
+      - uses: kjanat/beepboop/actions/report@v1
+        if: ${{ !cancelled() && needs.validate.outputs.is_release == 'true' && steps.publish.outcome != '' && steps.publish.outcome != 'skipped' }}
+        with:
+          execution-id: ${{ needs.validate.outputs.execution-id }}
+          publications: >-
+            [{"id":"pkg:npm/micro509","manager":"npm","name":"micro509",
+            "version":"${{ needs.validate.outputs.release-version }}",
+            "required":true,"outcome":"${{ steps.publish.outcome == 'success' && 'succeeded' || 'failed' }}"}]
 
   release:
     name: GitHub Release
     needs: [validate, publish-jsr, publish-npm]
-    if: needs.validate.outputs.is_tag == 'true' && needs.publish-npm.result == 'success' && needs.publish-jsr.result == 'success'
+    if: needs.validate.outputs.is_release == 'true' && needs.publish-npm.result == 'success' && needs.publish-jsr.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions: { contents: write }
+    permissions: { contents: read, id-token: write }
+    env: { BEEPBOOP_EXECUTION_ID: "${{ needs.validate.outputs.execution-id }}" }
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: npm-package }
-      - shell: pwsh
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { ref: "${{ needs.validate.outputs.source-sha }}", persist-credentials: false }
+      - uses: kjanat/beepboop/actions/token@v1
+        id: token
+        with: { permission-contents: write }
+      - name: Check whether to attach the tarball
+        id: draft
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-          OUTPUTS: "${{ toJSON(needs.validate.outputs) }}"
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          DRAFT_ID: ${{ needs.validate.outputs.draft-id }}
+          TAG: ${{ needs.validate.outputs.version }}
         run: |
-          $outputs = ConvertFrom-Json $env:OUTPUTS
-          $asset = 'dist.tar.gz'
-
-          $release = gh release view $env:TAG --json isDraft,isImmutable,assets 2>$null | ConvertFrom-Json
-          $attached = $release.assets.name -contains $asset
-          $needsAsset = -not $attached
-
-          if ($needsAsset -and $release -and -not $release.isDraft -and $release.isImmutable) {
-            "::error::{0} is published and immutable, and carries no {1}" -f $env:TAG, $asset
+          if [[ ! "${DRAFT_ID}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Beepboop did not provide a valid release draft ID."
             exit 1
-          }
-
-          $files = @(if ($needsAsset) { $asset })
-
-          $releaseArgs = @()
-          if ($outputs.prerelease -eq 'true') { $releaseArgs += '--prerelease' }
-
-          if ($release) {
-            if ($files) { gh release upload $env:TAG @files --clobber; if ($LASTEXITCODE -ne 0) { exit 1 } }
-            gh release edit $env:TAG --draft=false @releaseArgs
-          } else {
-            gh release create $env:TAG --generate-notes @releaseArgs @files
-          }
-          exit $LASTEXITCODE
+          fi
+          release=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${DRAFT_ID}")
+          jq -e --arg tag "${TAG}" '.tag_name == $tag' <<< "${release}" >/dev/null
+          if [[ "$(jq -r '.draft' <<< "${release}")" == true ]]; then
+            echo "upload=true" >> "${GITHUB_OUTPUT}"
+          elif ! jq -e 'any(.assets[]; .name == "dist.tar.gz" and .state == "uploaded")' <<< "${release}" >/dev/null; then
+            echo "::error::The published release is missing dist.tar.gz."
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.draft.outputs.upload == 'true'
+        with: { name: npm-package }
+      - uses: kjanat/beepboop/actions/upload-release-assets@v1
+        if: steps.draft.outputs.upload == 'true'
+        with:
+          token: ${{ steps.token.outputs.token }}
+          release-id: ${{ needs.validate.outputs.draft-id }}
+          format: nl-sv
+          assets: dist.tar.gz
+      - uses: kjanat/beepboop/actions/publish-refs@v1
+        with: { token: "${{ steps.token.outputs.token }}" }
+        env:
+          GIT_AUTHOR_NAME: ${{ fromJSON(steps.token.outputs.gitId).GIT_AUTHOR_NAME }}
+          GIT_AUTHOR_EMAIL: ${{ fromJSON(steps.token.outputs.gitId).GIT_AUTHOR_EMAIL }}
+          GIT_COMMITTER_NAME: ${{ fromJSON(steps.token.outputs.gitId).GIT_COMMITTER_NAME }}
+          GIT_COMMITTER_EMAIL: ${{ fromJSON(steps.token.outputs.gitId).GIT_COMMITTER_EMAIL }}
+      - uses: kjanat/beepboop/actions/publish-release@v1
 
   await-cdn:
     name: Wait for jsDelivr
     needs: [validate, release]
-    if: needs.validate.outputs.is_tag == 'true' && needs.validate.outputs.is_stable == 'true'
+    if: needs.validate.outputs.is_stable == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 11
     permissions: {}
@@ -196,10 +258,10 @@ jobs:
   deploy-docs:
     name: Deploy docs
     needs: [validate, await-cdn]
-    if: needs.validate.outputs.is_tag == 'true' && needs.validate.outputs.is_stable == 'true'
+    if: needs.validate.outputs.is_stable == 'true'
     permissions: { contents: write }
     uses: $/.github/workflows/deploy-site.yml
     with:
-      version: ${{ github.ref_name }}
+      version: ${{ needs.validate.outputs.version }}
     secrets:
       CF_DEPLOY_HOOK_URL: ${{ secrets.CF_DEPLOY_HOOK_URL }}

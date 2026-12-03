@@ -37,14 +37,14 @@ jobs:
       RELEASE_VERSION: ${{ inputs.version }}
     steps:
       - name: Validate manual deployment ref
-        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/master'
+        if: inputs.channel != '' && github.ref != 'refs/heads/master'
         run: |
           echo "::error::Run manual documentation deployments from master. Select an archive with the version input."
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || inputs.version || github.sha }}
+          ref: ${{ inputs.channel != '' && github.ref || inputs.version != '' && format('refs/tags/{0}', inputs.version) || github.sha }}
       - uses: $/.github/actions/setup
         id: setup
         with: { install-bun: true, install-deno: true }
@@ -93,7 +93,7 @@ jobs:
           export GIT_INDEX_FILE="${RUNNER_TEMP}/docs-publish.index"
           git --work-tree=.publish add --all --force -- .
           tree=$(git write-tree)
-          commit=$(printf 'Publish documentation for %s\n' "${GITHUB_SHA}" | git -c commit.gpgsign=false commit-tree "${tree}")
+          commit=$(printf 'Publish documentation for %s\n' "$(git rev-parse HEAD)" | git -c commit.gpgsign=false commit-tree "${tree}")
           git push --force-with-lease="refs/heads/docs-site:${PREVIOUS}" origin "${commit}:refs/heads/docs-site"
 
   deploy:
