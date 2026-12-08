@@ -50,6 +50,13 @@ import { callUntyped, hexToBytes, joseTestKeys, openSslAvailable } from '#test/h
 const [rsa] = await joseTestKeys();
 const ec = await generateKeyPair({ kind: 'ecdsa', curve: 'P-256' });
 
+async function assertPkcs8ExportDenied(key: CryptoKey): Promise<void> {
+	const error: unknown = await crypto.subtle
+		.exportKey('pkcs8', key)
+		.catch((error: unknown) => error);
+	expect(error).toHaveProperty('name', 'InvalidAccessError');
+}
+
 it('dispatches single private-key labels using existing importers, inference and explicit descriptors', async () => {
 	expect(rootImport).toBe(importPrivateKeyPem);
 	const cases = [
@@ -133,10 +140,7 @@ it('imports non-extractable private keys from every supported PEM container on r
 				message,
 			),
 		).toBe(true);
-		const exportError: unknown = await crypto.subtle
-			.exportKey('pkcs8', nonExtractable)
-			.catch((error: unknown) => error);
-		expect(exportError).toBeInstanceOf(Error);
+		await assertPkcs8ExportDenied(nonExtractable);
 
 		const deriveError: unknown = await derivePublicKey(nonExtractable).catch(
 			(error: unknown) => error,
@@ -160,6 +164,44 @@ it('imports non-extractable private keys from every supported PEM container on r
 			code: 'malformed',
 			details: { container: 'pkcs8', stage: 'asn1', reason: 'public_key_mismatch' },
 		});
+});
+
+it('decrypts with a non-extractable PKCS#1 key imported as RSA-OAEP with SHA-512', async () => {
+	const algorithm = { kind: 'rsa', scheme: 'oaep', hash: 'SHA-512' } as const;
+	const privateKey = unwrap(
+		await importPrivateKeyPem(await exportPkcs1Pem(rsa.privateKey), algorithm, {
+			extractable: false,
+		}),
+	);
+	const publicKey = await importSpkiPemOrThrow(await rsa.exportSpkiPem(), algorithm);
+
+	expect(privateKey.algorithm).toMatchObject({ name: 'RSA-OAEP', hash: { name: 'SHA-512' } });
+	expect(privateKey.usages).toEqual(['decrypt']);
+	expect(privateKey.extractable).toBe(false);
+
+	const message = new TextEncoder().encode('micro509');
+	const ciphertext = await crypto.subtle.encrypt('RSA-OAEP', publicKey, message);
+	const plaintext = await crypto.subtle.decrypt('RSA-OAEP', privateKey, ciphertext);
+	expect(new Uint8Array(plaintext)).toEqual(message);
+	await assertPkcs8ExportDenied(privateKey);
+});
+
+it('signs with a non-extractable PKCS#8 key imported as RSA-PSS with SHA-384', async () => {
+	const algorithm = { kind: 'rsa', scheme: 'pss', hash: 'SHA-384' } as const;
+	const privateKey = await importPrivateKeyPemOrThrow(await rsa.exportPkcs8Pem(), algorithm, {
+		extractable: false,
+	});
+	const publicKey = await importSpkiPemOrThrow(await rsa.exportSpkiPem(), algorithm);
+
+	expect(privateKey.algorithm).toMatchObject({ name: 'RSA-PSS', hash: { name: 'SHA-384' } });
+	expect(privateKey.usages).toEqual(['sign']);
+	expect(privateKey.extractable).toBe(false);
+
+	const message = new TextEncoder().encode('micro509');
+	const pss = { name: 'RSA-PSS', saltLength: 48 };
+	const signature = await crypto.subtle.sign(pss, privateKey, message);
+	expect(await crypto.subtle.verify(pss, publicKey, signature, message)).toBe(true);
+	await assertPkcs8ExportDenied(privateKey);
 });
 
 it('rejects bundles, unsupported containers, encrypted keys, broken armor and family/curve mismatches', async () => {
