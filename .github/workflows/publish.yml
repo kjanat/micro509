@@ -61,8 +61,7 @@ jobs:
           persist-credentials: false
       - name: Verify the release checkout
         if: github.event_name == 'workflow_dispatch'
-        env:
-          RELEASE_SHA: ${{ fromJSON(steps.beepboop.outputs.context).sourceSha }}
+        env: { RELEASE_SHA: "${{ fromJSON(steps.beepboop.outputs.context || '{}').sourceSha }}" }
         run: |
           if [[ ! "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ || "$(git rev-parse HEAD)" != "${RELEASE_SHA}" ]]; then
             echo "::error::Checkout does not match the Beepboop release commit."
