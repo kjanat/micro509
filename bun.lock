@@ -159,9 +159,9 @@
       "importmapify": "^2.0.0",
     },
     "dprint": {
-      "@dprint/biome": "^0.15.6",
+      "@dprint/biome": "^0.16.0",
       "@dprint/formatter": "^0.6.0",
-      "@dprint/json": "^0.26.0",
+      "@dprint/json": "^0.28.0",
     },
     "site": {
       "markdown-it-task-lists": "^2.1.1",
@@ -261,11 +261,11 @@
 
     "@docsearch/sidepanel-js": ["@docsearch/sidepanel-js@4.7.1", "", {}, "sha512-uyOKbC6rjHCZBVbLCSZVb1NDWzjbD27WqxTuRYnkTW717laEj2dX+W8Ho1fNHSyG4dqssIlPWlXdg+McGxxxxg=="],
 
-    "@dprint/biome": ["@dprint/biome@0.15.10", "", {}, "sha512-ksRNkOYSkG3NNQQJLWxfzzFnPpX2+x9Gpbc5bknk+ubzdM6Djh9Ifem3btSYMRlcvxXXem4CLPXCwF1JpRuLEQ=="],
+    "@dprint/biome": ["@dprint/biome@0.16.1", "", {}, "sha512-2ahUxkiWX//gYDPxWF1MXco/Rj0ujqmu2/9ya93YxZ+us0VYtnvfTNY14ULzSxi4xguH2zkpwy6AcGGEMLS3Lg=="],
 
     "@dprint/formatter": ["@dprint/formatter@0.6.0", "", {}, "sha512-otnYh2jmGWbekYkAd4xiF416lpdZwNCbhkDrLQcAanvvutp0PhTNSJrwJ4DKBEu6xtP36NUX70t9YQw3oC/ONg=="],
 
-    "@dprint/json": ["@dprint/json@0.26.0", "", {}, "sha512-yuesFKq2aFAx8VU1I2A3HFVMlX8ED52ZKUKGW6+WKviRFtvgkxxE7zcQ7pqTZURH/TLHj84mHaBjMOqTYR3m6Q=="],
+    "@dprint/json": ["@dprint/json@0.28.3", "", {}, "sha512-cUZTm9xqsJtYqmmnr+UQPb9HEEeWDBPJKGDq4Ju6ZPmIaTg3ziHROHzng/Vvun1oGTtG6aVIzXVoMQlMDyt+Sw=="],
 
     "@emnapi/runtime": ["@emnapi/runtime@1.11.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA=="],
 

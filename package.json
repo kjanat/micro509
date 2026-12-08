@@ -235,9 +235,9 @@
 			"importmapify": "^2.0.0"
 		},
 		"dprint": {
-			"@dprint/biome": "^0.15.6",
+			"@dprint/biome": "^0.16.0",
 			"@dprint/formatter": "^0.6.0",
-			"@dprint/json": "^0.26.0"
+			"@dprint/json": "^0.28.0"
 		},
 		"site": {
 			"markdown-it-task-lists": "^2.1.1",
