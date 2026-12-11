@@ -229,7 +229,7 @@
 			"wrangler": "^4.162.0"
 		},
 		"deno": {
-			"@deno/doc": "npm:@jsr/deno__doc@0.210.0",
+			"@deno/doc": "npm:@jsr/deno__doc@0.212.0",
 			"@types/deno": "^2.7.0",
 			"deno": "^2.9.6",
 			"importmapify": "^2.0.0"
