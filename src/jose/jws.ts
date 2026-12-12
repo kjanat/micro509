@@ -8,9 +8,14 @@
 
 import { ecdsaSignatureDerToRaw, signData, verifySignatureWithKey } from '#micro509/crypto/crypto';
 import { toArrayBuffer } from '#micro509/internal/asn1/asn1';
-import { OIDS } from '#micro509/internal/asn1/oids';
-import { getCrypto } from '#micro509/internal/crypto/webcrypto';
+import type { Sha2Digest } from '#micro509/internal/crypto/digests';
+import { DIGESTS } from '#micro509/internal/crypto/digests';
+import { ML_DSA } from '#micro509/internal/crypto/ml-dsa';
+import { ecdsaSignatureBytes, PRIME_EC_CURVES } from '#micro509/internal/crypto/prime-ec';
+import { RSA_ALGORITHMS, validRsaPublicExponent } from '#micro509/internal/crypto/rsa';
+import { getCrypto, keyHashName } from '#micro509/internal/crypto/webcrypto';
 import { base64UrlDecode, base64UrlEncode } from '#micro509/internal/jose/base64url';
+import { RSA_JWA } from '#micro509/internal/jose/rsa';
 import type { JsonObject, JsonValue } from '#micro509/internal/jose/strict-json';
 import { isJsonArray, isJsonObject, parseStrictJson } from '#micro509/internal/jose/strict-json';
 import type {
@@ -28,15 +33,11 @@ import { successResult, throwMicro509Error } from '#micro509/result/result';
 export type MlDsaAlgorithm = 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87';
 
 // RFC 9964 §§4–5. JOSE uses pure ML-DSA with an empty context, without an ASN.1 wrapper.
-const ML_DSA_PROFILES = {
-	'ML-DSA-44': { kind: 'akp', publicKeyBytes: 1312, signatureBytes: 2420 },
-	'ML-DSA-65': { kind: 'akp', publicKeyBytes: 1952, signatureBytes: 3309 },
-	'ML-DSA-87': { kind: 'akp', publicKeyBytes: 2592, signatureBytes: 4627 },
-} as const;
+const ML_DSA_ALGORITHMS: readonly MlDsaAlgorithm[] = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'];
 
 /** Whether the exact, case-sensitive algorithm identifies an implemented ML-DSA profile. */
 export function isMlDsaAlgorithm(algorithm: string): algorithm is MlDsaAlgorithm {
-	return Object.hasOwn(ML_DSA_PROFILES, algorithm);
+	return ML_DSA_ALGORITHMS.some((name) => name === algorithm);
 }
 
 /** Signature algorithms this module signs and verifies when available in WebCrypto. */
@@ -49,9 +50,7 @@ export const JWS_ALGORITHMS: readonly JwsAlgorithm[] = [
 	'RS512',
 	'ES256',
 	'ES384',
-	'ML-DSA-44',
-	'ML-DSA-65',
-	'ML-DSA-87',
+	...ML_DSA_ALGORITHMS,
 ];
 
 /** Smallest RSA modulus RS256 accepts (RFC 7518 §3.3). */
@@ -61,40 +60,27 @@ export const MIN_RS256_MODULUS_BITS = 2048;
 export const MIN_JWS_RSA_MODULUS_BITS: number = MIN_RS256_MODULUS_BITS;
 
 type JwsAlgorithmProfile =
-	| (typeof ML_DSA_PROFILES)[MlDsaAlgorithm]
-	| { readonly kind: 'rsa'; readonly hash: 'SHA-256' | 'SHA-384' | 'SHA-512'; readonly oid: string }
+	| { readonly kind: 'akp'; readonly publicKeyBytes: number; readonly signatureBytes: number }
 	| {
-			readonly kind: 'ec';
-			readonly hash: 'SHA-256' | 'SHA-384';
-			readonly curve: 'P-256' | 'P-384';
-			readonly coordinateBytes: number;
+			readonly kind: 'rsa';
+			readonly scheme: 'pkcs1-v1_5';
+			readonly hash: Sha2Digest['name'];
 			readonly oid: string;
-	  };
+	  }
+	| { readonly kind: 'ec'; readonly curve: 'P-256' | 'P-384'; readonly oid: string };
 
-const ALGORITHM_PROFILES: Readonly<Record<JwsAlgorithm, JwsAlgorithmProfile>> = {
-	...ML_DSA_PROFILES,
-	RS256: { kind: 'rsa', hash: 'SHA-256', oid: OIDS.sha256WithRSAEncryption },
-	RS384: { kind: 'rsa', hash: 'SHA-384', oid: OIDS.sha384WithRSAEncryption },
-	RS512: { kind: 'rsa', hash: 'SHA-512', oid: OIDS.sha512WithRSAEncryption },
-	ES256: {
-		kind: 'ec',
-		hash: 'SHA-256',
-		curve: 'P-256',
-		coordinateBytes: 32,
-		oid: OIDS.ecdsaWithSHA256,
-	},
-	ES384: {
-		kind: 'ec',
-		hash: 'SHA-384',
-		curve: 'P-384',
-		coordinateBytes: 48,
-		oid: OIDS.ecdsaWithSHA384,
-	},
-};
+const EC_PROFILES = {
+	ES256: { kind: 'ec', curve: 'P-256', oid: DIGESTS['SHA-256'].ecdsaOid },
+	ES384: { kind: 'ec', curve: 'P-384', oid: DIGESTS['SHA-384'].ecdsaOid },
+} as const;
 
 /** The exact key and signature profile for an admitted JWS algorithm. */
 export function jwsAlgorithmProfile(algorithm: JwsAlgorithm): JwsAlgorithmProfile {
-	return ALGORITHM_PROFILES[algorithm];
+	if (isMlDsaAlgorithm(algorithm)) return { kind: 'akp', ...ML_DSA[algorithm] };
+	// RFC 7518 pins both the curve and the hash, independently of other signers' defaults.
+	if (algorithm === 'ES256' || algorithm === 'ES384') return EC_PROFILES[algorithm];
+	const { scheme, hash } = RSA_JWA[algorithm];
+	return { kind: 'rsa', scheme, hash, oid: DIGESTS[hash].rsaOid };
 }
 
 /** Size and structure bounds enforced before any expensive parsing. */
@@ -545,23 +531,6 @@ function isAlgorithmAdmitted(
 	);
 }
 
-/** Checks the observable RSA exponent constraints in RFC 8017 section 3.1. */
-export function validRsaPublicExponent(exponent: Uint8Array, modulus?: Uint8Array): boolean {
-	const first = exponent.findIndex((byte) => byte !== 0);
-	const last = exponent[exponent.length - 1] ?? 0;
-	if (first < 0 || (last & 1) === 0) return false;
-	const length = exponent.length - first;
-	if (length === 1 && last < 3) return false;
-	if (modulus === undefined) return true;
-	if (length !== modulus.length) return length < modulus.length;
-	for (let i = 0; i < length; i++) {
-		const left = exponent[first + i] ?? 0;
-		const right = modulus[i] ?? 0;
-		if (left !== right) return left < right;
-	}
-	return false;
-}
-
 /** Checks the key profile and returns the exact JOSE signature length (RFC 7518 and RFC 9964). */
 export function checkJwsVerificationKey(
 	key: CryptoKey,
@@ -606,19 +575,15 @@ function inspectJwsKey(
 		) {
 			return joseFailure('key_unsuitable', `${algorithm} needs an ECDSA ${profile.curve} key`);
 		}
-		return successResult(profile.coordinateBytes * 2);
+		return successResult(ecdsaSignatureBytes(PRIME_EC_CURVES[profile.curve]));
 	}
 	if (
-		keyAlgorithm.name !== 'RSASSA-PKCS1-v1_5' ||
-		!('hash' in keyAlgorithm) ||
-		typeof keyAlgorithm.hash !== 'object' ||
-		keyAlgorithm.hash === null ||
-		!('name' in keyAlgorithm.hash) ||
-		keyAlgorithm.hash.name !== profile.hash
+		keyAlgorithm.name !== RSA_ALGORITHMS[profile.scheme] ||
+		keyHashName(keyAlgorithm) !== profile.hash
 	) {
 		return joseFailure(
 			'key_unsuitable',
-			`${algorithm} needs an RSASSA-PKCS1-v1_5 ${profile.hash} key`,
+			`${algorithm} needs an ${RSA_ALGORITHMS[profile.scheme]} ${profile.hash} key`,
 		);
 	}
 	if (

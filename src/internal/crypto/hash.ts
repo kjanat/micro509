@@ -5,6 +5,8 @@
  * @module
  */
 
+import { DIGESTS } from '#micro509/internal/crypto/digests';
+
 // Shared Merkle–Damgård primitives
 
 /** Unsigned 32-bit left-rotate. */
@@ -172,7 +174,7 @@ export function sha1(data: Uint8Array): Uint8Array<ArrayBuffer> {
 		h4 = (h4 + e) >>> 0;
 	}
 
-	const out = new Uint8Array(20);
+	const out = new Uint8Array(DIGESTS['SHA-1'].bytes);
 	const dv = new DataView(out.buffer, out.byteOffset, out.byteLength);
 	dv.setUint32(0, h0, false);
 	dv.setUint32(4, h1, false);

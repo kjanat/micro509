@@ -50,6 +50,7 @@ import {
 	describeHashAlgorithm,
 	describeSignatureAlgorithm,
 } from '#micro509/internal/crypto/algorithm-names';
+import { DIGESTS, digestByOid } from '#micro509/internal/crypto/digests';
 import type {
 	CallerVerification,
 	SignatureVerifier,
@@ -2234,7 +2235,8 @@ async function encodeOcspCertId(
 	issuer: ParsedCertificate,
 	hashAlgorithm: OcspHashAlgorithm,
 ): Promise<Uint8Array> {
-	const hashAlgorithmOid = hashAlgorithm === 'SHA-1' ? OIDS.sha1 : OIDS.sha256;
+	const hashAlgorithmOid =
+		hashAlgorithm === 'SHA-1' ? DIGESTS['SHA-1'].oid : DIGESTS['SHA-256'].oid;
 	const parsed = await buildParsedOcspCertId(hashAlgorithmOid, issuer, certificate.serialNumberHex);
 	return sequence([
 		sequence([objectIdentifier(hashAlgorithmOid), nullValue()]),
@@ -2472,7 +2474,7 @@ function parseOcspResponderId(source: Uint8Array, element: DerElement): ParsedOc
 				throw new Error('ResponderID byKey must wrap an OCTET STRING');
 			}
 			// KeyHash is the SHA-1 hash of the responder's public key (RFC 6960 §4.2.1).
-			if (keyHash.value.length !== 20) {
+			if (keyHash.value.length !== DIGESTS['SHA-1'].bytes) {
 				throw new Error('ResponderID byKey must be a 20-byte SHA-1 KeyHash');
 			}
 			return { type: 'byKeyHash', keyHashHex: toHex(keyHash.value) };
@@ -2854,14 +2856,9 @@ function normalizeHex(value: string): string {
 
 /** Maps a hash algorithm OID to the WebCrypto algorithm name. Throws on unsupported OIDs. */
 function ocspHashAlgorithmFromOid(oid: string): OcspHashAlgorithm {
-	switch (oid) {
-		case OIDS.sha1:
-			return 'SHA-1';
-		case OIDS.sha256:
-			return 'SHA-256';
-		default:
-			throw new Error(`Unsupported OCSP hash algorithm OID: ${oid}`);
-	}
+	const name = digestByOid(oid)?.name;
+	if (name === 'SHA-1' || name === 'SHA-256') return name;
+	throw new Error(`Unsupported OCSP hash algorithm OID: ${oid}`);
 }
 
 /** Produces a colon-delimited canonical string for CertID set comparison. */

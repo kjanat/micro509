@@ -27,6 +27,7 @@ import {
 } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
 import { describeHashAlgorithm } from '#micro509/internal/crypto/algorithm-names';
+import { DIGESTS, hmacByName, hmacByOid } from '#micro509/internal/crypto/digests';
 import type { KdfBudget, KdfLimitOptions, Pbkdf2Hash } from '#micro509/internal/crypto/pbes2';
 import {
 	chargeKdfBudget,
@@ -143,6 +144,7 @@ export type ParsedPkcs12MacData =
 type ParsedPbmac1MacData = Extract<ParsedPkcs12MacData, { readonly type: 'pbmac1' }>;
 type Pbmac1Hmac = ParsedPbmac1MacData['prf'];
 
+const SHA256 = DIGESTS['SHA-256'];
 const PBMAC1_MAX_KEY_LENGTH = 64;
 const PBMAC1_MIN_KEY_LENGTH = 20;
 
@@ -177,7 +179,7 @@ export async function createPkcs12MacData(
 	const salt = options.salt ?? getCrypto().getRandomValues(new Uint8Array(16));
 	const mac = await computePkcs12Mac(authenticatedSafe, options.password, salt, iterations);
 	const der = sequence([
-		sequence([sequence([objectIdentifier(OIDS.sha256), nullValue()]), octetString(mac)]),
+		sequence([sequence([objectIdentifier(SHA256.oid), nullValue()]), octetString(mac)]),
 		octetString(salt),
 		...(iterations === 1 ? [] : [integerFromNumber(iterations)]),
 	]);
@@ -185,8 +187,8 @@ export async function createPkcs12MacData(
 		der,
 		parsed: {
 			type: 'pkcs12-kdf',
-			digestAlgorithmOid: OIDS.sha256,
-			digestAlgorithmName: describeHashAlgorithm(OIDS.sha256),
+			digestAlgorithmOid: SHA256.oid,
+			digestAlgorithmName: SHA256.name,
 			digestHex: toHex(mac),
 			saltHex: toHex(salt),
 			iterations,
@@ -214,12 +216,12 @@ async function createPbmac1MacData(
 	const parameters: Pbmac1Parameters = {
 		salt,
 		iterations,
-		keyLength: 32,
-		prf: 'HMAC-SHA-256',
-		messageAuthScheme: 'HMAC-SHA-256',
+		keyLength: SHA256.bytes,
+		prf: SHA256.hmac,
+		messageAuthScheme: SHA256.hmac,
 	};
 	const mac = await computePbmac1(authenticatedSafe, options.password, parameters);
-	const hmacWithSha256 = sequence([objectIdentifier(OIDS.hmacWithSHA256), nullValue()]);
+	const hmacWithSha256 = sequence([objectIdentifier(SHA256.hmacOid), nullValue()]);
 	const algorithm = sequence([
 		objectIdentifier(OIDS.pbmac1),
 		sequence([
@@ -359,7 +361,7 @@ export async function parsePkcs12MacDataOrThrow(
 			pbkdf2Budget,
 		);
 	}
-	if (digestAlgorithmOid !== OIDS.sha256) {
+	if (digestAlgorithmOid !== SHA256.oid) {
 		throwMacDataError(
 			'unsupported_mac_algorithm',
 			`Only SHA-256 PKCS#12 MAC and PBMAC1 are supported, got ${describeHashAlgorithm(digestAlgorithmOid)}`,
@@ -629,30 +631,19 @@ function parseHmacAlgorithm(algorithm: AlgorithmIdentifierFields, label: string)
 	) {
 		throw new Error(`${label} parameters must be NULL`);
 	}
-	switch (algorithm.oid) {
-		case OIDS.hmacWithSHA256:
-			return 'HMAC-SHA-256';
-		case OIDS.hmacWithSHA384:
-			return 'HMAC-SHA-384';
-		case OIDS.hmacWithSHA512:
-			return 'HMAC-SHA-512';
+	const digest = hmacByOid(algorithm.oid);
+	if (digest === undefined || digest.name === 'SHA-1') {
+		return throwMacDataError('unsupported_mac_algorithm', `Unsupported ${label} ${algorithm.oid}`);
 	}
-	return throwMacDataError('unsupported_mac_algorithm', `Unsupported ${label} ${algorithm.oid}`);
+	return digest.hmac;
 }
 
 function hmacHash(name: Pbmac1Hmac): Pbkdf2Hash {
-	switch (name) {
-		case 'HMAC-SHA-256':
-			return 'SHA-256';
-		case 'HMAC-SHA-384':
-			return 'SHA-384';
-		case 'HMAC-SHA-512':
-			return 'SHA-512';
-		default: {
-			const _exhaustive: never = name;
-			throw new Error(`Unhandled PBMAC1 HMAC: ${String(_exhaustive)}`);
-		}
+	const digest = hmacByName(name);
+	if (digest === undefined || digest.name === 'SHA-1') {
+		throw new Error(`Unhandled PBMAC1 HMAC: ${String(name)}`);
 	}
+	return digest.name;
 }
 
 async function computePbmac1(
@@ -697,8 +688,8 @@ async function computePkcs12Mac(
 	salt: Uint8Array,
 	iterations: number,
 ): Promise<Uint8Array> {
-	const keyBytes = await derivePkcs12Key(password, salt, iterations, 3, 32);
-	return await hmac(authenticatedSafe, keyBytes, 'SHA-256');
+	const keyBytes = await derivePkcs12Key(password, salt, iterations, 3, SHA256.bytes);
+	return await hmac(authenticatedSafe, keyBytes, SHA256.name);
 }
 
 async function hmac(
@@ -730,8 +721,7 @@ export async function derivePkcs12Key(
 	id: 1 | 2 | 3,
 	length: number,
 ): Promise<Uint8Array> {
-	const u = 32;
-	const v = 64;
+	const { bytes: u, blockBytes: v } = SHA256;
 	const D = new Uint8Array(v).fill(id);
 	const passwordBytes = encodePkcs12Password(password);
 	const I = concatBytes([repeatToMultiple(salt, v), repeatToMultiple(passwordBytes, v)]);
@@ -756,7 +746,7 @@ export async function derivePkcs12Key(
 
 /** SHA-256 hash via WebCrypto. */
 async function digestSha256(bytes: Uint8Array): Promise<Uint8Array> {
-	return new Uint8Array(await getCrypto().subtle.digest('SHA-256', toArrayBuffer(bytes)));
+	return new Uint8Array(await getCrypto().subtle.digest(SHA256.name, toArrayBuffer(bytes)));
 }
 
 /** Encodes a password as a null-terminated BMPString, two big-endian bytes per character (RFC 7292 B.1). */

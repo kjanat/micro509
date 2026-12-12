@@ -33,7 +33,18 @@
 
 import { toArrayBuffer } from '#micro509/internal/asn1/asn1';
 import { concatBytes } from '#micro509/internal/asn1/der';
-import { PRIME_EC_CURVES } from '#micro509/internal/crypto/prime-ec';
+import { sha2ByName } from '#micro509/internal/crypto/digests';
+import {
+	PRIME_EC_CURVES,
+	primeEcByName,
+	primeEcYSquared,
+} from '#micro509/internal/crypto/prime-ec';
+import {
+	RSA_ALGORITHMS,
+	rsaModulusBits,
+	validRsaPublicExponent,
+} from '#micro509/internal/crypto/rsa';
+import { ED25519 } from '#micro509/internal/crypto/safe-curves';
 import { getCrypto } from '#micro509/internal/crypto/webcrypto';
 import { base64Decode, base64Encode } from '#micro509/internal/shared/base64';
 import type {
@@ -195,53 +206,28 @@ const DEFAULT_MIN_RSA_MODULUS_BITS = 2048;
 const PRIVATE_KEY_LABEL = 'OPENSSH PRIVATE KEY';
 const AUTH_MAGIC = Uint8Array.from('openssh-key-v1', (character) => character.charCodeAt(0));
 const NO_CIPHER_BLOCK_SIZE = 8;
-const ED25519_KEY_BYTES = 32;
 
-const SSH_KEY_TYPES = [
-	'ssh-rsa',
-	'ssh-ed25519',
-	'ecdsa-sha2-nistp256',
-	'ecdsa-sha2-nistp384',
-	'ecdsa-sha2-nistp521',
-] as const satisfies readonly SshKeyType[];
+const SSH_CURVE_IDENTIFIERS = {
+	'P-256': 'nistp256',
+	'P-384': 'nistp384',
+	'P-521': 'nistp521',
+} as const satisfies Record<EcNamedCurve, string>;
+
+type SshEcdsaKeyType = Exclude<SshKeyType, 'ssh-rsa' | 'ssh-ed25519'>;
+
+function ecdsaKeyType(curve: EcNamedCurve): SshEcdsaKeyType {
+	return `ecdsa-sha2-${SSH_CURVE_IDENTIFIERS[curve]}`;
+}
+
+const SSH_CURVES = Object.values(PRIME_EC_CURVES).map(({ name }) => ({
+	curve: name,
+	keyType: ecdsaKeyType(name),
+}));
 
 function asSshKeyType(name: string): SshKeyType | undefined {
-	return SSH_KEY_TYPES.find((candidate) => candidate === name);
+	if (name === 'ssh-rsa' || name === 'ssh-ed25519') return name;
+	return SSH_CURVES.find(({ keyType }) => keyType === name)?.keyType;
 }
-
-interface CurveInfo {
-	readonly identifier: 'nistp256' | 'nistp384' | 'nistp521';
-	readonly size: number;
-	readonly hash: 'SHA-256' | 'SHA-384' | 'SHA-512';
-	readonly prime: bigint;
-	readonly b: bigint;
-}
-
-const CURVES = {
-	'P-256': {
-		identifier: 'nistp256',
-		hash: 'SHA-256',
-		...PRIME_EC_CURVES['P-256'],
-	},
-	'P-384': {
-		identifier: 'nistp384',
-		hash: 'SHA-384',
-		...PRIME_EC_CURVES['P-384'],
-	},
-	'P-521': {
-		identifier: 'nistp521',
-		hash: 'SHA-512',
-		...PRIME_EC_CURVES['P-521'],
-	},
-} as const satisfies Record<EcNamedCurve, CurveInfo>;
-
-const CURVE_NAMES = ['P-256', 'P-384', 'P-521'] as const satisfies readonly EcNamedCurve[];
-
-const ECDSA_KEY_TYPE_CURVES = {
-	'ecdsa-sha2-nistp256': 'P-256',
-	'ecdsa-sha2-nistp384': 'P-384',
-	'ecdsa-sha2-nistp521': 'P-521',
-} as const satisfies Record<Exclude<SshKeyType, 'ssh-rsa' | 'ssh-ed25519'>, EcNamedCurve>;
 
 type SshPublicMaterial =
 	| { readonly kind: 'rsa'; readonly e: Uint8Array; readonly n: Uint8Array }
@@ -309,7 +295,7 @@ function resolveImportOptions(options: SshImportOptions): ResolvedImportOptions 
 	if (rsaScheme !== 'pkcs1-v1_5' && rsaScheme !== 'pss') {
 		return sshFail('invalid_options', 'Unsupported RSA signature scheme');
 	}
-	if (rsaHash !== 'SHA-256' && rsaHash !== 'SHA-384' && rsaHash !== 'SHA-512') {
+	if (sha2ByName(rsaHash) === undefined) {
 		return sshFail('invalid_options', 'Unsupported RSA signature hash');
 	}
 	return { minRsaModulusBits, acceptCompressedEcPoints, rsaScheme, rsaHash };
@@ -326,20 +312,16 @@ function keyTypeOf(material: SshPublicMaterial): SshKeyType {
 		case 'ed25519':
 			return 'ssh-ed25519';
 		case 'ecdsa':
-			return `ecdsa-sha2-${CURVES[material.curve].identifier}`;
+			return ecdsaKeyType(material.curve);
 		default:
 			return unhandledKey(material);
 	}
 }
 
-function bitLength(magnitude: Uint8Array): number {
-	return (magnitude.length - 1) * 8 + 32 - Math.clz32(magnitude[0] ?? 0);
-}
-
 function algorithmOf(material: SshPublicMaterial): SshKeyAlgorithm {
 	switch (material.kind) {
 		case 'rsa':
-			return { kind: 'rsa', modulusBits: bitLength(material.n) };
+			return { kind: 'rsa', modulusBits: rsaModulusBits(material.n) };
 		case 'ecdsa':
 			return { kind: 'ecdsa', curve: material.curve };
 		case 'ed25519':
@@ -373,12 +355,12 @@ function modPow(base: bigint, exponent: bigint, modulus: bigint): bigint {
 }
 
 function decompressPoint(curve: EcNamedCurve, prefix: number, x: Uint8Array): Uint8Array {
-	const { prime, b, size } = CURVES[curve];
+	const { prime, size } = PRIME_EC_CURVES[curve];
 	const xValue = bytesToBigint(x);
 	if (xValue >= prime) {
 		return sshFail('malformed', 'ECDSA point coordinate is out of range');
 	}
-	const rhs = ((((xValue * xValue - 3n) * xValue + b) % prime) + prime) % prime;
+	const rhs = primeEcYSquared(curve, xValue);
 	const root = modPow(rhs, (prime + 1n) / 4n, prime);
 	if ((root * root) % prime !== rhs) {
 		return sshFail('malformed', 'ECDSA point is not on the curve');
@@ -393,7 +375,7 @@ function readPoint(
 	point: Uint8Array,
 	options: ResolvedImportOptions,
 ): { readonly x: Uint8Array; readonly y: Uint8Array } {
-	const { size } = CURVES[curve];
+	const { size } = PRIME_EC_CURVES[curve];
 	const prefix = point[0];
 	if (prefix === 0x04 && point.length === 1 + 2 * size) {
 		return { x: point.subarray(1, 1 + size), y: point.subarray(1 + size) };
@@ -416,7 +398,7 @@ function readRsaPublic(
 	const first = reader.mpint(MAX_MPINT_BYTES);
 	const second = reader.mpint(MAX_MPINT_BYTES);
 	const [e, n] = order === 'e-n' ? [first, second] : [second, first];
-	const bits = bitLength(n);
+	const bits = rsaModulusBits(n);
 	if (bits > MAX_RSA_MODULUS_BITS) {
 		return sshFail('limit_exceeded', `RSA modulus of ${bits} bits exceeds ${MAX_RSA_MODULUS_BITS}`);
 	}
@@ -426,8 +408,7 @@ function readRsaPublic(
 			`RSA modulus of ${bits} bits is below ${options.minRsaModulusBits}`,
 		);
 	}
-	const exponent = bytesToBigint(e);
-	if (exponent < 3n || (exponent & 1n) === 0n || exponent >= bytesToBigint(n)) {
+	if (!validRsaPublicExponent(e, n)) {
 		return sshFail('malformed', 'RSA public exponent is invalid');
 	}
 	return { kind: 'rsa', e, n };
@@ -435,10 +416,11 @@ function readRsaPublic(
 
 function readEcdsaPublic(
 	reader: SshReader,
-	curve: EcNamedCurve,
+	keyType: SshEcdsaKeyType,
 	options: ResolvedImportOptions,
 ): Extract<SshPublicMaterial, { kind: 'ecdsa' }> {
-	if (reader.name() !== CURVES[curve].identifier) {
+	const curve = SSH_CURVES.find((entry) => entry.keyType === keyType)?.curve;
+	if (curve === undefined || reader.name() !== SSH_CURVE_IDENTIFIERS[curve]) {
 		return sshFail('key_mismatch', 'ECDSA curve identifier disagrees with the key type');
 	}
 	const point = reader.string(MAX_STRING_BYTES);
@@ -447,8 +429,8 @@ function readEcdsaPublic(
 
 function readEd25519Public(reader: SshReader): Extract<SshPublicMaterial, { kind: 'ed25519' }> {
 	const x = reader.string(MAX_STRING_BYTES);
-	if (x.length !== ED25519_KEY_BYTES) {
-		return sshFail('malformed', 'Ed25519 public key is not 32 bytes');
+	if (x.length !== ED25519.keyBytes) {
+		return sshFail('malformed', `Ed25519 public key is not ${ED25519.keyBytes} bytes`);
 	}
 	return { kind: 'ed25519', x };
 }
@@ -467,14 +449,10 @@ function decodePublicBlob(blob: Uint8Array, options: ResolvedImportOptions): Ssh
 		case 'ssh-ed25519':
 			material = readEd25519Public(reader);
 			break;
-		case 'ecdsa-sha2-nistp256':
-		case 'ecdsa-sha2-nistp384':
-		case 'ecdsa-sha2-nistp521': {
-			material = readEcdsaPublic(reader, ECDSA_KEY_TYPE_CURVES[keyType], options);
+		default: {
+			material = readEcdsaPublic(reader, keyType, options);
 			break;
 		}
-		default:
-			return unhandledKey(keyType);
 	}
 	if (reader.remaining() !== 0) {
 		return sshFail('malformed', 'SSH public key has trailing data');
@@ -496,7 +474,7 @@ function encodePublicBlob(material: SshPublicMaterial): Uint8Array {
 		case 'ecdsa':
 			return concatBytes([
 				type,
-				sshTextString(CURVES[material.curve].identifier),
+				sshTextString(SSH_CURVE_IDENTIFIERS[material.curve]),
 				sshString(ecPoint(material)),
 			]);
 		default:
@@ -520,7 +498,7 @@ function publicJwk(material: SshPublicMaterial): JsonWebKey {
 				y: toBase64Url(material.y),
 			};
 		case 'ed25519':
-			return { kty: 'OKP', crv: 'Ed25519', x: toBase64Url(material.x) };
+			return { kty: 'OKP', crv: ED25519.name, x: toBase64Url(material.x) };
 		default:
 			return unhandledKey(material);
 	}
@@ -545,7 +523,9 @@ function privateJwk(material: SshPrivateMaterial): JsonWebKey {
 		case 'ecdsa':
 			return {
 				...publicJwk(material.pub),
-				d: toBase64Url(bigintToBytes(bytesToBigint(material.d), CURVES[material.pub.curve].size)),
+				d: toBase64Url(
+					bigintToBytes(bytesToBigint(material.d), PRIME_EC_CURVES[material.pub.curve].size),
+				),
 			};
 		case 'ed25519':
 			return { ...publicJwk(material.pub), d: toBase64Url(material.seed) };
@@ -579,12 +559,12 @@ function signParams(
 	switch (material.kind) {
 		case 'rsa':
 			return options.rsaScheme === 'pss'
-				? { name: 'RSA-PSS', saltLength: 32 }
-				: { name: 'RSASSA-PKCS1-v1_5' };
+				? { name: RSA_ALGORITHMS.pss, saltLength: 32 }
+				: { name: RSA_ALGORITHMS['pkcs1-v1_5'] };
 		case 'ecdsa':
-			return { name: 'ECDSA', hash: CURVES[material.curve].hash };
+			return { name: 'ECDSA', hash: PRIME_EC_CURVES[material.curve].signingDigest.name };
 		case 'ed25519':
-			return { name: 'Ed25519' };
+			return { name: ED25519.name };
 		default:
 			return unhandledKey(material);
 	}
@@ -702,26 +682,22 @@ function readPrivateMaterial(
 		case 'ssh-ed25519': {
 			const pub = readEd25519Public(reader);
 			const secret = reader.string(MAX_STRING_BYTES);
-			if (secret.length !== 2 * ED25519_KEY_BYTES) {
-				return sshFail('malformed', 'Ed25519 private key is not 64 bytes');
+			if (secret.length !== 2 * ED25519.keyBytes) {
+				return sshFail('malformed', `Ed25519 private key is not ${2 * ED25519.keyBytes} bytes`);
 			}
-			if (!bytesEqual(secret.subarray(ED25519_KEY_BYTES), pub.x)) {
+			if (!bytesEqual(secret.subarray(ED25519.keyBytes), pub.x)) {
 				return sshFail('key_mismatch', 'Ed25519 private key suffix differs from the public key');
 			}
-			return { kind: 'ed25519', pub, seed: secret.subarray(0, ED25519_KEY_BYTES) };
+			return { kind: 'ed25519', pub, seed: secret.subarray(0, ED25519.keyBytes) };
 		}
-		case 'ecdsa-sha2-nistp256':
-		case 'ecdsa-sha2-nistp384':
-		case 'ecdsa-sha2-nistp521': {
-			const pub = readEcdsaPublic(reader, ECDSA_KEY_TYPE_CURVES[envelopeType], options);
+		default: {
+			const pub = readEcdsaPublic(reader, envelopeType, options);
 			const d = reader.mpint(MAX_MPINT_BYTES);
-			if (d.length > CURVES[pub.curve].size) {
+			if (d.length > PRIME_EC_CURVES[pub.curve].size) {
 				return sshFail('malformed', 'ECDSA private scalar is larger than the curve order');
 			}
 			return { kind: 'ecdsa', pub, d };
 		}
-		default:
-			return unhandledKey(envelopeType);
 	}
 }
 
@@ -995,11 +971,11 @@ function publicMaterialFromJwk(jwk: JsonWebKey, algorithmName: string): SshPubli
 	if (jwk.kty === 'RSA') {
 		return { kind: 'rsa', e: jwkBytes(jwk, 'e'), n: jwkBytes(jwk, 'n') };
 	}
-	if (jwk.kty === 'OKP' && jwk.crv === 'Ed25519' && algorithmName === 'Ed25519') {
+	if (jwk.kty === 'OKP' && jwk.crv === ED25519.name && algorithmName === ED25519.name) {
 		return { kind: 'ed25519', x: jwkBytes(jwk, 'x') };
 	}
 	if (jwk.kty === 'EC' && algorithmName === 'ECDSA') {
-		const curve = CURVE_NAMES.find((name) => name === jwk.crv);
+		const curve = primeEcByName(jwk.crv)?.name;
 		if (curve !== undefined) {
 			return { kind: 'ecdsa', curve, x: jwkBytes(jwk, 'x'), y: jwkBytes(jwk, 'y') };
 		}
@@ -1110,7 +1086,7 @@ function privateFields(material: SshPublicMaterial, jwk: JsonWebKey): Uint8Array
 			]);
 		case 'ecdsa':
 			return concatBytes([
-				sshTextString(CURVES[material.curve].identifier),
+				sshTextString(SSH_CURVE_IDENTIFIERS[material.curve]),
 				sshString(ecPoint(material)),
 				sshMpint(jwkBytes(jwk, 'd')),
 			]);

@@ -1,14 +1,16 @@
 /** Compact JWE: RSA-OAEP-512 key management and A256GCM content encryption. @module */
 
-import { getCrypto } from '#micro509/internal/crypto/webcrypto';
+import { RSA_ALGORITHMS, validRsaPublicExponent } from '#micro509/internal/crypto/rsa';
+import { getCrypto, keyHashName } from '#micro509/internal/crypto/webcrypto';
 import { base64UrlDecode, base64UrlEncode } from '#micro509/internal/jose/base64url';
 import { snapshotJsonData } from '#micro509/internal/jose/json-data';
+import { RSA_JWA } from '#micro509/internal/jose/rsa';
 import type { JsonObject } from '#micro509/internal/jose/strict-json';
 import { isJsonArray, isJsonObject } from '#micro509/internal/jose/strict-json';
 import type { JoseResult, JweErrorCode } from '#micro509/jose/errors';
 import { joseFailure } from '#micro509/jose/errors';
 import type { JoseLimits } from '#micro509/jose/jws';
-import { decodeJsonObject, resolveJoseLimits, validRsaPublicExponent } from '#micro509/jose/jws';
+import { decodeJsonObject, resolveJoseLimits } from '#micro509/jose/jws';
 import { rethrowIfInvariant, successResult } from '#micro509/result/result';
 
 /** Implemented key-management algorithm; SHA-512 and MGF1-SHA-512 with empty OAEP label. */
@@ -64,6 +66,8 @@ export interface DecryptedJwe {
 	readonly header: JweHeader;
 }
 
+const KEY_MANAGEMENT = RSA_JWA['RSA-OAEP-512'];
+const KEY_ALGORITHM = RSA_ALGORITHMS[KEY_MANAGEMENT.scheme];
 const CEK_BYTES = 32;
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
@@ -75,7 +79,7 @@ function checkKey(
 	if (
 		!(key instanceof CryptoKey) ||
 		key.type !== type ||
-		key.algorithm.name !== 'RSA-OAEP' ||
+		key.algorithm.name !== KEY_ALGORITHM ||
 		!key.usages.includes(type === 'public' ? 'encrypt' : 'decrypt')
 	) {
 		return joseFailure(
@@ -84,13 +88,7 @@ function checkKey(
 		);
 	}
 	const algorithm = key.algorithm;
-	if (
-		!('hash' in algorithm) ||
-		typeof algorithm.hash !== 'object' ||
-		algorithm.hash === null ||
-		!('name' in algorithm.hash) ||
-		algorithm.hash.name !== 'SHA-512'
-	) {
+	if (keyHashName(algorithm) !== KEY_MANAGEMENT.hash) {
 		return joseFailure('key_unsuitable', 'JWE RSA-OAEP-512 requires SHA-512');
 	}
 	if (
@@ -227,7 +225,7 @@ export async function encryptCompactJwe(
 	const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
 	try {
 		const encryptedKey = new Uint8Array(
-			await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, input.publicKey, cek),
+			await crypto.subtle.encrypt({ name: KEY_ALGORITHM }, input.publicKey, cek),
 		);
 		const aes = await crypto.subtle.importKey('raw', cek, { name: 'AES-GCM' }, false, ['encrypt']);
 		const encrypted = new Uint8Array(
@@ -338,7 +336,7 @@ async function decryptPayload(
 			try {
 				const candidate = new Uint8Array(
 					await crypto.subtle.decrypt(
-						{ name: 'RSA-OAEP' },
+						{ name: KEY_ALGORITHM },
 						key,
 						new Uint8Array(parsed.encryptedKey),
 					),

@@ -40,6 +40,9 @@ import {
 	describeHashAlgorithm,
 	describeSignatureAlgorithm,
 } from '#micro509/internal/crypto/algorithm-names';
+import type { Sha2Digest } from '#micro509/internal/crypto/digests';
+import { DIGESTS, digestByOid } from '#micro509/internal/crypto/digests';
+import { ED25519 } from '#micro509/internal/crypto/safe-curves';
 import type { CallerVerification, SignatureVerifiers } from '#micro509/internal/crypto/sig-verify';
 import {
 	callerVerification,
@@ -671,15 +674,18 @@ async function buildPkcs7SignerInfo(
 			'Each PKCS#7 signer certificate must carry a public key that verifies the signer key algorithm',
 		);
 	}
-	const digest = contentDigestForPrivateKey(signer.privateKey);
-	if (digest === undefined) {
+	// CMS uses SHA-512 for Ed25519's messageDigest attribute (RFC 8419).
+	const hash =
+		signatureAlgorithm.algorithmOid === ED25519.oid ? 'SHA-512' : signatureAlgorithm.hash;
+	if (hash === undefined) {
 		return createPkcs7Failure(
 			'unsupported_signer_key',
 			'Unsupported signer key algorithm for content digest',
 		);
 	}
+	const digest = DIGESTS[hash];
 	const messageDigest = new Uint8Array(
-		await getCrypto().subtle.digest(digest.hashName, toArrayBuffer(content)),
+		await getCrypto().subtle.digest(digest.name, toArrayBuffer(content)),
 	);
 	const { setForSigning, implicitForEmit } = buildSignedAttributes(
 		encapsulatedContentTypeOid,
@@ -702,12 +708,12 @@ async function buildPkcs7SignerInfo(
 				hexToBytes(certificate.issuer.derHex),
 				integer(hexToBytes(certificate.serialNumberHex)),
 			]),
-			sequence([objectIdentifier(digest.digestOid)]),
+			sequence([objectIdentifier(digest.oid)]),
 			implicitForEmit,
 			encodeAlgorithmIdentifier(signatureAlgorithm),
 			octetString(signature),
 		]),
-		digestOid: digest.digestOid,
+		digestOid: digest.oid,
 		certificateDer: signerCertDer,
 	};
 }
@@ -1113,66 +1119,6 @@ function normalizeCertificateSource(source: Pkcs7CertificateSource): readonly Ui
 	return [new Uint8Array(source.der)];
 }
 
-/** Type guard: key algorithm carries an RSA `hash`. */
-function signerHasHash(algorithm: KeyAlgorithm): algorithm is RsaHashedKeyAlgorithm {
-	return 'hash' in algorithm;
-}
-
-/** Type guard: key algorithm carries an EC `namedCurve`. */
-function signerHasNamedCurve(algorithm: KeyAlgorithm): algorithm is EcKeyAlgorithm {
-	return 'namedCurve' in algorithm;
-}
-
-/**
- * Resolves the content-digest hash and its OID for a signer key.
- *
- * ECDSA curve pairing follows RFC 5753 §8: P-256 → SHA-256, P-384 → SHA-384,
- * P-521 → SHA-512. RSA uses the hash bound to the key.
- * Digest OIDs are from RFC 5754 §2.
- * Ed25519 uses SHA-512 for the messageDigest attribute, per RFC 8419.
- */
-function contentDigestForPrivateKey(
-	privateKey: CryptoKey,
-):
-	| { readonly hashName: 'SHA-256' | 'SHA-384' | 'SHA-512'; readonly digestOid: string }
-	| undefined {
-	const algorithm = privateKey.algorithm;
-	if (algorithm.name === 'ECDSA') {
-		if (!signerHasNamedCurve(algorithm)) {
-			return undefined;
-		}
-		switch (algorithm.namedCurve) {
-			case 'P-256':
-				return { hashName: 'SHA-256', digestOid: OIDS.sha256 };
-			case 'P-384':
-				return { hashName: 'SHA-384', digestOid: OIDS.sha384 };
-			case 'P-521':
-				return { hashName: 'SHA-512', digestOid: OIDS.sha512 };
-			default:
-				return undefined;
-		}
-	}
-	if (algorithm.name === 'RSASSA-PKCS1-v1_5' || algorithm.name === 'RSA-PSS') {
-		if (!signerHasHash(algorithm)) {
-			return undefined;
-		}
-		switch (algorithm.hash.name) {
-			case 'SHA-256':
-				return { hashName: 'SHA-256', digestOid: OIDS.sha256 };
-			case 'SHA-384':
-				return { hashName: 'SHA-384', digestOid: OIDS.sha384 };
-			case 'SHA-512':
-				return { hashName: 'SHA-512', digestOid: OIDS.sha512 };
-			default:
-				return undefined;
-		}
-	}
-	if (algorithm.name === 'Ed25519') {
-		return { hashName: 'SHA-512', digestOid: OIDS.sha512 };
-	}
-	return undefined;
-}
-
 /**
  * Builds CMS signed attributes (contentType + messageDigest) in two forms:
  * `setForSigning` (SET OF, tag 0x31) is what the signature covers per RFC 5652
@@ -1490,17 +1436,12 @@ function childAt(source: Uint8Array, parent: DerElement, index: number, label: s
 // CMS signed attributes verification (RFC 5652 Section 5.4)
 
 /** Maps a digest algorithm OID to the WebCrypto hash name. */
-function digestAlgorithmHash(digestAlgorithmOid: string): 'SHA-256' | 'SHA-384' | 'SHA-512' {
-	switch (digestAlgorithmOid) {
-		case OIDS.sha256:
-			return 'SHA-256';
-		case OIDS.sha384:
-			return 'SHA-384';
-		case OIDS.sha512:
-			return 'SHA-512';
-		default:
-			throw new Error(`Unsupported digest algorithm OID: ${digestAlgorithmOid}`);
+function digestAlgorithmHash(digestAlgorithmOid: string): Sha2Digest['name'] {
+	const digest = digestByOid(digestAlgorithmOid);
+	if (digest === undefined || digest.name === 'SHA-1') {
+		throw new Error(`Unsupported digest algorithm OID: ${digestAlgorithmOid}`);
 	}
+	return digest.name;
 }
 
 /** Parses required signed attributes and enforces uniqueness + exact-one-value shape. */

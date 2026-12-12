@@ -13,6 +13,7 @@ import {
 	rethrowDecodeRefusal,
 } from '#micro509/internal/asn1/decode-refusal';
 import { derEcdsaSignatureToRaw, rawEcdsaSignatureToDer } from '#micro509/internal/crypto/ecdsa';
+import { primeEcByName } from '#micro509/internal/crypto/prime-ec';
 import type {
 	SignatureVerifiers,
 	VerifySignedDataResult,
@@ -222,16 +223,7 @@ export function ecdsaSignatureRawToDer(signature: Uint8Array, curve: EcNamedCurv
 
 /** Byte width of one ECDSA signature integer for the given curve. */
 function ecdsaPartLength(curve: EcNamedCurve): number {
-	switch (curve) {
-		case 'P-256':
-			return 32;
-		case 'P-384':
-			return 48;
-		case 'P-521':
-			return 66;
-		default: {
-			const _exhaustive: never = curve;
-			throw new Error(`Unhandled EcNamedCurve: ${String(_exhaustive)}`);
-		}
-	}
+	const profile = primeEcByName(curve);
+	if (profile === undefined) throw new Error(`Unhandled EcNamedCurve: ${String(curve)}`);
+	return profile.size;
 }

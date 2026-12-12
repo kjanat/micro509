@@ -5,7 +5,8 @@
  * @module
  */
 
-import { isPrimeEcPoint } from '#micro509/internal/crypto/prime-ec';
+import { isPrimeEcPoint, PRIME_EC_CURVES } from '#micro509/internal/crypto/prime-ec';
+import { rsaModulusBits, validRsaPublicExponent } from '#micro509/internal/crypto/rsa';
 import { getCrypto } from '#micro509/internal/crypto/webcrypto';
 import { base64UrlDecode } from '#micro509/internal/jose/base64url';
 import { snapshotJsonData } from '#micro509/internal/jose/json-data';
@@ -20,7 +21,6 @@ import {
 	JWS_ALGORITHMS,
 	jwsAlgorithmProfile,
 	MIN_JWS_RSA_MODULUS_BITS,
-	validRsaPublicExponent,
 } from '#micro509/jose/jws';
 import type { ImportKeyResult } from '#micro509/keys/keys';
 import { importPublicJwk } from '#micro509/keys/keys';
@@ -336,7 +336,8 @@ function unsuitableReason(entry: JwkEntry, algorithm: JwsAlgorithm): string | un
 		if (entry.crv !== profile.curve) return 'EC curve does not match the algorithm';
 		const x = base64UrlDecode(entry.x);
 		const y = base64UrlDecode(entry.y);
-		if (x?.length !== profile.coordinateBytes || y?.length !== profile.coordinateBytes) {
+		const { size } = PRIME_EC_CURVES[profile.curve];
+		if (x?.length !== size || y?.length !== size) {
 			return 'EC coordinates must be canonical base64url of the required fixed width';
 		}
 		return isPrimeEcPoint(profile.curve, x, y) ? undefined : 'EC point is not on the curve';
@@ -368,7 +369,7 @@ function unsuitableRsaParameters(entry: RsaJwkEntry): string | undefined {
 		return 'RSA parameters have leading zero octets';
 	}
 	if (modulus.length > MAX_RSA_MODULUS_BYTES) return 'RSA modulus is too large';
-	const modulusBits = (modulus.length - 1) * 8 + 32 - Math.clz32(modulus[0] ?? 0);
+	const modulusBits = rsaModulusBits(modulus);
 	if (modulusBits < MIN_JWS_RSA_MODULUS_BITS) return 'RSA modulus is too small';
 	if (!validRsaPublicExponent(exponent, modulus)) return 'RSA public exponent is invalid';
 	return undefined;
@@ -463,7 +464,7 @@ async function importVerificationKey(
 	if (entry.kind === 'rsa' && profile.kind === 'rsa') {
 		imported = await importPublicJwk(
 			{ kty: 'RSA', n: entry.n, e: entry.e, ...metadata },
-			{ kind: 'rsa', scheme: 'pkcs1-v1_5', hash: profile.hash },
+			{ kind: 'rsa', scheme: profile.scheme, hash: profile.hash },
 		);
 	} else if (entry.kind === 'ec' && profile.kind === 'ec') {
 		imported = await importPublicJwk(

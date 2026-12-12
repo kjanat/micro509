@@ -24,46 +24,25 @@ import {
 	sequence,
 } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
+import type { Sha2Digest } from '#micro509/internal/crypto/digests';
+import { DIGESTS, digestByOid, sha2ByName } from '#micro509/internal/crypto/digests';
 
 /** Hash algorithm accepted for RSA-PSS signatures in this library. */
-export type RsaPssHash = 'SHA-256' | 'SHA-384' | 'SHA-512';
+export type RsaPssHash = Sha2Digest['name'];
 
 /**
  * One of the three supported RSA-PSS parameter profiles.
  *
  * Hash, MGF1 hash, and salt length are always matched (e.g. SHA-256 / SHA-256 / 32).
  */
-export type RsaPssParameters =
-	| {
-			/** Message digest algorithm. */
-			readonly hash: 'SHA-256';
-			/** MGF1 hash — always matches `hash`. */
-			readonly mgfHash: 'SHA-256';
-			/** Salt length in bytes — equals the hash digest size. */
-			readonly saltLength: 32;
-			/** Trailer field (always 0xBC per RFC 8017 Appendix A.2.3). */
-			readonly trailerField: 1;
-	  }
-	| {
-			/** Message digest algorithm. */
-			readonly hash: 'SHA-384';
-			/** MGF1 hash — always matches `hash`. */
-			readonly mgfHash: 'SHA-384';
-			/** Salt length in bytes — equals the hash digest size. */
-			readonly saltLength: 48;
-			/** Trailer field (always 0xBC per RFC 8017 Appendix A.2.3). */
-			readonly trailerField: 1;
-	  }
-	| {
-			/** Message digest algorithm. */
-			readonly hash: 'SHA-512';
-			/** MGF1 hash — always matches `hash`. */
-			readonly mgfHash: 'SHA-512';
-			/** Salt length in bytes — equals the hash digest size. */
-			readonly saltLength: 64;
-			/** Trailer field (always 0xBC per RFC 8017 Appendix A.2.3). */
-			readonly trailerField: 1;
-	  };
+export type RsaPssParameters = { [Hash in RsaPssHash]: PssProfile<Hash> }[RsaPssHash];
+
+interface PssProfile<Hash extends RsaPssHash> {
+	readonly hash: Hash;
+	readonly mgfHash: Hash;
+	readonly saltLength: (typeof DIGESTS)[Hash]['bytes'];
+	readonly trailerField: 1;
+}
 
 /** Machine-readable reason why an RSA-PSS parameter set is not supported. */
 export type UnsupportedRsaPssParametersReason =
@@ -128,43 +107,30 @@ interface MutableRsaPssParameterState {
 	sawTrailerField: boolean;
 }
 
-/** RFC 8017 Appendix A.2.3 default salt length when hash is SHA-1. */
-const SHA1_SALT_LENGTH = 20;
+function requirePssDigest(hash: RsaPssHash): Sha2Digest {
+	const digest = sha2ByName(hash);
+	if (digest === undefined) throw new Error(`Unhandled RsaPssHash: ${String(hash)}`);
+	return digest;
+}
+
+function pssProfile<Hash extends RsaPssHash>(hash: Hash): PssProfile<Hash> {
+	return { hash, mgfHash: hash, saltLength: DIGESTS[hash].bytes, trailerField: 1 };
+}
+
+const profiles = {
+	'SHA-256': pssProfile('SHA-256'),
+	'SHA-384': pssProfile('SHA-384'),
+	'SHA-512': pssProfile('SHA-512'),
+} as const satisfies { [Hash in RsaPssHash]: PssProfile<Hash> };
 
 /** Return the canonical {@linkcode RsaPssParameters} profile for a given hash algorithm. */
 export function rsaPssParametersForHash(hash: RsaPssHash): RsaPssParameters {
-	switch (hash) {
-		case 'SHA-256':
-			return {
-				hash: 'SHA-256',
-				mgfHash: 'SHA-256',
-				saltLength: 32,
-				trailerField: 1,
-			};
-		case 'SHA-384':
-			return {
-				hash: 'SHA-384',
-				mgfHash: 'SHA-384',
-				saltLength: 48,
-				trailerField: 1,
-			};
-		case 'SHA-512':
-			return {
-				hash: 'SHA-512',
-				mgfHash: 'SHA-512',
-				saltLength: 64,
-				trailerField: 1,
-			};
-		default: {
-			const _exhaustive: never = hash;
-			throw new Error(`Unhandled RsaPssHash: ${String(_exhaustive)}`);
-		}
-	}
+	return { ...profiles[requirePssDigest(hash).name] };
 }
 
 /** DER-encode an {@linkcode RsaPssParameters} profile as an ASN.1 RSASSA-PSS-params SEQUENCE. */
 export function encodeRsaPssParameters(parameters: RsaPssParameters): Uint8Array {
-	const hashOid = hashOidForName(parameters.hash);
+	const hashOid = requirePssDigest(parameters.hash).oid;
 	const hashAlgorithmIdentifier = encodeHashAlgorithmIdentifier(hashOid);
 	return sequence([
 		explicitContext(0, hashAlgorithmIdentifier),
@@ -217,9 +183,9 @@ function parseRsaPssParameterFields(
 	element: ReturnType<typeof readRootElement>,
 ): MutableRsaPssParameterState {
 	const state: MutableRsaPssParameterState = {
-		hashOid: OIDS.sha1,
-		maskGenAlgorithm: { oid: OIDS.mgf1, hashOid: OIDS.sha1 },
-		saltLength: SHA1_SALT_LENGTH,
+		hashOid: DIGESTS['SHA-1'].oid,
+		maskGenAlgorithm: { oid: OIDS.mgf1, hashOid: DIGESTS['SHA-1'].oid },
+		saltLength: DIGESTS['SHA-1'].bytes,
 		trailerField: 1,
 		sawHash: false,
 		sawMaskGen: false,
@@ -299,7 +265,7 @@ function validateRsaPssParameterProfile(
 ): ParsedRsaPssParametersResult {
 	const supportedHash = hashNameFromOid(state.hashOid);
 	if (supportedHash === undefined) {
-		return state.hashOid === OIDS.sha1
+		return state.hashOid === DIGESTS['SHA-1'].oid
 			? unsupportedResult('default_hash_sha1')
 			: unsupportedResult('unsupported_hash');
 	}
@@ -394,34 +360,9 @@ function encodeHashAlgorithmIdentifier(oid: string): Uint8Array {
 	return sequence([objectIdentifier(oid), nullValue()]);
 }
 
-/** Map a hash algorithm name to its ASN.1 OID string. */
-function hashOidForName(hash: RsaPssHash): string {
-	switch (hash) {
-		case 'SHA-256':
-			return OIDS.sha256;
-		case 'SHA-384':
-			return OIDS.sha384;
-		case 'SHA-512':
-			return OIDS.sha512;
-		default: {
-			const _exhaustive: never = hash;
-			throw new Error(`Unhandled RsaPssHash: ${String(_exhaustive)}`);
-		}
-	}
-}
-
-/** Reverse-map a hash OID to a supported {@linkcode RsaPssHash} name, or `undefined` if unsupported. */
 function hashNameFromOid(oid: string | undefined): RsaPssHash | undefined {
-	switch (oid) {
-		case OIDS.sha256:
-			return 'SHA-256';
-		case OIDS.sha384:
-			return 'SHA-384';
-		case OIDS.sha512:
-			return 'SHA-512';
-		default:
-			return undefined;
-	}
+	const digest = digestByOid(oid);
+	return digest?.name === 'SHA-1' ? undefined : digest?.name;
 }
 
 /** Build an unsupported-parameters failure result. */

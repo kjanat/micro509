@@ -21,6 +21,9 @@ import {
 	sequence,
 } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
+import type { AesCbcCipher as Pbes2EncryptionScheme } from '#micro509/internal/crypto/aes-cbc';
+import { AES_BLOCK_BYTES, aesCbcByName, aesCbcByOid } from '#micro509/internal/crypto/aes-cbc';
+import { DIGESTS } from '#micro509/internal/crypto/digests';
 import { getCrypto } from '#micro509/internal/crypto/webcrypto';
 
 /** Module-private brand so {@link isWrongPasswordError} cannot be fooled by look-alike errors. */
@@ -112,7 +115,7 @@ export function chargeKdfBudget(budget: KdfBudget, iterations: number): void {
 
 export const WEBCRYPTO_MAX_PBKDF2_ITERATIONS = 0xffff_ffff;
 
-export type Pbkdf2Hash = 'SHA-1' | 'SHA-256' | 'SHA-384' | 'SHA-512';
+export type Pbkdf2Hash = keyof typeof DIGESTS;
 
 export async function derivePbkdf2Bytes(
 	password: Uint8Array,
@@ -139,10 +142,12 @@ export async function derivePbkdf2Bytes(
 }
 
 /** AES-CBC key sizes supported by this PBES2 implementation. */
-export type Pbes2EncryptionScheme = 'AES-128-CBC' | 'AES-192-CBC' | 'AES-256-CBC';
+export type { AesCbcCipher as Pbes2EncryptionScheme } from '#micro509/internal/crypto/aes-cbc';
 
 /** PBKDF2 pseudo-random function choices. `HMAC-SHA-1` is the RFC default; `HMAC-SHA-256` is preferred. */
 export type Pbes2Prf = 'HMAC-SHA-1' | 'HMAC-SHA-256';
+
+const PBES2_PRFS = [DIGESTS['SHA-1'], DIGESTS['SHA-256']];
 
 /** Input for `encryptPbes2`. */
 export interface Pbes2EncryptionOptions {
@@ -191,7 +196,7 @@ export async function encryptPbes2(
 ): Promise<Pbes2EncryptionResult> {
 	const iterations = options.iterations ?? 100_000;
 	const salt = options.salt ?? getCrypto().getRandomValues(new Uint8Array(16));
-	const iv = options.iv ?? getCrypto().getRandomValues(new Uint8Array(16));
+	const iv = options.iv ?? getCrypto().getRandomValues(new Uint8Array(AES_BLOCK_BYTES));
 	const encryption = options.cipher ?? 'AES-256-CBC';
 	const prf = options.prf ?? 'HMAC-SHA-256';
 
@@ -202,7 +207,7 @@ export async function encryptPbes2(
 			`Invalid salt: must be Uint8Array with length >= 8, got length ${salt.length}`,
 		);
 	}
-	if (!(iv instanceof Uint8Array) || iv.length !== 16) {
+	if (!(iv instanceof Uint8Array) || iv.length !== AES_BLOCK_BYTES) {
 		throw new TypeError(
 			`Invalid IV: must be Uint8Array of exactly 16 bytes, got length ${iv.length}`,
 		);
@@ -280,7 +285,7 @@ export function encodePbes2AlgorithmIdentifier(parameters: Pbes2Parameters): Uin
 		integerFromNumber(encryption.keyLengthBytes),
 		...(parameters.prf === 'HMAC-SHA-1'
 			? []
-			: [sequence([objectIdentifier(prf.oid), nullValue()])]),
+			: [sequence([objectIdentifier(prf.hmacOid), nullValue()])]),
 	];
 	return sequence([
 		objectIdentifier(OIDS.pbes2),
@@ -324,7 +329,7 @@ export function parsePbes2AlgorithmIdentifier(algorithmIdentifierDer: Uint8Array
 	if (schemeOid === undefined || iv === undefined || iv.tag !== 0x04) {
 		throw new Error('Malformed encryption scheme');
 	}
-	const encryption = encryptionSchemeFromOid(decodeObjectIdentifier(schemeOid.value));
+	const encryption = aesCbcByOid(decodeObjectIdentifier(schemeOid.value));
 	if (encryption === undefined) {
 		throw new Error('Unsupported content encryption scheme');
 	}
@@ -352,7 +357,7 @@ export function parsePbes2AlgorithmIdentifier(algorithmIdentifierDer: Uint8Array
 			`Invalid PBES2 iterations: must be <= ${WEBCRYPTO_MAX_PBKDF2_ITERATIONS}, got ${iterationsValue}`,
 		);
 	}
-	if (ivValue.length !== 16) {
+	if (ivValue.length !== AES_BLOCK_BYTES) {
 		throw new Error(`Invalid PBES2 IV: must be exactly 16 bytes, got ${ivValue.length}`);
 	}
 
@@ -446,7 +451,7 @@ async function deriveAesKey(
 			name: 'PBKDF2',
 			salt: toArrayBuffer(salt),
 			iterations,
-			hash: prf.hash,
+			hash: prf.name,
 		},
 		passwordKey,
 		{ name: 'AES-CBC', length: encryption.keyLengthBits },
@@ -473,77 +478,24 @@ function parsePbkdf2Prf(
 	if (oid === undefined) {
 		throw new Error('Malformed PBKDF2 PRF');
 	}
-	const prf = prfFromOid(decodeObjectIdentifier(oid.value));
+	const prfOid = decodeObjectIdentifier(oid.value);
+	const prf = PBES2_PRFS.find((digest) => digest.hmacOid === prfOid);
 	if (prf === undefined) {
 		throw new Error('Unsupported PBKDF2 PRF');
 	}
-	return prf;
+	return prf.hmac;
 }
 
-/** Maps an AES-CBC OID to the encryption profile, or `undefined` if unsupported. */
-function encryptionSchemeFromOid(oid: string):
-	| {
-			readonly name: Pbes2EncryptionScheme;
-			readonly oid: string;
-			readonly keyLengthBits: 128 | 192 | 256;
-			readonly keyLengthBytes: 16 | 24 | 32;
-	  }
-	| undefined {
-	switch (oid) {
-		case OIDS.aes128Cbc:
-			return { name: 'AES-128-CBC', oid, keyLengthBits: 128, keyLengthBytes: 16 };
-		case OIDS.aes192Cbc:
-			return { name: 'AES-192-CBC', oid, keyLengthBits: 192, keyLengthBytes: 24 };
-		case OIDS.aes256Cbc:
-			return { name: 'AES-256-CBC', oid, keyLengthBits: 256, keyLengthBytes: 32 };
-	}
-	return undefined;
-}
-
-/** Maps an HMAC OID to the PRF name, or `undefined` if unsupported. */
-function prfFromOid(oid: string): Pbes2Prf | undefined {
-	switch (oid) {
-		case OIDS.hmacWithSHA1:
-			return 'HMAC-SHA-1';
-		case OIDS.hmacWithSHA256:
-			return 'HMAC-SHA-256';
-	}
-	return undefined;
-}
-
-/** Looks up the full encryption profile for a scheme name. Throws if unsupported. */
-function resolveEncryptionProfile(name: Pbes2EncryptionScheme): {
-	readonly name: Pbes2EncryptionScheme;
-	readonly oid: string;
-	readonly keyLengthBits: 128 | 192 | 256;
-	readonly keyLengthBytes: 16 | 24 | 32;
-} {
-	const profile = encryptionSchemeFromOid(
-		name === 'AES-128-CBC'
-			? OIDS.aes128Cbc
-			: name === 'AES-192-CBC'
-				? OIDS.aes192Cbc
-				: OIDS.aes256Cbc,
-	);
-	if (profile === undefined) {
-		throw new Error('Unsupported content encryption scheme');
-	}
+function resolveEncryptionProfile(name: Pbes2EncryptionScheme) {
+	const profile = aesCbcByName(name);
+	if (profile === undefined) throw new Error('Unsupported content encryption scheme');
 	return profile;
 }
 
-/** Looks up OID and WebCrypto hash name for a PRF. */
-function resolvePrfProfile(name: Pbes2Prf): {
-	readonly oid: string;
-	readonly hash: 'SHA-1' | 'SHA-256';
-} {
-	switch (name) {
-		case 'HMAC-SHA-1':
-			return { oid: OIDS.hmacWithSHA1, hash: 'SHA-1' };
-		case 'HMAC-SHA-256':
-			return { oid: OIDS.hmacWithSHA256, hash: 'SHA-256' };
-		default: {
-			const _exhaustive: never = name;
-			throw new Error(`Unhandled Pbes2Prf: ${String(_exhaustive)}`);
-		}
+function resolvePrfProfile(name: Pbes2Prf) {
+	const profile = PBES2_PRFS.find((digest) => digest.hmac === name);
+	if (profile === undefined) {
+		throw new Error(`Unhandled Pbes2Prf: ${String(name)}`);
 	}
+	return profile;
 }
