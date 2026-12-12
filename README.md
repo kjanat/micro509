@@ -132,6 +132,10 @@ curves and signature schemes, [runtimes](https://micro509.kjanat.dev/reference/r
 for environment support, and [standards](https://micro509.kjanat.dev/reference/standards)
 for implementation coverage.
 
+The experimental [FOWL extractor](https://micro509.kjanat.dev/guide/certificates#extract-fowl-alternate-certificates)
+in `micro509/x509` reconstructs unverified alternate certificates from draft 03.
+Default certificate parsing and verification are unchanged.
+
 ## Try it in a browser
 
 The browser example is a single HTML file that issues a certificate and parses

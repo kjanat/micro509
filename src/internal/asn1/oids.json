@@ -209,7 +209,8 @@
 															"extensions": {
 																"arc": "1",
 																"oids": {
-																	"authorityInfoAccess": "1"
+																	"authorityInfoAccess": "1",
+																	"subjectInfoAccess": "11"
 																}
 															},
 															"policyQualifiers": {
@@ -287,6 +288,23 @@
 																}
 															}
 														}
+													},
+													"google": {
+														"arc": "11129",
+														"children": {
+															"googleSecurity": {
+																"arc": "2",
+																"children": {
+																	"certificateTransparency": {
+																		"arc": "4",
+																		"oids": {
+																			"embeddedSctCtV1": "2",
+																			"outerCertificateBinding": "8"
+																		}
+																	}
+																}
+															}
+														}
 													}
 												}
 											}
@@ -341,6 +359,7 @@
 					"certificateExtension": {
 						"arc": "29",
 						"oids": {
+							"subjectDirectoryAttributes": "9",
 							"subjectKeyIdentifier": "14",
 							"keyUsage": "15",
 							"subjectAltName": "17",
@@ -414,6 +433,22 @@
 											}
 										}
 									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"internationalOrganizations": {
+				"arc": "23",
+				"children": {
+					"caBrowserForum": {
+						"arc": "140",
+						"children": {
+							"organizationIdentifier": {
+								"arc": "3",
+								"oids": {
+									"cabfOrganizationIdentifier": "1"
 								}
 							}
 						}

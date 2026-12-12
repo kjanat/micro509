@@ -1477,6 +1477,29 @@ function pushKnownExtension<TParsed, TInput>(
 }
 
 /**
+ * Walk the opaque entries of a CT v1 embedded SCT list on explicit request.
+ * The extension value contains a second OCTET STRING around a TLS vector.
+ * Ordinary certificate parsing continues to treat the extension as opaque.
+ */
+export function* embeddedSctEntries(valueDer: Uint8Array): Generator<Uint8Array> {
+	const inner = readRootElement(valueDer);
+	const bytes = inner.value;
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	if (inner.tag !== 0x04 || bytes.length <= 2 || view.getUint16(0) !== bytes.length - 2) {
+		throw new Error('Malformed embedded SCT list');
+	}
+	let offset = 2;
+	while (offset < bytes.length) {
+		if (offset + 2 > bytes.length) throw new Error('Truncated SCT length');
+		const length = view.getUint16(offset);
+		offset += 2;
+		if (length === 0 || offset + length > bytes.length) throw new Error('Invalid SCT length');
+		yield bytes.subarray(offset, offset + length);
+		offset += length;
+	}
+}
+
+/**
  * Encode a single X.509 Extension SEQUENCE (OID + optional critical BOOLEAN + OCTET STRING).
  *
  * @param oid Dotted-decimal extension OID.
