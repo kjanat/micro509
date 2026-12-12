@@ -258,6 +258,18 @@ describe('FOWL extraction boundaries', () => {
 		).toEqual([]);
 	});
 
+	it('refuses unsupported DER in either signature algorithm without partial results', () => {
+		// An opaque algorithm parameter of type TIME (UNIVERSAL 14) cannot be checked for DER.
+		const algorithm = sequence([objectIdentifier('2.999.1'), tlv(0x0e, Uint8Array.of(0x31))]);
+		const tbs = sequence(fields(minimal.tbsCertificateDer).with(2, algorithm));
+		const outerDer = sequence([tbs, algorithm, bitString(minimal.signatureValue)]);
+		const info = sequence(fields(alternateInfo()).with(1, algorithm));
+		const withSibling = withList([item(alternateInfo()), item(info)]);
+		for (const input of [withSibling, outerDer]) {
+			expect(extractAlternateCertificates(input)).toMatchObject({ ok: false, code: 'unsupported' });
+		}
+	});
+
 	it('propagates DER decoder limits without returning a partial list', () => {
 		let nested = nullValue();
 		for (let i = 0; i < 65; i++) nested = sequence([nested]);

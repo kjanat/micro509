@@ -79,6 +79,14 @@ function raw(bytes: Uint8Array, element: DerElement): Uint8Array {
 	return bytes.subarray(element.start - element.headerLength, element.end);
 }
 
+function requireStrictDer(bytes: Uint8Array): void {
+	const verdict = checkStrictDer(bytes);
+	if (verdict === 'unsupported') {
+		throwDecodeRefusal('unsupported', 'FOWL input uses an encoding micro509 cannot validate');
+	}
+	if (verdict === 'malformed') throw new Error('Malformed DER in FOWL input');
+}
+
 /** Keep each Extension's original TLV, including unrecognized critical extensions. */
 function extensionFields(bytes: Uint8Array) {
 	return readSequenceChildren(bytes).map((element) => {
@@ -105,9 +113,10 @@ function outerFields(outer: ParsedCertificate, forbidden: ReadonlySet<string>) {
 	if (outer.version !== 3 || final?.oid !== OIDS.embeddedSctCtV1) return undefined;
 	const { der } = outer;
 	const [tbs, algorithm] = readSequenceChildren(der);
-	if (tbs?.tag !== 0x30 || !algorithm || checkStrictDer(der) === 'malformed') {
+	if (tbs?.tag !== 0x30 || !algorithm) {
 		throw new Error('Malformed outer certificate');
 	}
+	requireStrictDer(der);
 	const fields = childrenOf(der, tbs);
 	// A v3 TBSCertificate ending in [3] has exactly eight fields without unique IDs.
 	if (fields.length !== 8) return undefined;
@@ -153,11 +162,11 @@ function reconstruct(
 		issuer?.tag !== 0x30 ||
 		count?.tag !== 0x02 ||
 		extensions?.tag !== 0x30 ||
-		signature?.tag !== 0x03 ||
-		checkStrictDer(info) === 'malformed'
+		signature?.tag !== 0x03
 	) {
 		return undefined;
 	}
+	requireStrictDer(info);
 	const common = decodeNonNegativeIntegerNumber(count.value);
 	// The final SCT extension was already removed. All remaining extensions may be shared.
 	if (common < outer.minimumCommon || common > outer.extensions.length) return undefined;
