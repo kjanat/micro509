@@ -31,10 +31,14 @@ export function encodeLength(length: number): Uint8Array {
 	return Uint8Array.of(0x80 | parts.length, ...parts);
 }
 
+/** Total encoded size without copying the parts. */
+export function byteLength(parts: readonly Uint8Array[]): number {
+	return parts.reduce((sum, part) => sum + part.length, 0);
+}
+
 /** Concatenates multiple byte arrays into a single {@linkcode Uint8Array}. */
 export function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
-	const length = parts.reduce((sum, part) => sum + part.length, 0);
-	const out = new Uint8Array(length);
+	const out = new Uint8Array(byteLength(parts));
 	let offset = 0;
 	for (const part of parts) {
 		out.set(part, offset);
@@ -72,6 +76,16 @@ export function optionalBytesEqual(
 export function tlv(tag: number, value: Uint8Array): Uint8Array {
 	assertSingleOctetDerTag(tag);
 	return concatBytes([Uint8Array.of(tag), encodeLength(value.length), value]);
+}
+
+/** Frame existing chunks so a caller can budget the complete DER before concatenating. */
+export function tlvParts(tag: number, parts: readonly Uint8Array[]): Uint8Array[] {
+	assertSingleOctetDerTag(tag);
+	return [Uint8Array.of(tag), encodeLength(byteLength(parts)), ...parts];
+}
+
+export function sequenceParts(parts: readonly Uint8Array[]): Uint8Array[] {
+	return tlvParts(0x30, parts);
 }
 
 /** Wraps concatenated children in a SEQUENCE (tag `0x30`). */

@@ -20,15 +20,21 @@ import {
 } from '#micro509/internal/asn1/decode-refusal';
 import type { DerElement } from '#micro509/internal/asn1/der';
 import {
-	explicitContext,
+	byteLength,
+	concatBytes,
 	optionalBytesEqual,
 	readSequenceChildren,
-	sequence,
+	sequenceParts,
+	tlvParts,
 } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
 import type { DecodeFailureCode, ErrorResult, Micro509Error } from '#micro509/result/result';
 import { failureResult, rethrowIfInvariant, successResult } from '#micro509/result/result';
-import { embeddedSctEntries, encodeExtension, readRawExtensions } from '#micro509/x509/extensions';
+import {
+	embeddedSctEntries,
+	encodeExtensionParts,
+	readRawExtensions,
+} from '#micro509/x509/extensions';
 import type { ParsedCertificate } from '#micro509/x509/parse';
 import { parseCertificateDerOrThrow } from '#micro509/x509/parse';
 
@@ -100,7 +106,7 @@ function outerFields(outer: ParsedCertificate, forbidden: ReadonlySet<string>) {
 	// A v3 TBSCertificate ending in [3] has exactly eight fields without unique IDs.
 	if (fields.length !== 8) return undefined;
 	const container = requireElement(fields[7], 'extensions');
-	const extensions = readRawExtensions(container.value).slice(0, -1);
+	const extensions = readRawExtensions(container.value);
 	const [version, serial, signature, issuer, validity, subject, spki] = fields.map((field) =>
 		raw(der, field),
 	);
@@ -119,19 +125,21 @@ function outerFields(outer: ParsedCertificate, forbidden: ReadonlySet<string>) {
 		],
 		// Every forbidden outer extension must be part of the shared prefix.
 		// Compute the cutoff once, including for inputs with many unusable candidates.
-		minimumCommon: extensions.findLastIndex((ext) => forbidden.has(ext.oid)) + 1,
-		extensions: extensions.map((ext) => ext.der),
+		minimumCommon: extensions.slice(0, -1).findLastIndex((ext) => forbidden.has(ext.oid)) + 1,
+		// The final SCT offset is also the split point when all other extensions are shared.
+		extensions,
+		extensionDer: container.value,
 		scts: final.valueDer,
 	};
 }
 
 type Outer = NonNullable<ReturnType<typeof outerFields>>;
 
-function reconstruct(
+function alternateParts(
 	outer: Outer,
 	info: Uint8Array,
 	forbidden: ReadonlySet<string>,
-): Uint8Array | undefined {
+): Uint8Array[] | undefined {
 	const fields = readSequenceChildren(info);
 	const [serial, algorithm, issuer, count, extensions, signature] = fields;
 	if (
@@ -147,33 +155,31 @@ function reconstruct(
 	}
 	requireStrictDer(info);
 	const common = decodeNonNegativeIntegerNumber(count.value);
-	// The final SCT extension was already removed. All remaining extensions may be shared.
-	if (common < outer.minimumCommon || common > outer.extensions.length) return undefined;
+	const split = outer.extensions[common]?.offset;
+	if (common < outer.minimumCommon || split === undefined) return undefined;
 	const added = readRawExtensions(raw(info, extensions));
 	if (added.some((ext) => forbidden.has(ext.oid))) return undefined;
 
 	// §§4.3, 5.1. Bind the replaced fields, excluding the SCT list itself.
-	const binding = sequence([
+	const shared = outer.extensionDer.subarray(outer.extensions[0]?.offset, split);
+	const replaced = outer.extensionDer.subarray(split, outer.extensions.at(-1)?.offset);
+	const binding = sequenceParts([
 		...outer.issuerFields,
 		raw(info, count),
-		sequence(outer.extensions.slice(common)),
+		...sequenceParts([replaced]),
 	]);
-	const final = encodeExtension(OIDS.outerCertificateBinding, binding);
-	const alternateExtensions = sequence([
-		...outer.extensions.slice(0, common),
-		...added.map((ext) => ext.der),
-		final,
-	]);
+	const final = encodeExtensionParts(OIDS.outerCertificateBinding, binding);
+	const alternateExtensions = sequenceParts([shared, extensions.value, ...final]);
 	const signatureAlgorithm = raw(info, algorithm);
-	const tbs = sequence([
+	const tbs = sequenceParts([
 		outer.version,
 		raw(info, serial),
 		signatureAlgorithm,
 		raw(info, issuer),
 		...outer.shared,
-		explicitContext(3, alternateExtensions),
+		...tlvParts(0xa3, alternateExtensions), // [3] EXPLICIT Extensions
 	]);
-	return sequence([tbs, signatureAlgorithm, raw(info, signature)]);
+	return sequenceParts([...tbs, signatureAlgorithm, raw(info, signature)]);
 }
 
 function extract(
@@ -199,13 +205,14 @@ function extract(
 		}
 		if (entry.length <= 4 || view.getUint16(2) !== entry.length - 4) continue;
 		try {
-			const alternate = reconstruct(outer, entry.subarray(4), forbidden);
-			if (!alternate) continue;
-			remaining -= alternate.length;
+			const parts = alternateParts(outer, entry.subarray(4), forbidden);
+			if (!parts) continue;
+			// Charge the exact wire size before allocating, even if parsing later rejects it.
+			remaining -= byteLength(parts);
 			if (remaining < 0) {
 				throwDecodeRefusal('limit_exceeded', 'FOWL extraction exceeds the byte limit');
 			}
-			candidates.push(parseCertificateDerOrThrow(alternate));
+			candidates.push(parseCertificateDerOrThrow(concatBytes(parts)));
 		} catch (error) {
 			// A malformed candidate has its own length. Continue at the next SCT, but
 			// never turn an implementation limit or unsupported decode into success.
