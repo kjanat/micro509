@@ -10,7 +10,6 @@
 export type {
 	ImportedOpenSshPrivateKey,
 	ImportedSshPublicKey,
-	SshErrorCode,
 	SshExportErrorCode,
 	SshExportOptions,
 	SshFailure,
@@ -18,13 +17,16 @@ export type {
 	SshKeyAlgorithm,
 	SshKeyType,
 	SshResult,
-} from '#micro509/ssh/ssh';
+} from '#micro509/ssh/model';
 export {
 	exportOpenSshPrivateKey,
-	exportSshPublicKey,
 	importOpenSshPrivateKey,
 	importOpenSshPrivateKeyOrThrow,
+} from '#micro509/ssh/private-key';
+export {
+	exportSshPublicKey,
 	importSshPublicKey,
 	importSshPublicKeyOrThrow,
 	sshFingerprintSha256,
-} from '#micro509/ssh/ssh';
+} from '#micro509/ssh/public-line';
+export type { SshErrorCode } from '#micro509/ssh/wire';

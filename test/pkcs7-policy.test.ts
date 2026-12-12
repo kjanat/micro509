@@ -17,7 +17,7 @@ import {
 	setOf,
 } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
-import { callUntyped } from '#test/helpers';
+import { callUntyped } from '#test/helpers/assertions';
 
 function required(element: DerElement | undefined): DerElement {
 	if (element === undefined) throw new Error('Missing CMS element');

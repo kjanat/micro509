@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { createCertificate, createSelfSignedCertificate, generateKeyPair } from '#micro509';
 import * as revocation from '#micro509/revocation';
-import { FAR_FUTURE_NEXT_UPDATE } from '#test/helpers';
+import { FAR_FUTURE_NEXT_UPDATE } from '#test/helpers/revocation';
 
 describe('revocation domain', () => {
 	it('creates a CRL with an empty revoked list', async () => {

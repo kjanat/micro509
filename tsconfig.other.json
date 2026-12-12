@@ -39,6 +39,7 @@
 		"scripts",
 		"scripts/**/*.json",
 		"packages/**/*.ts",
+		"packages/**/*.mjs",
 		"*.config.ts",
 		"*.d.ts",
 		"*.json",

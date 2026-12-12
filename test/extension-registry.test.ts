@@ -8,16 +8,16 @@ import {
 } from '#micro509';
 import { toHex } from '#micro509/internal/asn1/asn1';
 import { OIDS } from '#micro509/internal/asn1/oids';
+import { exportSpkiDer, generateKeyPair } from '#micro509/keys';
+import { buildSubjectKeyIdentifier } from '#micro509/x509/extensions/key-identifiers';
 import type {
 	ExtensionDefinition,
 	MutableKnownParsedExtensionAccumulator,
-} from '#micro509/internal/x509/extension-registry';
+} from '#micro509/x509/extensions/model';
 import {
-	buildSubjectKeyIdentifierFromSubjectPublicKeyInfo,
 	getExtensionDefinition,
 	listExtensionDefinitions,
-} from '#micro509/internal/x509/extension-registry';
-import { exportSpkiDer, generateKeyPair } from '#micro509/keys';
+} from '#micro509/x509/extensions/registry';
 
 function applyDefinition<TParsed, TInput>(
 	definition: ExtensionDefinition<TParsed, TInput>,
@@ -159,8 +159,7 @@ describe('extension registry', () => {
 	it('derives subject key identifiers from subjectPublicKeyInfo', async () => {
 		const keyPair = await generateKeyPair();
 		const subjectPublicKeyInfo = await exportSpkiDer(keyPair.publicKey);
-		const subjectKeyIdentifier =
-			buildSubjectKeyIdentifierFromSubjectPublicKeyInfo(subjectPublicKeyInfo);
+		const subjectKeyIdentifier = buildSubjectKeyIdentifier(subjectPublicKeyInfo);
 		expect(subjectKeyIdentifier.length).toBe(20);
 		expect(
 			applyDefinition(getExtensionDefinition(OIDS.subjectKeyIdentifier), subjectKeyIdentifier)

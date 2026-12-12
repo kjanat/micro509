@@ -1,5 +1,5 @@
-import type { Argon2Input, Argon2Result } from '#micro509/kdf/argon2';
 import { deriveArgon2TypeScript } from '#micro509/kdf/argon2-core';
+import type { Argon2Input, Argon2Result } from '#micro509/kdf/model';
 
 /** Internal TypeScript backend; the public boundary validates inputs and limits. */
 export async function portableArgon2(input: Argon2Input): Promise<Argon2Result> {

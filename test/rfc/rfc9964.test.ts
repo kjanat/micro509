@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { isJsonObject, parseStrictJson } from '#micro509/internal/jose/strict-json';
 import { createJwksKeyResolver, selectJwk, validateJwks, verifyCompactJws } from '#micro509/jose';
+import { isJsonObject, parseStrictJson } from '#micro509/jose/codecs/strict-json';
 import { rfcDir } from '#test/helpers';
 import { readMlDsaExamples } from '../fixtures/ml-dsa.mjs';
 

@@ -9,6 +9,7 @@ import {
 	trustAnchorFromCertificate,
 	unwrap,
 } from '#micro509';
+import { verifySignedDataDetailed } from '#micro509/crypto/verify';
 import {
 	checkStrictDer,
 	decodeBoolean,
@@ -59,11 +60,6 @@ import {
 } from '#micro509/internal/crypto/algorithm-names';
 import { ecdsaSignatureToDer } from '#micro509/internal/crypto/ecdsa';
 import {
-	encodePbes2AlgorithmIdentifier,
-	encryptPbes2,
-	parsePbes2AlgorithmIdentifier,
-} from '#micro509/internal/crypto/pbes2';
-import {
 	encodeRsaPssParameters,
 	parseRsaPssParameters,
 	rsaPssParametersForHash,
@@ -78,18 +74,16 @@ import {
 	rawEcdsaSignatureToDer,
 	requireEcPublicKey,
 	requireRsaPublicKey,
-	verifySignedDataDetailed,
 } from '#micro509/internal/crypto/sig-verify';
 import {
 	encodeAlgorithmIdentifier,
 	getSignatureAlgorithm,
 } from '#micro509/internal/crypto/signing';
-import type { NameMatch } from '#micro509/internal/shared/dn';
 import {
-	canonicalDnKey,
-	compareDistinguishedNames,
-	directoryNameSubtreeMatch,
-} from '#micro509/internal/shared/dn';
+	encodePbes2AlgorithmIdentifier,
+	encryptPbes2,
+	parsePbes2AlgorithmIdentifier,
+} from '#micro509/internal/password/pbes2';
 import {
 	allOnesMaskForIpAddress,
 	decodeIpAddress,
@@ -97,18 +91,10 @@ import {
 	normalizeIpAddress,
 	parseIpAddressToBytes,
 } from '#micro509/internal/shared/ip';
-import {
-	pathWorkingKey,
-	rebaseDiagnostic,
-	withWorkingParameters,
-} from '#micro509/internal/verify/verify-path';
-import {
-	parseDistributionPointReasonFlagsContent,
-	parseKeyUsageExtension,
-} from '#micro509/internal/x509/extension-bits';
-import { listExtensionDefinitions } from '#micro509/internal/x509/extension-registry';
-import { parseGeneralNames } from '#micro509/internal/x509/general-name';
 import { createPkcs12MacData, parsePkcs12MacDataOrThrow } from '#micro509/pkcs';
+import { withWorkingParameters } from '#micro509/verify/anchors';
+import { rebaseDiagnostic } from '#micro509/verify/path/search';
+import { pathWorkingKey } from '#micro509/verify/path/working-key';
 import {
 	buildCertificateExtensions,
 	buildRequestedExtensions,
@@ -129,13 +115,24 @@ import {
 	getAuthorityInfoAccessMethodOid,
 	getExtendedKeyUsageOid,
 } from '#micro509/x509';
-import type { ParsedName, ParsedNameAttribute } from '#micro509/x509/parse';
-import { parseCrlDistributionPoints, parseNameConstraints } from '#micro509/x509/parse';
 import {
-	childrenOf,
-	encodeUncheckedCrlDistributionPoints,
-	FAR_FUTURE_NEXT_UPDATE,
-} from '#test/helpers';
+	parseDistributionPointReasonFlagsContent,
+	parseKeyUsageExtension,
+} from '#micro509/x509/extensions/bits';
+import { parseNameConstraints } from '#micro509/x509/extensions/constraints';
+import { parseCrlDistributionPoints } from '#micro509/x509/extensions/distribution-points';
+import { listExtensionDefinitions } from '#micro509/x509/extensions/registry';
+import type { NameMatch } from '#micro509/x509/names/compare';
+import {
+	canonicalDnKey,
+	compareDistinguishedNames,
+	directoryNameSubtreeMatch,
+} from '#micro509/x509/names/compare';
+import { parseGeneralNames } from '#micro509/x509/names/general';
+import type { ParsedName, ParsedNameAttribute } from '#micro509/x509/names/model';
+import { encodeUncheckedCrlDistributionPoints } from '#test/helpers/crl';
+import { childrenOf } from '#test/helpers/der';
+import { FAR_FUTURE_NEXT_UPDATE } from '#test/helpers/revocation';
 
 /** An RFC 5280 ORAddress with every top-level component present. */
 function validOrAddress(): Uint8Array {

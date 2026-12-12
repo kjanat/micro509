@@ -28,7 +28,9 @@ import {
 	encodeSubjectAltName,
 	parseCertificateDer,
 } from '#micro509/x509';
-import { callUntyped, fieldAt, fixturesDir, sliceElement } from '#test/helpers';
+import { fixturesDir } from '#test/helpers';
+import { callUntyped } from '#test/helpers/assertions';
+import { fieldAt, sliceElement } from '#test/helpers/der';
 
 const dir = `${fixturesDir}/fowl`;
 const vectors: readonly {

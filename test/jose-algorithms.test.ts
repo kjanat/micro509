@@ -9,7 +9,6 @@ import {
 	SignJWT,
 } from 'jose';
 import { ecdsaSignatureRawToDer } from '#micro509/crypto';
-import { base64UrlDecode, base64UrlEncode } from '#micro509/internal/jose/base64url';
 import type { JwsAlgorithm, JwsKeyResolver } from '#micro509/jose';
 import {
 	createJwksKeyResolver,
@@ -26,8 +25,9 @@ import {
 	verifyCompactJws,
 	verifyJwt,
 } from '#micro509/jose';
+import { base64UrlDecode, base64UrlEncode } from '#micro509/jose/codecs/base64url';
 import { unwrap } from '#micro509/result';
-import { callUntyped, expectRejectedErrorCode } from '#test/helpers';
+import { callUntyped, expectRejectedErrorCode } from '#test/helpers/assertions';
 
 const ML_DSA = [
 	['ML-DSA-44', 1312, 2420],

@@ -42,9 +42,11 @@ import {
 	getSignatureAlgorithm,
 	signBytes,
 } from '#micro509/internal/crypto/signing';
-import { validateOcspResponseBy } from '#micro509/revocation/ocsp';
+import { validateOcspResponseBy } from '#micro509/revocation/ocsp/validate';
 import { trustAnchorFromCertificate } from '#micro509/verify';
-import { expectRejectedErrorCode, hexToBytes, OCSP_NOCHECK_EXTENSION } from '#test/helpers';
+import { expectRejectedErrorCode } from '#test/helpers/assertions';
+import { hexToBytes } from '#test/helpers/der';
+import { OCSP_NOCHECK_EXTENSION } from '#test/helpers/revocation';
 
 describe('ocsp', () => {
 	it.each([

@@ -11,8 +11,8 @@
 
 import { toArrayBuffer, toHex } from '#micro509/internal/asn1/asn1';
 import { getCrypto } from '#micro509/internal/crypto/webcrypto';
-import type { ParsedCertificate } from '#micro509/x509/parse';
-import { parseCertificateFromSource } from '#micro509/x509/parse';
+import type { ParsedCertificate } from '#micro509/x509/certificate/model';
+import { parseCertificateFromSource } from '#micro509/x509/source';
 
 /**
  * A PEM string, raw DER bytes, or an already-parsed certificate.

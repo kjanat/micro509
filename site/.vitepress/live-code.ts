@@ -1,8 +1,8 @@
 import type { TranspileResult } from '@kjanat/tsc-bridge';
 import { transpileSync } from '@kjanat/tsc-bridge';
+import { liveCodeBlocks } from '@micro509/vitepress-doc-examples/blocks';
 import { Buffer } from 'node:buffer';
 
-const LIVE_CODE_BLOCK = /(<LiveCode[^>]*>\s*\n\n```ts\n)([\s\S]*?)(```)/g;
 const compiled = new Map<string, TranspileResult>();
 
 function transpile(source: string): TranspileResult {
@@ -37,8 +37,11 @@ function repairExample(source: string): string {
 
 /** Repair runnable examples an archived tag shipped with a syntax error. */
 export function repairExamples(markdown: string): string {
-	return markdown.replace(LIVE_CODE_BLOCK, (whole, open, body, close) => {
-		const repaired = repairExample(body);
-		return repaired === body ? whole : `${open}${repaired}${close}`;
-	});
+	let result = '';
+	let cursor = 0;
+	for (const { code, start } of liveCodeBlocks(markdown)) {
+		result += markdown.slice(cursor, start) + repairExample(code);
+		cursor = start + code.length;
+	}
+	return result + markdown.slice(cursor);
 }

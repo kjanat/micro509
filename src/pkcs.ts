@@ -8,32 +8,7 @@
  * @module micro509/pkcs
  */
 
-// Re-exports owned by pfx but sourced from internal (PBES2 encryption options)
-export type {
-	CreatePfxErrorCode,
-	CreatePfxFailure,
-	CreatePfxInput,
-	CreatePfxResult,
-	KdfLimitOptions,
-	ParsedPfx,
-	ParsedPfxAttribute,
-	ParsedPfxBag,
-	ParsedPfxBagAttributes,
-	ParsePfxErrorCode,
-	ParsePfxFailure,
-	ParsePfxOptions,
-	ParsePfxResult,
-	PfxBagAttributesInput,
-	PfxCertificateBagInput,
-	PfxCertificateSource,
-	PfxEncoderErrorCode,
-	PfxEncryptionOptions,
-	PfxMaterial,
-	PfxPrivateKeyBagInput,
-	PfxPrivateKeySource,
-} from '#micro509/pkcs/pfx';
-export { createPfx, parsePfxDer, parsePfxPem } from '#micro509/pkcs/pfx';
-
+export type { KdfLimitOptions } from '#micro509/internal/password/budget';
 export type {
 	CreatePkcs7CertBagErrorCode,
 	CreatePkcs7CertBagFailure,
@@ -42,6 +17,13 @@ export type {
 	CreatePkcs7SignedDataFailure,
 	CreatePkcs7SignedDataInput,
 	CreatePkcs7SignedDataResult,
+	Pkcs7CertBagMaterial,
+	Pkcs7CertificateSource,
+	Pkcs7SignedDataMaterial,
+	Pkcs7Signer,
+} from '#micro509/pkcs/cms/create';
+export { createPkcs7CertBag, createPkcs7SignedData } from '#micro509/pkcs/cms/create';
+export type {
 	ParsedCertificateChoice,
 	ParsedPkcs7SignedData,
 	ParsedPkcs7SignerInfo,
@@ -51,37 +33,59 @@ export type {
 	ParsePkcs7ErrorCode,
 	ParsePkcs7Failure,
 	ParsePkcs7SignedDataResult,
-	Pkcs7CertBagMaterial,
-	Pkcs7CertificateSource,
-	Pkcs7SignedDataMaterial,
-	Pkcs7Signer,
-	VerifiedPkcs7Signer,
-	VerifyPkcs7SignedDataErrorCode,
-	VerifyPkcs7SignedDataFailure,
-	VerifyPkcs7SignedDataOptions,
-	VerifyPkcs7SignedDataResult,
-} from '#micro509/pkcs/pkcs7';
+} from '#micro509/pkcs/cms/read';
 export {
-	createPkcs7CertBag,
-	createPkcs7SignedData,
 	parsePkcs7CertBagDer,
 	parsePkcs7CertBagPem,
 	parsePkcs7SignedDataDer,
 	parsePkcs7SignedDataPem,
-	verifyPkcs7SignedData,
-} from '#micro509/pkcs/pkcs7';
-
+} from '#micro509/pkcs/cms/read';
+export type { VerifiedPkcs7Signer } from '#micro509/pkcs/cms/signers';
 export type {
-	CreatePkcs12MacDataErrorCode,
-	ParsedPkcs12MacData,
+	VerifyPkcs7SignedDataErrorCode,
+	VerifyPkcs7SignedDataFailure,
+	VerifyPkcs7SignedDataOptions,
+	VerifyPkcs7SignedDataResult,
+} from '#micro509/pkcs/cms/verify';
+export { verifyPkcs7SignedData } from '#micro509/pkcs/cms/verify';
+export type {
+	ParsedPfxAttribute,
+	ParsedPfxBag,
+	ParsedPfxBagAttributes,
+	PfxBagAttributesInput,
+	PfxCertificateBagInput,
+	PfxCertificateSource,
+	PfxEncoderErrorCode,
+	PfxPrivateKeyBagInput,
+	PfxPrivateKeySource,
+} from '#micro509/pkcs/pkcs12/bags';
+export type {
 	ParsePkcs12MacDataErrorCode,
 	ParsePkcs12MacDataFailure,
 	ParsePkcs12MacDataOptions,
 	ParsePkcs12MacDataResult,
-	Pkcs12MacOptions,
-} from '#micro509/pkcs/pkcs12-mac';
+} from '#micro509/pkcs/pkcs12/mac';
 export {
 	createPkcs12MacData,
 	parsePkcs12MacData,
 	parsePkcs12MacDataOrThrow,
-} from '#micro509/pkcs/pkcs12-mac';
+} from '#micro509/pkcs/pkcs12/mac';
+export type {
+	CreatePkcs12MacDataErrorCode,
+	ParsedPkcs12MacData,
+	Pkcs12MacOptions,
+} from '#micro509/pkcs/pkcs12/mac-data';
+export type {
+	CreatePfxErrorCode,
+	CreatePfxFailure,
+	CreatePfxInput,
+	CreatePfxResult,
+	ParsedPfx,
+	ParsePfxErrorCode,
+	ParsePfxFailure,
+	ParsePfxOptions,
+	ParsePfxResult,
+	PfxEncryptionOptions,
+	PfxMaterial,
+} from '#micro509/pkcs/pkcs12/pfx';
+export { createPfx, parsePfxDer, parsePfxPem } from '#micro509/pkcs/pkcs12/pfx';

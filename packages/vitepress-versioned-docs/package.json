@@ -6,6 +6,8 @@
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",
+		"./catalog": "./src/catalog.mjs",
+		"./releases": "./src/releases.mjs",
 		"./package.json": "./package.json"
 	},
 	"dependencies": {

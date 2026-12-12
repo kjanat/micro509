@@ -21,7 +21,7 @@ import {
 	parsePkcs12MacDataOrThrow,
 	verifyPkcs7SignedData,
 } from '#micro509/pkcs';
-import { createCmsSignedDataWithSignedAttrs } from '#test/helpers';
+import { createCmsSignedDataWithSignedAttrs } from '#test/helpers/cms';
 
 describe('pkcs domain', () => {
 	it('roundtrips passwordless PFX bundles via the PKCS domain', async () => {

@@ -13,7 +13,6 @@ import {
 	sha2ByName,
 	sha2SignatureByOid,
 } from '#micro509/internal/crypto/digests';
-import { encodePbes2AlgorithmIdentifier } from '#micro509/internal/crypto/pbes2';
 import {
 	ecdsaSignatureBytes,
 	primeEcByName,
@@ -25,10 +24,11 @@ import {
 	resolveSignatureVerifiers,
 } from '#micro509/internal/crypto/sig-verify';
 import { keyHashName } from '#micro509/internal/crypto/webcrypto';
-import { isRsaJwkAlgorithm } from '#micro509/internal/jose/rsa';
+import { encodePbes2AlgorithmIdentifier } from '#micro509/internal/password/pbes2';
 import { JWS_ALGORITHMS } from '#micro509/jose';
+import { isRsaJwkAlgorithm } from '#micro509/jose/jwa';
 import { exportEncryptedPkcs8Der, exportEncryptedSec1Pem, generateKeyPair } from '#micro509/keys';
-import { callUntyped, expectRejectedWith } from '#test/helpers';
+import { callUntyped, expectRejectedWith } from '#test/helpers/assertions';
 
 describe('primitive metadata and protocol boundaries', () => {
 	for (const [name, oid, hmacOid, bytes, blockBytes] of [

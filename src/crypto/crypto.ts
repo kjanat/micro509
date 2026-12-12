@@ -1,31 +1,24 @@
 /**
- * Detached-signature primitives: verify a signature against a signer's SPKI or CryptoKey,
- * sign arbitrary bytes with a WebCrypto private key, and convert ECDSA
+ * Sign and verify with caller-supplied WebCrypto keys, and convert ECDSA
  * signatures between DER `ECDSA-Sig-Value` and fixed-width raw encodings.
  *
  * @module
  */
 
-import { canonicalizeOid } from '#micro509/internal/asn1/asn1';
-import {
-	DECODE_LIMIT_CODES,
-	decodeRefusalOf,
-	rethrowDecodeRefusal,
-} from '#micro509/internal/asn1/decode-refusal';
+import { DECODE_LIMIT_CODES, decodeRefusalOf } from '#micro509/internal/asn1/decode-refusal';
 import { derEcdsaSignatureToRaw, rawEcdsaSignatureToDer } from '#micro509/internal/crypto/ecdsa';
+import type { EcNamedCurve } from '#micro509/internal/crypto/prime-ec';
 import { primeEcByName } from '#micro509/internal/crypto/prime-ec';
 import type {
 	SignatureVerifiers,
 	VerifySignedDataResult,
 } from '#micro509/internal/crypto/sig-verify';
 import {
-	callerVerification,
-	verifySignedDataDetailed,
+	canonicalSignatureOid,
 	verifySignedDataWithKeyDetailed,
 } from '#micro509/internal/crypto/sig-verify';
 import type { SignatureProfileInput } from '#micro509/internal/crypto/signing';
 import { getSignatureAlgorithm, signBytes } from '#micro509/internal/crypto/signing';
-import type { EcNamedCurve } from '#micro509/keys/keys';
 
 export type {
 	SignatureVerifier,
@@ -125,20 +118,6 @@ export async function verifySignatureWithKey(
 	}
 }
 
-/**
- * `oid` in its canonical spelling, so dispatch and the caller verifier lookup
- * compare OIDs canonically. A string that is no OID stays as given, and
- * dispatch refuses it.
- */
-function canonicalSignatureOid(oid: string): string {
-	try {
-		return canonicalizeOid(oid);
-	} catch (error) {
-		rethrowDecodeRefusal(error, DECODE_LIMIT_CODES);
-		return oid;
-	}
-}
-
 /** Result of {@linkcode signData}: the signature plus its on-wire algorithm identity. */
 export interface SignDataResult {
 	/** The signature bytes. ECDSA is DER `ECDSA-Sig-Value`, everything else raw. */
@@ -147,39 +126,6 @@ export interface SignDataResult {
 	readonly algorithmOid: string;
 	/** DER algorithm parameters when the algorithm carries them (NULL for PKCS#1 v1.5, RSA-PSS params). */
 	readonly parametersDer?: Uint8Array;
-}
-
-/**
- * Verifies a detached signature against the signer's DER `SubjectPublicKeyInfo`.
- *
- * Supports RSA PKCS#1 v1.5 (SHA-256/384/512), RSA-PSS with parsed parameters,
- * ECDSA P-256/P-384/P-521, and Ed25519. When an ECDSA signature fails to
- * verify under one encoding, the alternate DER/raw encoding is retried.
- *
- * Returns a typed union: `{ ok: true, valid }` when verification ran,
- * `unsupported_signature_algorithm_parameters`, `verification_error` or
- * `limit_exceeded` failures otherwise.
- */
-export async function verifySignature(input: VerifySignatureInput): Promise<VerifySignatureResult> {
-	try {
-		return await verifySignedDataDetailed(
-			canonicalSignatureOid(input.signatureAlgorithm.oid),
-			input.signatureAlgorithm.parametersDer,
-			input.publicKeyAlgorithm.oid,
-			input.publicKeyAlgorithm.parametersOid,
-			input.signerSpkiDer,
-			input.signature,
-			0,
-			input.data,
-			callerVerification(input.signatureVerifiers),
-		);
-	} catch (error) {
-		const refusal = decodeRefusalOf(error, DECODE_LIMIT_CODES);
-		if (refusal === undefined) {
-			throw error;
-		}
-		return { ok: false, code: refusal.code, reason: refusal.message };
-	}
 }
 
 /**

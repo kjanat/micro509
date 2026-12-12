@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'bun:test';
 import { exportJWK, generateKeyPair } from 'jose';
-import { base64UrlEncode } from '#micro509/internal/jose/base64url';
 import type { JwsAlgorithm, JwsKeyResolver } from '#micro509/jose';
 import {
 	createJwksKeyResolver,
@@ -13,8 +12,9 @@ import {
 	verifyCompactJws,
 	verifyJwt,
 } from '#micro509/jose';
-import type { JwkImportCache } from '#micro509/jose/jwks';
-import { importCachedJwk, jwkEntryCacheKey, trackJwkImport } from '#micro509/jose/jwks';
+import { base64UrlEncode } from '#micro509/jose/codecs/base64url';
+import type { JwkImportCache } from '#micro509/jose/jwk-import';
+import { importCachedJwk, jwkEntryCacheKey, trackJwkImport } from '#micro509/jose/jwk-import';
 import { unwrap } from '#micro509/result';
 
 const algorithm = 'ML-DSA-87';

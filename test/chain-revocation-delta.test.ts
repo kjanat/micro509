@@ -16,14 +16,14 @@ import {
 	validateOcspResponse,
 } from '#micro509';
 import { callerVerification } from '#micro509/internal/crypto/sig-verify';
-import { checkCertificateRevocationAgainstCrlsBy } from '#micro509/revocation/crl';
+import { checkCertificateRevocationAgainstCrlsBy } from '#micro509/revocation/crl/delta';
 import {
 	addRevokedEntryCertificateIssuers,
-	hexToBytes,
 	withCrlIssuer,
 	withoutCrlNextUpdate,
 	withRevokedEntryReasonCode,
-} from '#test/helpers';
+} from '#test/helpers/crl';
+import { hexToBytes } from '#test/helpers/der';
 import {
 	PARAMETER_SIGNATURE_OID,
 	parameterKey,

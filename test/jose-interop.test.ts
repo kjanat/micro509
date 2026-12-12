@@ -19,13 +19,8 @@ import {
 	verifyCompactJws,
 	verifyJwt,
 } from '#micro509/jose';
-import {
-	base64UrlOfText,
-	callUntyped,
-	joseTestKeys,
-	rsaJwkEntry,
-	signRawRs256Token,
-} from '#test/helpers';
+import { callUntyped } from '#test/helpers/assertions';
+import { base64UrlOfText, joseTestKeys, rsaJwkEntry, signRawRs256Token } from '#test/helpers/jose';
 
 const [primary, secondary] = await joseTestKeys();
 const NOW = 1_800_000_000;

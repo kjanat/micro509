@@ -3,9 +3,10 @@
  * BLAKE2b uses 64-bit BigInts; the memory matrix uses little-endian pairs of
  * 32-bit words. Each derivation owns its state and clears mutable work buffers.
  */
-import type { Argon2Input } from '#micro509/kdf/argon2';
+
 import { multiplyHigh } from '#micro509/kdf/argon2-arithmetic';
 import { createMatrixPool } from '#micro509/kdf/argon2-memory';
+import type { Argon2Input } from '#micro509/kdf/model';
 
 const matrices = createMatrixPool();
 

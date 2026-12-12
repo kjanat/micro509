@@ -11,7 +11,7 @@ import {
 	unwrap,
 	validateOcspResponse,
 } from '#micro509';
-import { hexToBytes } from '#test/helpers';
+import { hexToBytes } from '#test/helpers/der';
 
 test.each(['chain', 'ocsp'] as const)(
 	'four older current deltas cannot hide a newer permanent revocation through %s',

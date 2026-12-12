@@ -24,7 +24,8 @@ import {
 } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
 import { parsePkcs12MacData } from '#micro509/pkcs';
-import { childrenOf, reissueSelfSignedCertificateWithName } from '#test/helpers';
+import { childrenOf } from '#test/helpers/der';
+import { reissueSelfSignedCertificateWithName } from '#test/helpers/x509';
 
 /** Success-path helper: builds a PFX and unwraps the typed result. */
 async function buildPfx(input: CreatePfxInput) {

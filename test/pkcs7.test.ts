@@ -31,8 +31,8 @@ import { getSignatureAlgorithm, signBytes } from '#micro509/internal/crypto/sign
 import {
 	createCmsSignedDataWithSignedAttrs,
 	createSyntheticPkcs7SignedData,
-	hexToBytes,
-} from '#test/helpers';
+} from '#test/helpers/cms';
+import { hexToBytes } from '#test/helpers/der';
 
 describe('pkcs7', () => {
 	it('creates and parses PKCS#7 certificate bags', async () => {

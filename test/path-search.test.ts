@@ -13,16 +13,14 @@ import {
 	validateForTlsServer,
 	verifyCertificateChain,
 } from '#micro509';
-import type {
-	VerifyPathCallbacks,
-	VerifyPathSignatureChecks,
-} from '#micro509/internal/verify/verify-path';
+import { indexedMicro509Error } from '#micro509/result/result';
+import type { VerifyPathSignatureChecks } from '#micro509/verify/path/issuer';
 import {
-	buildChainInternal,
 	verifyCertificateSignature,
 	verifyTrustAnchorSignature,
-} from '#micro509/internal/verify/verify-path';
-import { indexedMicro509Error } from '#micro509/result/result';
+} from '#micro509/verify/path/issuer';
+import type { VerifyPathCallbacks } from '#micro509/verify/path/search';
+import { buildChainInternal } from '#micro509/verify/path/search';
 
 const SHARED_NAME = { commonName: 'Shared Subject CA' } as const;
 const VALIDITY = {

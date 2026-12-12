@@ -18,13 +18,12 @@ import {
 import { OIDS } from '#micro509/internal/asn1/oids';
 import { toALabel } from '#micro509/internal/shared/idna';
 import { encodeExtension } from '#micro509/x509';
+import { flattenedText, rfcDir } from '#test/helpers';
 import {
 	appendCertificateExtensions,
 	createSelfSignedCertificateWithRawExtensions,
-	flattenedText,
 	legacyMailboxNameConstraints,
-	rfcDir,
-} from '#test/helpers';
+} from '#test/helpers/x509';
 
 const rfc9598 = await flattenedText(`${rfcDir}/rfc9598.txt`);
 

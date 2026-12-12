@@ -18,13 +18,13 @@ import {
 	tlv,
 } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
-import { encryptPbes2 } from '#micro509/internal/crypto/pbes2';
+import { encryptPbes2 } from '#micro509/internal/password/pbes2';
 import {
 	createPkcs12MacData,
 	derivePkcs12Key,
 	parsePkcs12MacData,
 	parsePkcs12MacDataOrThrow,
-} from '#micro509/pkcs/pkcs12-mac';
+} from '#micro509/pkcs/pkcs12/mac';
 import { isResultError } from '#micro509/result';
 import { rfcDir } from '#test/helpers';
 

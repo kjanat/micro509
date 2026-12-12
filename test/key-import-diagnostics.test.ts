@@ -45,7 +45,10 @@ import {
 } from '#micro509/keys';
 import { pemEncode } from '#micro509/pem';
 import { isResultError, unwrap } from '#micro509/result';
-import { callUntyped, hexToBytes, joseTestKeys, openSslAvailable } from '#test/helpers';
+import { callUntyped } from '#test/helpers/assertions';
+import { hexToBytes } from '#test/helpers/der';
+import { joseTestKeys } from '#test/helpers/jose';
+import { openSslAvailable } from '#test/oracles/openssl-availability';
 
 const [rsa] = await joseTestKeys();
 const ec = await generateKeyPair({ kind: 'ecdsa', curve: 'P-256' });

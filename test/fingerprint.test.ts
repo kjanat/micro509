@@ -10,13 +10,10 @@ import {
 	parseCertificatePemOrThrow,
 	subjectPublicKeyInfoFingerprint,
 } from '#micro509/x509';
-import {
-	differentialEnabled,
-	expectRejectedWith,
-	issueChain,
-	openSslAvailable,
-} from '#test/helpers';
+import { expectRejectedWith } from '#test/helpers/assertions';
+import { issueChain } from '#test/helpers/issuance';
 import { fingerprintCertificateWithOpenSsl } from '#test/oracles/openssl';
+import { differentialEnabled, openSslAvailable } from '#test/oracles/openssl-availability';
 
 const ALGORITHMS: CertificateFingerprintAlgorithm[] = ['SHA-1', 'SHA-256', 'SHA-384', 'SHA-512'];
 

@@ -12,6 +12,13 @@
  * @module micro509/x509
  */
 
+export type { SignatureProfileInput } from '#micro509/internal/crypto/signing';
+export {
+	allOnesMaskForIpAddress,
+	decodeIpAddress,
+	normalizeIpAddress,
+	parseIpAddressToBytes,
+} from '#micro509/internal/shared/ip';
 export type {
 	CertificateMaterial,
 	CreateCertificateErrorCode,
@@ -20,13 +27,84 @@ export type {
 	CreateSelfSignedCertificateInput,
 	SelfSignedCertificateResult,
 	SelfSignedKeySource,
-	SignatureProfileInput,
 	ValidityInput,
-} from '#micro509/x509/certificate';
-export { createCertificate, createSelfSignedCertificate } from '#micro509/x509/certificate';
-
-export type { CreateCsrInput, CsrMaterial } from '#micro509/x509/csr';
-export { createCertificateSigningRequest } from '#micro509/x509/csr';
+} from '#micro509/x509/certificate/issue';
+export { createCertificate, createSelfSignedCertificate } from '#micro509/x509/certificate/issue';
+export type {
+	ParseCertificateChainResult,
+	ParseCertificateErrorCode,
+	ParseCertificateFailure,
+	ParseCertificateResult,
+	ParsedCertificate,
+} from '#micro509/x509/certificate/model';
+export {
+	parseCertificateChainPem,
+	parseCertificateChainPemOrThrow,
+	parseCertificateDer,
+	parseCertificateDerOrThrow,
+	parseCertificatePem,
+	parseCertificatePemOrThrow,
+} from '#micro509/x509/certificate/read';
+export type { CreateCsrInput, CsrMaterial } from '#micro509/x509/csr/issue';
+export { createCertificateSigningRequest } from '#micro509/x509/csr/issue';
+export type {
+	ParseCertificateSigningRequestErrorCode,
+	ParseCertificateSigningRequestFailure,
+	ParseCertificateSigningRequestResult,
+	ParsedCertificateSigningRequest,
+} from '#micro509/x509/csr/model';
+export {
+	parseCertificateSigningRequestDer,
+	parseCertificateSigningRequestDerOrThrow,
+	parseCertificateSigningRequestPem,
+	parseCertificateSigningRequestPemOrThrow,
+} from '#micro509/x509/csr/read';
+export { encodeExtension } from '#micro509/x509/extensions';
+export {
+	encodeAuthorityInfoAccess,
+	getAuthorityInfoAccessMethodOid,
+	parseAuthorityInfoAccess as decodeAuthorityInfoAccess,
+	parseAuthorityInfoAccessMethodOid,
+} from '#micro509/x509/extensions/access';
+export {
+	encodeSubjectAltName,
+	parseSubjectAltNames as decodeSubjectAltNames,
+} from '#micro509/x509/extensions/alternative-names';
+export {
+	buildCertificateExtensions,
+	buildRequestedExtensions,
+} from '#micro509/x509/extensions/build';
+export {
+	encodeBasicConstraints,
+	encodeNameConstraints,
+	parseBasicConstraints as decodeBasicConstraints,
+	parseNameConstraints as decodeNameConstraints,
+} from '#micro509/x509/extensions/constraints';
+export {
+	decodeExtension,
+	decodeExtensionMap,
+	decodeExtensions,
+	defineExtensionDecoder,
+	defineExtensionDecoderMap,
+	findExtension,
+} from '#micro509/x509/extensions/custom';
+export {
+	encodeCrlDistributionPoints,
+	parseCrlDistributionPoints as decodeCrlDistributionPoints,
+} from '#micro509/x509/extensions/distribution-points';
+export type { ExtensionEncoderErrorCode } from '#micro509/x509/extensions/errors';
+export {
+	buildSubjectKeyIdentifier as subjectKeyIdentifier,
+	parseAuthorityKeyIdentifier as decodeAuthorityKeyIdentifier,
+} from '#micro509/x509/extensions/key-identifiers';
+export {
+	encodeExtendedKeyUsage,
+	encodeKeyUsage,
+	getExtendedKeyUsageOid,
+	parseExtendedKeyUsage as decodeExtendedKeyUsage,
+	parseExtendedKeyUsageOid,
+	parseKeyUsage as decodeKeyUsage,
+} from '#micro509/x509/extensions/key-usage';
 export type {
 	AuthorityInfoAccessMethod,
 	AuthorityInformationAccess,
@@ -39,13 +117,15 @@ export type {
 	CustomExtendedKeyUsage,
 	CustomExtension,
 	CustomPolicyQualifierInfo,
+	DecodedExtensionMap,
+	DecodedExtensionValue,
 	DisplayTextType,
 	DistributionPoint,
 	DistributionPointName,
 	DistributionPointReason,
 	ExtendedKeyUsage,
-	ExtensionEncoderErrorCode,
-	GeneralName,
+	ExtensionDecoder,
+	ExtensionDecoderMap,
 	GeneralSubtree,
 	InhibitAnyPolicy,
 	KeyUsage,
@@ -54,42 +134,31 @@ export type {
 	NameConstraintForm,
 	NameConstraints,
 	OversizedDisplayText,
+	ParsedBitFlags,
+	ParsedDistributionPoint,
+	ParsedDistributionPointName,
+	ParsedExtension,
 	ParsedNameConstraintForm,
+	ParseOptions,
 	PolicyConstraints,
 	PolicyInformation,
 	PolicyMapping,
 	PolicyMappings,
 	PolicyNoticeReference,
 	PolicyQualifierInfo,
-	SubjectAltName,
 	UnsupportedNameConstraintForm,
 	UserNoticePolicyQualifierInfo,
-} from '#micro509/x509/extensions';
+} from '#micro509/x509/extensions/model';
 export {
-	allOnesMaskForIpAddress,
-	buildCertificateExtensions,
-	buildRequestedExtensions,
-	buildSubjectKeyIdentifier as subjectKeyIdentifier,
-	decodeIpAddress,
-	encodeAuthorityInfoAccess,
-	encodeBasicConstraints,
 	encodeCertificatePolicies,
-	encodeCrlDistributionPoints,
-	encodeExtendedKeyUsage,
-	encodeExtension,
 	encodeInhibitAnyPolicy,
-	encodeKeyUsage,
-	encodeNameConstraints,
 	encodePolicyConstraints,
 	encodePolicyMappings,
-	encodeSubjectAltName,
-	getAuthorityInfoAccessMethodOid,
-	getExtendedKeyUsageOid,
-	normalizeIpAddress,
-	parseAuthorityInfoAccessMethodOid,
-	parseExtendedKeyUsageOid,
-	parseIpAddressToBytes,
-} from '#micro509/x509/extensions';
+	parseCertificatePolicies as decodeCertificatePolicies,
+	parseInhibitAnyPolicy as decodeInhibitAnyPolicy,
+	parsePolicyConstraints as decodePolicyConstraints,
+	parsePolicyMappings as decodePolicyMappings,
+} from '#micro509/x509/extensions/policies';
 export type {
 	CertificateFingerprint,
 	CertificateFingerprintAlgorithm,
@@ -99,92 +168,44 @@ export {
 	certificateFingerprint,
 	subjectPublicKeyInfoFingerprint,
 } from '#micro509/x509/fingerprint';
-
 export type {
-	NameAttribute,
-	NameEncoderErrorCode,
-	NameFieldKey,
-	NameInput,
-	NameObject,
-	RelativeDistinguishedNameInput,
-} from '#micro509/x509/name';
-export {
-	canonicalDnKey,
-	compareDistinguishedNames,
-	encodeName,
-	encodeRelativeDistinguishedName,
-	isWithinDirectoryNameSubtree,
-} from '#micro509/x509/name';
-export type { SubjectAltNameTextOptions } from '#micro509/x509/name-text';
-export {
-	distinguishedNameToString,
-	relativeDistinguishedNameToString,
-	subjectAltNameLabel,
-	subjectAltNameToString,
-} from '#micro509/x509/name-text';
-
-export type {
-	DecodedExtensionMap,
-	DecodedExtensionValue,
-	ExtensionDecoder,
-	ExtensionDecoderMap,
 	MatchCertificatePrivateKeyErrorCode,
 	MatchCertificatePrivateKeyFailure,
 	MatchCertificatePrivateKeyFailureResult,
 	MatchCertificatePrivateKeyResult,
 	MatchCertificatePrivateKeySuccess,
-	ParseCertificateChainResult,
-	ParseCertificateErrorCode,
-	ParseCertificateFailure,
-	ParseCertificateResult,
-	ParseCertificateSigningRequestErrorCode,
-	ParseCertificateSigningRequestFailure,
-	ParseCertificateSigningRequestResult,
-	ParsedBitFlags,
-	ParsedCertificate,
-	ParsedCertificateSigningRequest,
-	ParsedDistributionPoint,
-	ParsedDistributionPointName,
-	ParsedExtension,
-	ParsedName,
-	ParsedNameAttribute,
-	ParsedRelativeDistinguishedName,
-	ParseOptions,
-} from '#micro509/x509/parse';
+} from '#micro509/x509/key-match';
 export {
 	certificateMatchesPrivateKey,
-	decodeExtension,
-	decodeExtensionMap,
-	decodeExtensions,
-	defineExtensionDecoder,
-	defineExtensionDecoderMap,
-	findExtension,
 	getSubjectPublicKey,
 	getSubjectPublicKeyOrThrow,
 	matchCertificatePrivateKey,
-	parseAuthorityInfoAccess as decodeAuthorityInfoAccess,
-	parseAuthorityKeyIdentifier as decodeAuthorityKeyIdentifier,
-	parseBasicConstraints as decodeBasicConstraints,
-	parseCertificateChainPem,
-	parseCertificateChainPemOrThrow,
-	parseCertificateDer,
-	parseCertificateDerOrThrow,
-	parseCertificateFromSource,
-	parseCertificatePem,
-	parseCertificatePemOrThrow,
-	parseCertificatePolicies as decodeCertificatePolicies,
-	parseCertificateSigningRequestDer,
-	parseCertificateSigningRequestDerOrThrow,
-	parseCertificateSigningRequestPem,
-	parseCertificateSigningRequestPemOrThrow,
-	parseCertificatesFromSource,
-	parseCrlDistributionPoints as decodeCrlDistributionPoints,
-	parseDistinguishedNameDer,
-	parseExtendedKeyUsage as decodeExtendedKeyUsage,
-	parseInhibitAnyPolicy as decodeInhibitAnyPolicy,
-	parseKeyUsage as decodeKeyUsage,
-	parseNameConstraints as decodeNameConstraints,
-	parsePolicyConstraints as decodePolicyConstraints,
-	parsePolicyMappings as decodePolicyMappings,
-	parseSubjectAltNames as decodeSubjectAltNames,
-} from '#micro509/x509/parse';
+} from '#micro509/x509/key-match';
+export {
+	canonicalDnKey,
+	compareDistinguishedNames,
+	isWithinDirectoryNameSubtree,
+} from '#micro509/x509/names/compare';
+export type { SubjectAltNameTextOptions } from '#micro509/x509/names/display';
+export {
+	distinguishedNameToString,
+	relativeDistinguishedNameToString,
+	subjectAltNameLabel,
+	subjectAltNameToString,
+} from '#micro509/x509/names/display';
+export type { NameEncoderErrorCode } from '#micro509/x509/names/encode';
+export { encodeName, encodeRelativeDistinguishedName } from '#micro509/x509/names/encode';
+export type {
+	GeneralName,
+	NameAttribute,
+	NameFieldKey,
+	NameInput,
+	NameObject,
+	ParsedName,
+	ParsedNameAttribute,
+	ParsedRelativeDistinguishedName,
+	RelativeDistinguishedNameInput,
+	SubjectAltName,
+} from '#micro509/x509/names/model';
+export { parseDistinguishedNameDer } from '#micro509/x509/names/read';
+export { parseCertificateFromSource, parseCertificatesFromSource } from '#micro509/x509/source';

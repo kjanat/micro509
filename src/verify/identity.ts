@@ -10,16 +10,17 @@
  */
 
 import { DECODE_REFUSAL_CODES, decodeRefusalOf } from '#micro509/internal/asn1/decode-refusal';
+import { bytesEqual } from '#micro509/internal/shared/bytes';
 import { presentedDomainToAscii, referenceDomainToAscii } from '#micro509/internal/shared/idna';
 import { decodeIpAddress, parseIpAddressToBytes } from '#micro509/internal/shared/ip';
 import type { UriHost, UriHostSource } from '#micro509/internal/shared/uri-host';
 import { hostportHost, uriAuthorityHost } from '#micro509/internal/shared/uri-host';
-import { parsePresentedSrvName } from '#micro509/internal/x509/general-name-profile';
 import type { DecodeFailureCode, ErrorResult, Micro509Error } from '#micro509/result/result';
 import { errorResult, micro509Error, successResult } from '#micro509/result/result';
-import type { SubjectAltName } from '#micro509/x509/extensions';
-import type { ParsedCertificate } from '#micro509/x509/parse';
-import { parseCertificateDerOrThrow } from '#micro509/x509/parse';
+import { reparseCertificateForTrust } from '#micro509/verify/certificates';
+import type { ParsedCertificate } from '#micro509/x509/certificate/model';
+import type { SubjectAltName } from '#micro509/x509/names/model';
+import { parsePresentedSrvName } from '#micro509/x509/names/profile';
 
 /** DNS hostname reference identifier. */
 export interface DnsServiceIdentityInput {
@@ -178,7 +179,7 @@ export function matchCertificateServiceIdentity(
 ): MatchServiceIdentityResult {
 	let certificate: ParsedCertificate;
 	try {
-		certificate = parseCertificateDerOrThrow(new Uint8Array(rawCertificate.der));
+		certificate = reparseCertificateForTrust(rawCertificate);
 	} catch (error) {
 		const refusal = decodeRefusalOf(error, DECODE_REFUSAL_CODES);
 		return refusal === undefined
@@ -327,7 +328,7 @@ function matchParsedIpServiceIdentity(
 			);
 		}
 		presentedAddresses.push(decodeIpAddress(presentedBytes));
-		if (sameIpAddressBytes(presentedBytes, expectedBytes)) {
+		if (bytesEqual(presentedBytes, expectedBytes)) {
 			return success();
 		}
 	}
@@ -492,7 +493,7 @@ type ServiceHost =
 /** RFC 9525 §6.3 compares domain names and §6.4 compares IP addresses by their octets. */
 function matchesServiceHost(presented: ServiceHost, reference: ServiceHost): boolean {
 	return presented.type === 'ip'
-		? reference.type === 'ip' && sameIpAddressBytes(presented.bytes, reference.bytes)
+		? reference.type === 'ip' && bytesEqual(presented.bytes, reference.bytes)
 		: reference.type === 'dns' && matchesDnsName(presented.name, reference.name);
 }
 
@@ -681,18 +682,6 @@ function tryParsePresentedIpAddress(value: string): Uint8Array | undefined {
 	} catch {
 		return undefined;
 	}
-}
-
-function sameIpAddressBytes(left: Uint8Array, right: Uint8Array): boolean {
-	if (left.length !== right.length) {
-		return false;
-	}
-	for (let index = 0; index < left.length; index += 1) {
-		if (left[index] !== right[index]) {
-			return false;
-		}
-	}
-	return true;
 }
 
 /** Assembles failure detail fields, merging optional CN-fallback and identifier-type info. */
