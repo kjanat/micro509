@@ -301,7 +301,7 @@ describe('FOWL extraction boundaries', () => {
 		const input = withList([item(alternateInfo([], signed.signature))]);
 		const policy = { roots: [ca.certificate.der], at: new Date('2026-01-01T00:00:00Z') };
 		const direct = await verifyCertificateChain({ ...policy, leaf: input });
-		expect(direct.ok).toBe(false);
+		expect(direct).toMatchObject({ ok: false, code: 'no_trusted_root' });
 		const [alternate] = unwrap(extractAlternateCertificates(input));
 		if (!alternate) throw new Error('Missing alternate');
 		const verified = unwrap(await verifyCertificateChain({ ...policy, leaf: alternate.der }));

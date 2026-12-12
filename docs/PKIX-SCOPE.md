@@ -147,8 +147,9 @@ Current conformance evidence:
 
 `micro509/experimental` exposes opt-in, bounded extraction for
 [draft-davidben-lamps-turducken-certs-03 §§4–5](https://www.ietf.org/archive/id/draft-davidben-lamps-turducken-certs-03.html#section-4).
-[The extraction suite](../test/fowl.test.ts) checks the published Appendix B
-vectors byte for byte. This individual draft may change. The extractor
+The [archived draft text](ietf/draft-davidben-lamps-turducken-certs-03.txt)
+pins the reconstruction rules. [Extraction tests](../test/fowl.test.ts) check
+the Appendix B vectors byte for byte. This draft may change. The extractor
 preserves the received DER and returns unverified candidate certificates.
 Signature verification, automatic target selection and CT log verification
 are outside the extractor. Path building, identity and revocation APIs continue

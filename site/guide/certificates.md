@@ -215,8 +215,10 @@ Apply issuer restrictions, identity checks, revocation checks and authorization
 to that target. An alternate issuer signature leaves the subject key unchanged.
 
 - A missing or non-final SCT list yields an empty array. Malformed outer DER
-  or broken SCT list framing returns `malformed`. An invalid individual
-  alternate is skipped without discarding its siblings.
+  or broken SCT list framing returns `malformed`. The extractor skips individual
+  malformed or forbidden entries. If decoding any entry hits an implementation
+  limit or an unsupported encoding, the entire call fails with `limit_exceeded`
+  or `unsupported`, even within the configured budgets.
 - By default, the extractor rejects changes to the nine subject-related
   extensions listed in §4.1 on either side of the binding. To add restrictions,
   extend `FOWL_FORBIDDEN_ISSUER_EXTENSION_OIDS` in `forbiddenIssuerExtensionOids`.

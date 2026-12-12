@@ -234,7 +234,8 @@ function extract(
  *
  * Only the received DER is authoritative. A missing or non-final SCT list yields no
  * candidates. Malformed list framing fails the call. An individually malformed or
- * policy-forbidden entry is skipped. Limits fail the whole call without partial output.
+ * policy-forbidden entry is skipped. Limits and unsupported encodings fail the
+ * whole call without partial output, even when encountered in a forbidden entry.
  *
  * No signature, trust, time or revocation checks are made. Validate each target
  * independently. Keep the received DER separately for transport bindings.
