@@ -11,11 +11,14 @@ import {
 	canonicalizeOid,
 	checkStrictDer,
 	childrenOf,
+	decodeBoolean,
 	decodeObjectIdentifier,
 	hexToBytes,
+	requireElement,
 	toHex,
 } from '#micro509/internal/asn1/asn1';
 import { DECODE_REFUSAL_CODES, rethrowDecodeRefusal } from '#micro509/internal/asn1/decode-refusal';
+import type { DerElement } from '#micro509/internal/asn1/der';
 import {
 	bmpString,
 	bool,
@@ -1474,6 +1477,73 @@ function pushKnownExtension<TParsed, TInput>(
 	critical = definition.defaultCritical,
 ): void {
 	pushExtension(encoded, seen, definition.oid, definition.encode(value), critical);
+}
+
+/**
+ * Read the Extension envelope without interpreting its OCTET STRING payload.
+ * Strict reconstruction also needs the original schema tags and omission of
+ * DEFAULT FALSE. Ordinary certificate and CSR parsing retain their existing rules.
+ */
+export function readExtensionFields(
+	source: Uint8Array,
+	extension: DerElement,
+	mode: 'parse' | 'strict',
+	seenOids?: Set<string>,
+): { readonly oid: string; readonly critical: boolean; readonly value: Uint8Array } {
+	if (mode === 'strict' && extension.tag !== 0x30)
+		throw new Error('Expected an Extension SEQUENCE');
+	const children = childrenOf(source, extension);
+	if (children.length < 2 || children.length > 3) throw new Error('Malformed Extension');
+	const oidElement = requireElement(children[0], 'extension OID');
+	if (mode === 'strict' && oidElement.tag !== 0x06) throw new Error('Expected an Extension OID');
+	const oid = decodeObjectIdentifier(oidElement.value);
+	if (seenOids?.has(oid)) throw new Error(`Duplicate extension OID: ${oid}`);
+	seenOids?.add(oid);
+	const flag = children[1];
+	const hasFlag = flag?.tag === 0x01;
+	const critical = hasFlag && decodeBoolean(flag.value);
+	if (mode === 'strict' && hasFlag && !critical) {
+		throw new Error('DER omits the default Extension critical flag');
+	}
+	const offset = hasFlag ? 2 : 1;
+	const extnValue = requireElement(children[offset], 'extension value');
+	if (extnValue.tag !== 0x04 || offset !== children.length - 1) {
+		throw new Error('Extension value must use OCTET STRING');
+	}
+	return { oid, critical, value: extnValue.value };
+}
+
+/** Preserve the complete Extension TLVs when reconstructing signed data. */
+export function readRawExtensions(
+	bytes: Uint8Array,
+): readonly { readonly oid: string; readonly der: Uint8Array }[] {
+	return readSequenceChildren(bytes).map((element) => {
+		const { oid } = readExtensionFields(bytes, element, 'strict');
+		return { oid, der: bytes.subarray(element.start - element.headerLength, element.end) };
+	});
+}
+
+/**
+ * Walk the opaque entries of a CT v1 embedded SCT list on explicit request.
+ * The extension value contains a second OCTET STRING around a TLS vector.
+ * Ordinary certificate parsing continues to treat the extension as opaque.
+ */
+export function* embeddedSctEntries(valueDer: Uint8Array): Generator<Uint8Array> {
+	const inner = readRootElement(valueDer);
+	const bytes = inner.value;
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	if (inner.tag !== 0x04 || bytes.length <= 2 || view.getUint16(0) !== bytes.length - 2) {
+		throw new Error('Malformed embedded SCT list');
+	}
+	let offset = 2;
+	while (offset < bytes.length) {
+		if (offset + 2 > bytes.length) throw new Error('Truncated SCT length');
+		const length = view.getUint16(offset);
+		offset += 2;
+		if (length === 0 || offset + length > bytes.length) throw new Error('Invalid SCT length');
+		yield bytes.subarray(offset, offset + length);
+		offset += length;
+	}
 }
 
 /**

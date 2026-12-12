@@ -1,4 +1,5 @@
 .zed/*.json                             linguist-language=JSON-With-Comments
+docs/ietf/*.txt                         linguist-vendored
 docs/rfc/**/*                           linguist-vendored
 docs/w3c/**/*.txt                       linguist-vendored
 test/fixtures/pkits/certs/*    -diff    linguist-vendored
@@ -12,3 +13,8 @@ test/fixtures/pkits/nist/**/*           linguist-vendored
 test/fixtures/emudhra/** -diff linguist-vendored
 test/fixtures/emudhra/README.md diff -linguist-vendored
 site/assets/fixtures/emudhra/** -diff linguist-vendored
+
+# Published FOWL test certificates, pinned in test/fixtures/fowl/README.md
+test/fixtures/fowl/cases/**/*.pem -diff linguist-vendored
+test/fixtures/fowl/test-vectors.json linguist-vendored
+site/assets/fixtures/fowl-03.pem -diff linguist-vendored

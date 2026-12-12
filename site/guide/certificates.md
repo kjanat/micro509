@@ -166,6 +166,69 @@ extensions: ${parsed.extensions
 
 </LiveCode>
 
+## Extract FOWL alternate certificates
+
+A FOWL certificate can carry several issuer signatures for the same subject
+and public key. The `extractAlternateCertificates` API in
+`micro509/experimental` implements extraction for
+[the individual Internet-Draft, revision 03](https://www.ietf.org/archive/id/draft-davidben-lamps-turducken-certs-03.html#section-5).
+The wire identifiers may change in later drafts.
+
+This [published example](https://github.com/davidben/turducken-certs/tree/8e6dc80011170ea3a94558528bd07daabbe5055c/test-vectors/cases/basic-mldsa44)
+carries an ECDSA outer signature and an ML-DSA-44 alternate signature. You
+can reconstruct the alternate even when the runtime cannot verify ML-DSA.
+See the [IETF test vector notice](https://github.com/kjanat/micro509/blob/master/test/fixtures/fowl/README.md#ietf-test-vector-notice).
+
+<LiveCode data-output="deterministic">
+
+```ts
+import { extractAlternateCertificates } from 'micro509/experimental';
+import { unwrap } from 'micro509/result';
+import { parseCertificatePem } from 'micro509/x509';
+
+const response = await fetch(
+  new URL('../fixtures/fowl-03.pem', import.meta.url),
+);
+if (!response.ok) throw new Error('Could not read the FOWL certificate');
+const outer = unwrap(parseCertificatePem(await response.text()));
+const alternates = unwrap(extractAlternateCertificates(outer));
+
+for (const cert of [outer, ...alternates]) {
+  console.log(
+    cert.issuer.values.commonName,
+    cert.serialNumberHex,
+    cert.signatureAlgorithmOid,
+  );
+}
+```
+
+</LiveCode>
+
+The extractor accepts a parsed certificate or its DER bytes. It reads the final
+embedded SCT list, copies shared DER fields and appends a non-critical binding
+to the replaced outer fields. Results are **unverified** and follow SCT order.
+Ordinary parsing and `verifyCertificateChain` never select another certificate.
+
+Keep `outer.der` for uses tied to the received bytes. To try another target,
+pass its own `der` as the leaf to [chain verification](./verification.md).
+Apply issuer restrictions, identity checks, revocation checks and authorization
+to that target. An alternate issuer signature leaves the subject key unchanged.
+
+- A missing or non-final SCT list yields an empty array. Malformed outer DER
+  or broken SCT list framing returns `malformed`. The extractor skips individual
+  malformed or forbidden entries. If decoding any entry hits an implementation
+  limit or an unsupported encoding, the entire call fails with `limit_exceeded`
+  or `unsupported`, even within the configured budgets.
+- By default, the extractor rejects changes to the nine subject-related
+  extensions listed in §4.1 on either side of the binding. To add restrictions,
+  extend `FOWL_FORBIDDEN_ISSUER_EXTENSION_OIDS` in `forbiddenIssuerExtensionOids`.
+  Unrecognized extensions remain available for independent validation.
+- `maxCandidates` defaults to 8 attempted draft entries, including malformed ones.
+  `maxBytes` defaults to 1 MiB across the received DER and all reconstructed DER,
+  including rejected reconstructions. Exceeding either limit returns
+  `limit_exceeded` without partial results. Budget subsequent path searches
+  across all candidates separately.
+
 ## Parse a certificate bundle
 
 `parseCertificateChainPem` decodes a PEM bundle (a leaf plus its

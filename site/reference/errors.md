@@ -146,6 +146,22 @@ Returned by `deriveArgon2` from `micro509/kdf`.
 | `reserved_policy_qualifier_oid`                         | Custom qualifier uses a reserved qualifier OID                                                                                                                             |
 | `smtp_utf8_mailbox_ascii_local_part`                    | ASCII Local-part must use rfc822Name ([RFC 9598 §3][rfc9598-section-3])                                                                                                    |
 
+## micro509/experimental
+
+### ExtractAlternateCertificatesErrorCode
+
+| Code              | Meaning                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------- |
+| `invalid_options` | Invalid candidate limit, byte budget or issuer-extension OID list                                 |
+| `limit_exceeded`  | A decoding limit or the shared extraction budget was exceeded. No partial results are returned.   |
+| `malformed`       | The outer certificate or its embedded SCT list has invalid framing or encoding                    |
+| `unsupported`     | The outer certificate or alternate contains an encoding micro509 cannot decode or validate as DER |
+
+The extractor skips individual malformed or policy-forbidden alternates.
+A decoding limit or unsupported encoding aborts extraction even when processing
+an alternate that the policy would exclude. No partial results are returned. See
+[FOWL extraction](../guide/certificates.md#extract-fowl-alternate-certificates).
+
 ## micro509/verify
 
 ### VerifyErrorCode

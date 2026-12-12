@@ -16,6 +16,11 @@ outline: [2, 3]
 | [RFC 8410][rfc8410] + [9295][rfc9295] safe-curve profiles                               | complete | Ed25519 end-to-end (keys, CSRs, certificates, signatures); Ed448/X25519/X448 parse with [RFC 9295 §3][rfc9295-section-3] key-usage enforcement, their key operations outside the WebCrypto boundary; section-complete executable suite                                                                                                                                                                                    |
 | PKCS containers: [RFC 5652][rfc5652], [7292][rfc7292], [8018][rfc8018], [9879][rfc9879] | partial  | SignedData sign/parse/verify with signer resolution and cert bags ([RFC 5652][rfc5652] subset); PFX create/parse with BER input and a SHA-256-only MAC ([RFC 7292][rfc7292] subset); [RFC 9879][rfc9879] PBMAC1 verification and opt-in creation; PBES2 with PBKDF2 HMAC-SHA-1/256 and AES-CBC ([RFC 8018][rfc8018] subset); no enveloped/encrypted CMS content types                                                     |
 
+[FOWL extraction](../guide/certificates.md#extract-fowl-alternate-certificates)
+in `micro509/experimental` is pinned to individual Internet-Draft
+`draft-davidben-lamps-turducken-certs-03`. It returns unverified alternate
+certificates and leaves default path validation unchanged.
+
 ## What ships
 
 ### RFC 5280 path validation

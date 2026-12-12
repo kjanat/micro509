@@ -143,6 +143,19 @@ Current conformance evidence:
       gets a method (1) identifier over its public key. A self-signed certificate
       carries its own subject key identifier ([§4.2.1.1][rfc5280-section-4.2.1.1]).
 
+### Experimental alternate certificate extraction
+
+`micro509/experimental` exposes opt-in, bounded extraction for
+[draft-davidben-lamps-turducken-certs-03 §§4–5](https://www.ietf.org/archive/id/draft-davidben-lamps-turducken-certs-03.html#section-4).
+The [archived draft text](ietf/draft-davidben-lamps-turducken-certs-03.txt)
+pins the reconstruction rules. [Extraction tests](../test/fowl.test.ts) check
+the Appendix B vectors byte for byte. This draft may change. The extractor
+preserves the received DER and returns unverified candidate certificates.
+Signature verification, automatic target selection and CT log verification
+are outside the extractor. Path building, identity and revocation APIs continue
+to use the explicitly supplied target. [Issue #238](https://github.com/kjanat/micro509/issues/238)
+tracks the separate question of alternate-target validation and shared path budgets.
+
 ## 5. Name constraints
 
 - [x] Support `nameConstraints` on CA certificates.
