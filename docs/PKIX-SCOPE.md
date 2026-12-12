@@ -657,14 +657,26 @@ Focused OCSP auth/completeness/freshness fixtures live in [`test/ocsp-fixtures.t
 ## JOSE signature boundary
 
 The optional `micro509/jose` compact JWS/JWT API implements RS256, RS384, RS512,
-ES256 and ES384, including algorithm-aware local and remote JWKS resolution.
+ES256, ES384 and native ML-DSA-44, ML-DSA-65 and ML-DSA-87, including
+algorithm-aware local and remote JWKS resolution.
 RSA PKCS#1 v1.5 uses the matching SHA-256/384/512 hash and a modulus of at least
 2048 bits. ES256 uses P-256/SHA-256 and 64-byte raw R || S; ES384 uses
 P-384/SHA-384 and 96-byte raw R || S ([RFC 7518 §§3.3–3.4](https://www.rfc-editor.org/rfc/rfc7518.html#section-3.3)).
 Generic signature verification's DER/raw retry does not apply to JWS. Unknown
 algorithms and algorithms outside the explicit caller allowlist are refused.
-Interoperability is exercised against independently signed jose tokens in
-`test/jose-algorithms.test.ts`; shared runtime smokes exercise the same profiles.
+
+[RFC 9964 §§3–5](https://www.rfc-editor.org/rfc/rfc9964.html#section-3)
+uses pure ML-DSA over the JWS signing input with the empty context. Signing and
+verification require native WebCrypto support for the exact parameter set.
+JWKS resolution additionally requires native JWK import. Public `AKP` entries
+must carry a matching `alg` and canonical, fixed-width `pub` and must omit
+`priv`. The JOSE entrypoint accepts an existing signing `CryptoKey`. This
+scope excludes private AKP import, general key generation, X.509, CMS and
+composite ML-DSA support.
+
+`test/rfc/rfc9964.test.ts` verifies the three Appendix A.1 examples.
+`test/jose-algorithms.test.ts` checks two-way interoperability with jose.
+Shared runtime smokes exercise native support and the typed refusal path.
 This is not a claim of complete JOSE coverage: unsecured JWTs, JSON JWS
 serialization, nested JWTs, detached/unencoded payloads and critical-header
 extensions remain unsupported.

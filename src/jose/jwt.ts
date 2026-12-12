@@ -27,7 +27,7 @@ import {
 	decodeJsonObject,
 	isUncheckedPolicy,
 	mediaTypeKey,
-	parseCompactJws,
+	parseJwsWithLimits,
 	prepareVerify,
 	resolveJoseLimits,
 	signCompactJws,
@@ -129,7 +129,7 @@ export function decodeJwtUnverified(
 ): JoseResult<UnverifiedJwt, JwsParseErrorCode | 'invalid_options'> {
 	const bounds = resolveJoseLimits(limits);
 	if (!bounds.ok) return bounds;
-	const parsed = parseCompactJws(token, bounds.value);
+	const parsed = parseJwsWithLimits(token, bounds.value);
 	if (!parsed.ok) return parsed;
 	const claims = decodeClaims(parsed.value.header, parsed.value.payload, bounds.value);
 	if (!claims.ok) return claims;

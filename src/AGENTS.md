@@ -21,9 +21,11 @@ domain's modules live in the directory of the same name.
 | PEM boundary       | `pem/`                                  | encode/decode, block classification, RFC 1421 headers |
 | PKCS workflows     | `pkcs/`                                 | PFX and PKCS#7 data lifecycles                        |
 | SSH keys           | `ssh/`                                  | OpenSSH public lines, `openssh-key-v1`, fingerprints  |
-| JOSE               | `jose/`                                 | compact JWS/JWT (RS256), JWKS, opt-in remote JWKS     |
+| JOSE               | `jose/`                                 | compact JWE, JWS/JWT, local and opt-in remote JWKS    |
 | Result model       | `result/`                               | shared typed `Result` and error constructors          |
 | Internal spine     | `internal/`                             | ASN.1, crypto, shared helpers, verification engines   |
+
+Compact JWS and JWT support RS256/384/512, ES256/384 and native ML-DSA-44/65/87.
 
 ## LOCAL CONVENTIONS
 

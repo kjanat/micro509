@@ -522,6 +522,7 @@ A signing key cannot be resolved for a token.
 | `key_not_found`         | No key in the set matches the token `kid`                                         |
 | `key_resolution_failed` | The key resolver threw, or returned something that is not a key resolution        |
 | `key_unsuitable`        | The matching key cannot verify the algorithm                                      |
+| `unsupported_algorithm` | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm   |
 
 ### JwsPolicyErrorCode
 
@@ -531,7 +532,7 @@ A well-formed token is refused by the verification policy or its signature.
 | ----------------------- | ---------------------------------------------------------------------- |
 | `algorithm_not_allowed` | The token `alg` is not in the caller's algorithm list                  |
 | `invalid_options`       | The verification options are unusable, such as an empty algorithm list |
-| `invalid_signature`     | The signature does not verify, or its length differs from the modulus  |
+| `invalid_signature`     | The signature is invalid or has the wrong length for the key           |
 | `token_type_mismatch`   | The token `typ` does not satisfy the token type policy                 |
 | `unsigned_token`        | The token `alg` is `none`                                              |
 
@@ -565,13 +566,14 @@ Failure codes of `verifyCompactJws`: `JwsParseErrorCode`, `KeyResolutionErrorCod
 | `invalid_json`                  | A segment is not valid JSON                                                                |
 | `invalid_options`               | The verification options are unusable, such as an empty algorithm list                     |
 | `invalid_payload`               | The payload is not a JSON object                                                           |
-| `invalid_signature`             | The signature does not verify, or its length differs from the modulus                      |
+| `invalid_signature`             | The signature is invalid or has the wrong length for the key                               |
 | `invalid_utf8`                  | A segment is not valid UTF-8                                                               |
 | `jwks_malformed`                | The JWK Set is not a valid document, or its response or key count exceeds a limit          |
 | `jwks_unavailable`              | The JWK Set endpoint could not be read, or is in cooldown                                  |
 | `key_not_found`                 | No key in the set matches the token `kid`                                                  |
 | `key_resolution_failed`         | The key resolver threw, or returned something that is not a key resolution                 |
 | `key_unsuitable`                | The matching key cannot verify the algorithm                                               |
+| `unsupported_algorithm`         | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm            |
 | `limit_exceeded`                | A configured size, depth or node bound was exceeded                                        |
 | `malformed_token`               | The token is not three dot-separated segments                                              |
 | `token_too_large`               | The token exceeds `maxTokenLength`                                                         |
@@ -599,7 +601,7 @@ Failure codes of `verifyJwt`: `VerifyJwsErrorCode` and `JwtClaimsErrorCode`.
 | `invalid_json`                  | A segment is not valid JSON                                                                |
 | `invalid_options`               | The verification options are unusable, such as an empty algorithm list                     |
 | `invalid_payload`               | The payload is not a JSON object                                                           |
-| `invalid_signature`             | The signature does not verify, or its length differs from the modulus                      |
+| `invalid_signature`             | The signature is invalid or has the wrong length for the key                               |
 | `invalid_utf8`                  | A segment is not valid UTF-8                                                               |
 | `issued_in_future`              | `iat` is after the clock and `futureIssuedAt` is `reject`                                  |
 | `issuer_mismatch`               | `iss` is not among the accepted issuers, or is absent                                      |
@@ -608,6 +610,7 @@ Failure codes of `verifyJwt`: `VerifyJwsErrorCode` and `JwtClaimsErrorCode`.
 | `key_not_found`                 | No key in the set matches the token `kid`                                                  |
 | `key_resolution_failed`         | The key resolver threw, or returned something that is not a key resolution                 |
 | `key_unsuitable`                | The matching key cannot verify the algorithm                                               |
+| `unsupported_algorithm`         | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm            |
 | `limit_exceeded`                | A configured size, depth or node bound was exceeded                                        |
 | `malformed_token`               | The token is not three dot-separated segments                                              |
 | `missing_claim`                 | A required claim is absent                                                                 |
@@ -661,7 +664,7 @@ Every code a JOSE API reports: `VerifyJwtErrorCode` and `JweErrorCode`.
 | `invalid_json`                  | A segment is not valid JSON                                                                |
 | `invalid_options`               | The verification options are unusable, such as an empty algorithm list                     |
 | `invalid_payload`               | The payload is not a JSON object                                                           |
-| `invalid_signature`             | The signature does not verify, or its length differs from the modulus                      |
+| `invalid_signature`             | The signature is invalid or has the wrong length for the key                               |
 | `invalid_utf8`                  | A segment is not valid UTF-8                                                               |
 | `issued_in_future`              | `iat` is after the clock and `futureIssuedAt` is `reject`                                  |
 | `issuer_mismatch`               | `iss` is not among the accepted issuers, or is absent                                      |
@@ -670,6 +673,7 @@ Every code a JOSE API reports: `VerifyJwtErrorCode` and `JweErrorCode`.
 | `key_not_found`                 | No key in the set matches the token `kid`                                                  |
 | `key_resolution_failed`         | The key resolver threw, or returned something that is not a key resolution                 |
 | `key_unsuitable`                | The matching key cannot verify the algorithm                                               |
+| `unsupported_algorithm`         | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm            |
 | `limit_exceeded`                | A configured size, depth or node bound was exceeded                                        |
 | `malformed_token`               | The token is not three dot-separated segments                                              |
 | `missing_claim`                 | A required claim is absent                                                                 |
@@ -702,10 +706,11 @@ Thrown by `signCompactJws` and `signJwt` as a `ResultError`.
 
 | Code                    | Meaning                                                                                    |
 | ----------------------- | ------------------------------------------------------------------------------------------ |
-| `incompatible_key`      | The signing key is not an RSASSA-PKCS1-v1_5 SHA-256 private key of at least 2048 bits      |
+| `incompatible_key`      | The private key or its usage is incompatible with the selected algorithm                   |
 | `invalid_claims`        | The claims are not JSON-serializable                                                       |
 | `invalid_header`        | The header is not a JSON object with a string `alg`, or a header member has the wrong type |
-| `unsupported_algorithm` | The algorithm is not supported                                                             |
+| `signing_failed`        | WebCrypto failed to produce an ML-DSA signature                                            |
+| `unsupported_algorithm` | The library or runtime does not support the signing algorithm                              |
 
 ### RemoteJwksConfigErrorCode
 

@@ -7,7 +7,9 @@
  */
 
 import { ecdsaSignatureDerToRaw, signData, verifySignatureWithKey } from '#micro509/crypto/crypto';
+import { toArrayBuffer } from '#micro509/internal/asn1/asn1';
 import { OIDS } from '#micro509/internal/asn1/oids';
+import { getCrypto } from '#micro509/internal/crypto/webcrypto';
 import { base64UrlDecode, base64UrlEncode } from '#micro509/internal/jose/base64url';
 import type { JsonObject, JsonValue } from '#micro509/internal/jose/strict-json';
 import { isJsonArray, isJsonObject, parseStrictJson } from '#micro509/internal/jose/strict-json';
@@ -22,8 +24,23 @@ import type {
 import { joseFailure } from '#micro509/jose/errors';
 import { successResult, throwMicro509Error } from '#micro509/result/result';
 
-/** Signature algorithms this module signs and verifies. */
-export type JwsAlgorithm = 'RS256' | 'RS384' | 'RS512' | 'ES256' | 'ES384';
+/** ML-DSA parameter sets recognized in JWS and AKP keys. */
+export type MlDsaAlgorithm = 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87';
+
+// RFC 9964 §§4–5. JOSE uses pure ML-DSA with an empty context, without an ASN.1 wrapper.
+const ML_DSA_PROFILES = {
+	'ML-DSA-44': { kind: 'akp', publicKeyBytes: 1312, signatureBytes: 2420 },
+	'ML-DSA-65': { kind: 'akp', publicKeyBytes: 1952, signatureBytes: 3309 },
+	'ML-DSA-87': { kind: 'akp', publicKeyBytes: 2592, signatureBytes: 4627 },
+} as const;
+
+/** Whether the exact, case-sensitive algorithm identifies an implemented ML-DSA profile. */
+export function isMlDsaAlgorithm(algorithm: string): algorithm is MlDsaAlgorithm {
+	return Object.hasOwn(ML_DSA_PROFILES, algorithm);
+}
+
+/** Signature algorithms this module signs and verifies when available in WebCrypto. */
+export type JwsAlgorithm = 'RS256' | 'RS384' | 'RS512' | 'ES256' | 'ES384' | MlDsaAlgorithm;
 
 /** Every {@linkcode JwsAlgorithm}. */
 export const JWS_ALGORITHMS: readonly JwsAlgorithm[] = [
@@ -32,6 +49,9 @@ export const JWS_ALGORITHMS: readonly JwsAlgorithm[] = [
 	'RS512',
 	'ES256',
 	'ES384',
+	'ML-DSA-44',
+	'ML-DSA-65',
+	'ML-DSA-87',
 ];
 
 /** Smallest RSA modulus RS256 accepts (RFC 7518 §3.3). */
@@ -41,6 +61,7 @@ export const MIN_RS256_MODULUS_BITS = 2048;
 export const MIN_JWS_RSA_MODULUS_BITS: number = MIN_RS256_MODULUS_BITS;
 
 type JwsAlgorithmProfile =
+	| (typeof ML_DSA_PROFILES)[MlDsaAlgorithm]
 	| { readonly kind: 'rsa'; readonly hash: 'SHA-256' | 'SHA-384' | 'SHA-512'; readonly oid: string }
 	| {
 			readonly kind: 'ec';
@@ -51,6 +72,7 @@ type JwsAlgorithmProfile =
 	  };
 
 const ALGORITHM_PROFILES: Readonly<Record<JwsAlgorithm, JwsAlgorithmProfile>> = {
+	...ML_DSA_PROFILES,
 	RS256: { kind: 'rsa', hash: 'SHA-256', oid: OIDS.sha256WithRSAEncryption },
 	RS384: { kind: 'rsa', hash: 'SHA-384', oid: OIDS.sha384WithRSAEncryption },
 	RS512: { kind: 'rsa', hash: 'SHA-512', oid: OIDS.sha512WithRSAEncryption },
@@ -83,7 +105,7 @@ export interface JoseLimits {
 	readonly maxHeaderBytes: number;
 	/** Maximum decoded payload size in bytes. Default `16384`. */
 	readonly maxPayloadBytes: number;
-	/** Maximum decoded signature size in bytes. Default `1024`. */
+	/** Maximum decoded signature size in bytes. Defaults to 5120 for ML-DSA and 1024 otherwise. */
 	readonly maxSignatureBytes: number;
 	/** Maximum JSON nesting in the header and payload. Default `16`. */
 	readonly maxJsonDepth: number;
@@ -91,7 +113,7 @@ export interface JoseLimits {
 	readonly maxJsonNodes: number;
 }
 
-/** The limits applied when a caller supplies none. */
+/** Base limits. ML-DSA has a larger default only when `maxSignatureBytes` is omitted. */
 export const DEFAULT_JOSE_LIMITS: JoseLimits = {
 	maxTokenLength: 32_768,
 	maxHeaderBytes: 4096,
@@ -110,6 +132,10 @@ const LIMIT_NAMES = [
 	'maxJsonNodes',
 ] as const;
 
+interface ResolvedJoseLimits extends JoseLimits {
+	readonly maxMlDsaSignatureBytes: number;
+}
+
 /** Deepest JSON nesting any limit may allow; keeps the recursive parser inside the stack. */
 export const MAX_JSON_DEPTH_LIMIT = 64;
 
@@ -120,13 +146,15 @@ export const MAX_JSON_DEPTH_LIMIT = 64;
  */
 export function resolveJoseLimits(
 	overrides: Partial<JoseLimits> | undefined,
-): JoseResult<JoseLimits, 'invalid_options'> {
+): JoseResult<ResolvedJoseLimits, 'invalid_options'> {
 	if (overrides !== undefined && (typeof overrides !== 'object' || overrides === null)) {
 		return joseFailure('invalid_options', 'limits must be an object');
 	}
 	const resolved: { -readonly [Name in keyof JoseLimits]: JoseLimits[Name] } = {
 		...DEFAULT_JOSE_LIMITS,
 	};
+	// Keep the original bound on classical signatures, unknown algorithms and JWE encrypted keys.
+	let maxMlDsaSignatureBytes = 5120;
 	for (const name of LIMIT_NAMES) {
 		const value = overrides?.[name];
 		if (value === undefined) continue;
@@ -135,8 +163,9 @@ export function resolveJoseLimits(
 			return joseFailure('invalid_options', `limits.${name} must be a positive safe integer`);
 		}
 		resolved[name] = value;
+		if (name === 'maxSignatureBytes') maxMlDsaSignatureBytes = value;
 	}
-	return successResult(resolved);
+	return successResult({ ...resolved, maxMlDsaSignatureBytes });
 }
 
 /** A protected header. Every member the token carried stays reachable through `members`. */
@@ -238,7 +267,7 @@ export interface JwsHeaderInput {
 
 /** Input for {@linkcode signCompactJws}. */
 export interface SignJwsInput {
-	/** A signing key matching the algorithm's RSA hash or ECDSA curve. RSA needs at least 2048 bits. */
+	/** A signing key matching the RSA hash, ECDSA curve or ML-DSA parameter set. RSA needs at least 2048 bits. */
 	readonly privateKey: CryptoKey;
 	/** The signature algorithm. */
 	readonly algorithm: JwsAlgorithm;
@@ -251,6 +280,7 @@ export interface SignJwsInput {
 /** Codes {@linkcode signCompactJws} and {@linkcode signJwt} throw. */
 export type SignJoseErrorCode =
 	| 'unsupported_algorithm'
+	| 'signing_failed'
 	| 'incompatible_key'
 	| 'invalid_header'
 	| 'invalid_claims';
@@ -403,12 +433,13 @@ export function parseCompactJws(
 ): JoseResult<UnverifiedJws, JwsParseErrorCode | 'invalid_options'> {
 	const resolved = resolveJoseLimits(limits);
 	if (!resolved.ok) return resolved;
-	return parseWithLimits(token, resolved.value);
+	return parseJwsWithLimits(token, resolved.value);
 }
 
-function parseWithLimits(
+/** Parses a JWS with previously validated limits, shared with JWT decoding and verification. */
+export function parseJwsWithLimits(
 	token: string,
-	bounds: JoseLimits,
+	bounds: ResolvedJoseLimits,
 ): JoseResult<UnverifiedJws, JwsParseErrorCode> {
 	if (typeof token !== 'string') {
 		return parseFailure('malformed_token', 'JWS token is not a string');
@@ -433,7 +464,10 @@ function parseWithLimits(
 	if (!header.ok) return header;
 	const payload = decodeSegment(payloadSegment, bounds.maxPayloadBytes, 'payload');
 	if (!payload.ok) return payload;
-	const signature = decodeSegment(signatureSegment, bounds.maxSignatureBytes, 'signature');
+	const signatureLimit = isMlDsaAlgorithm(header.value.alg)
+		? bounds.maxMlDsaSignatureBytes
+		: bounds.maxSignatureBytes;
+	const signature = decodeSegment(signatureSegment, signatureLimit, 'signature');
 	if (!signature.ok) return signature;
 	return successResult({
 		verified: false,
@@ -528,7 +562,7 @@ export function validRsaPublicExponent(exponent: Uint8Array, modulus?: Uint8Arra
 	return false;
 }
 
-/** Checks the key profile and returns the exact JOSE signature length (RFC 7518 §§3.3–3.4). */
+/** Checks the key profile and returns the exact JOSE signature length (RFC 7518 and RFC 9964). */
 export function checkJwsVerificationKey(
 	key: CryptoKey,
 	algorithm: JwsAlgorithm,
@@ -559,6 +593,11 @@ function inspectJwsKey(
 		return joseFailure('key_unsuitable', `${algorithm} needs a ${type} key with ${usage} usage`);
 	}
 	const keyAlgorithm = key.algorithm;
+	if (profile.kind === 'akp') {
+		return keyAlgorithm.name === algorithm
+			? successResult(profile.signatureBytes)
+			: joseFailure('key_unsuitable', `${algorithm} needs a matching ML-DSA key`);
+	}
 	if (profile.kind === 'ec') {
 		if (
 			keyAlgorithm.name !== 'ECDSA' ||
@@ -614,7 +653,7 @@ export interface PreparedVerify {
 	/** The token type rule. */
 	readonly typeRule: TypeRule;
 	/** The resolved limits. */
-	readonly limits: JoseLimits;
+	readonly limits: ResolvedJoseLimits;
 	/** Cancellation for key resolution. */
 	readonly signal: AbortSignal | undefined;
 }
@@ -690,6 +729,7 @@ async function resolveKey(
 		case 'key_not_found':
 		case 'ambiguous_key':
 		case 'key_unsuitable':
+		case 'unsupported_algorithm':
 		case 'key_resolution_failed':
 		case 'jwks_unavailable':
 		case 'jwks_malformed':
@@ -716,8 +756,9 @@ function resolverDetails(resolved: object): JoseErrorDetails | undefined {
  *
  * The caller's `algorithms` list decides what is accepted; the token's `alg` only selects among
  * them, and `none` is always refused as `unsigned_token`. The `tokenType` policy is applied before
- * any key is resolved. The key must match the admitted algorithm's RSA hash (at least 2048 bits)
- * or ECDSA curve. ECDSA signatures must be fixed-width raw R || S, with no DER retry.
+ * any key is resolved. The key must match the admitted algorithm's RSA hash (at least 2048 bits),
+ * ECDSA curve or ML-DSA parameter set. ECDSA signatures must be fixed-width raw R || S, with no DER retry.
+ * ML-DSA requires native WebCrypto support and has no fallback.
  * Header members such as `jku`, `jwk`, `x5u` and
  * `x5c` are never used to find a key. A resolver that throws or returns something other than a
  * result is reported as `key_resolution_failed` without its message.
@@ -739,7 +780,7 @@ export async function verifyPrepared(
 	token: string,
 	prepared: PreparedVerify,
 ): Promise<JoseResult<VerifiedJws, VerifyJwsErrorCode>> {
-	const parsed = parseWithLimits(token, prepared.limits);
+	const parsed = parseJwsWithLimits(token, prepared.limits);
 	if (!parsed.ok) return parsed;
 	const unverified = parsed.value;
 	const alg = unverified.header.alg;
@@ -774,9 +815,27 @@ export async function verifyPrepared(
 		alg,
 		...(header.kid === undefined ? {} : { kid: header.kid }),
 	});
+	const profile = jwsAlgorithmProfile(alg);
+	if (profile.kind === 'akp') {
+		try {
+			const valid = await getCrypto().subtle.verify(
+				alg,
+				key.value,
+				toArrayBuffer(unverified.signature),
+				toArrayBuffer(unverified.signingInput),
+			);
+			return valid
+				? successResult({ verified: true, header, payload: unverified.payload })
+				: failure;
+		} catch (error) {
+			return error instanceof Error && error.name === 'NotSupportedError'
+				? joseFailure('unsupported_algorithm', 'WebCrypto cannot verify this algorithm', { alg })
+				: failure;
+		}
+	}
 	const verification = await verifySignatureWithKey({
 		publicKey: key.value,
-		signatureAlgorithm: { oid: jwsAlgorithmProfile(alg).oid },
+		signatureAlgorithm: { oid: profile.oid },
 		signatureEncoding: 'raw',
 		signature: unverified.signature,
 		data: unverified.signingInput,
@@ -785,11 +844,11 @@ export async function verifyPrepared(
 	return successResult({ verified: true, header, payload: unverified.payload });
 }
 
-function assertSigningKey(input: SignJwsInput): void {
-	if (!JWS_ALGORITHMS.includes(input.algorithm)) {
+function assertSigningKey(algorithm: JwsAlgorithm, privateKey: CryptoKey): void {
+	if (!JWS_ALGORITHMS.includes(algorithm)) {
 		throwMicro509Error('unsupported_algorithm', 'Unsupported JWS algorithm');
 	}
-	const suitable = checkJwsKey(input.privateKey, input.algorithm, 'private');
+	const suitable = checkJwsKey(privateKey, algorithm, 'private');
 	if (!suitable.ok) {
 		throwMicro509Error('incompatible_key', suitable.message);
 	}
@@ -800,12 +859,14 @@ function assertSigningKey(input: SignJwsInput): void {
  *
  * The header is `alg` followed by the optional `typ`, `kid` and `cty`. Throws a `ResultError`
  * (see `isResultError`) coded {@linkcode SignJoseErrorCode} when the algorithm, key or header
- * input is invalid. Intended for issuing tokens and for building synthetic tokens in tests.
+ * input is invalid. Native ML-DSA refusal throws `unsupported_algorithm` when unavailable or
+ * `signing_failed` on other signing failures.
  */
 export async function signCompactJws(input: SignJwsInput): Promise<string> {
-	assertSigningKey(input);
-	const profile = jwsAlgorithmProfile(input.algorithm);
-	const header: Record<string, string> = { alg: input.algorithm };
+	const { algorithm, privateKey } = input;
+	assertSigningKey(algorithm, privateKey);
+	const profile = jwsAlgorithmProfile(algorithm);
+	const header: Record<string, string> = { alg: algorithm };
 	for (const name of ['typ', 'kid', 'cty'] as const) {
 		const value = input.header?.[name];
 		if (value === undefined) continue;
@@ -815,8 +876,26 @@ export async function signCompactJws(input: SignJwsInput): Promise<string> {
 		header[name] = value;
 	}
 	const signingInput = `${base64UrlEncode(textEncoder.encode(JSON.stringify(header)))}.${base64UrlEncode(input.payload)}`;
-	const { signature } = await signData(input.privateKey, textEncoder.encode(signingInput));
+	const data = textEncoder.encode(signingInput);
+	const signature = isMlDsaAlgorithm(algorithm)
+		? await signMlDsa(algorithm, privateKey, data)
+		: (await signData(privateKey, data)).signature;
 	const joseSignature =
 		profile.kind === 'ec' ? ecdsaSignatureDerToRaw(signature, profile.curve) : signature;
 	return `${signingInput}.${base64UrlEncode(joseSignature)}`;
+}
+
+async function signMlDsa(
+	algorithm: MlDsaAlgorithm,
+	key: CryptoKey,
+	data: Uint8Array<ArrayBuffer>,
+): Promise<Uint8Array> {
+	try {
+		return new Uint8Array(await getCrypto().subtle.sign(algorithm, key, data));
+	} catch (error) {
+		if (error instanceof Error && error.name === 'NotSupportedError') {
+			throwMicro509Error('unsupported_algorithm', 'WebCrypto cannot sign with this algorithm');
+		}
+		return throwMicro509Error('signing_failed', 'WebCrypto could not produce an ML-DSA signature');
+	}
 }

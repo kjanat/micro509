@@ -14,11 +14,11 @@ migration, rather than replacing both fixture signer and verifier together.
 
 ## Check the cryptographic profile first
 
-| Operation                                     | Implemented profile                                                                                            |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Compact signed JWS/JWT, local and remote JWKS | RS256, RS384, RS512, ES256 (P-256), ES384 (P-384)                                                              |
-| Compact encrypted JWE                         | RSA-OAEP-512 plus A256GCM, one recipient, all headers protected                                                |
-| Outside this implementation                   | PS256, ES512, EdDSA, unsecured JWT acceptance, JSON JWS/JWE serialization, compression and critical extensions |
+| Operation                                     | Implemented profile                                                                                              |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Compact signed JWS/JWT, local and remote JWKS | RS256, RS384, RS512, ES256 (P-256), ES384 (P-384), [ML-DSA-44/65/87](./jose.md#use-ml-dsa) with native WebCrypto |
+| Compact encrypted JWE                         | RSA-OAEP-512 plus A256GCM, one recipient, all headers protected                                                  |
+| Outside this implementation                   | PS256, ES512, EdDSA, unsecured JWT acceptance, JSON JWS/JWE serialization, compression and critical extensions   |
 
 RSA signing keys require the matching SHA-256/384/512 hash and at least 2048 bits;
 ECDSA keys require the exact curve and fixed-width raw signatures. JWE requires
@@ -186,7 +186,11 @@ throw coded `ResultError` exceptions for invalid signing configuration. Ordinary
 key-import stage/reason details survive both Results and OrThrow/unwrap.
 
 Default JOSE bounds are 32,768 token characters, 4,096 header bytes, 16,384
-payload bytes, 1,024 signature/encrypted-CEK bytes, JSON depth 16 and 2,048 nodes.
+payload bytes, JSON depth 16 and 2,048 nodes. The signature limit defaults to
+5,120 bytes for ML-DSA and 1,024 bytes for other algorithms. Encrypted JWE keys
+also default to 1,024 bytes. An explicit `maxSignatureBytes` overrides both
+signature defaults and the encrypted key limit.
+
 JWKS has separate bounds. Preserve raw JWKS text in durable storage, keep local
 resolvers per trusted source/snapshot, and replace them when keys rotate or are
 removed; [the cache recipe](./jose-cache.md) makes those lifetimes executable.

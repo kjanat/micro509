@@ -1,5 +1,6 @@
 /**
- * Optional JOSE surface: compact JWE plus signed compact JWS and JWT (RS256/384/512, ES256/384), JWK Sets, and opt-in remote JWKS
+ * Optional JOSE surface: compact JWE plus signed compact JWS and JWT (RS256/384/512, ES256/384,
+ * and native ML-DSA-44/65/87), JWK Sets, and opt-in remote JWKS
  * resolution. Importing this entrypoint performs no network access.
  *
  * Start with {@linkcode verifyJwt} for tokens, {@linkcode createJwksKeyResolver} for a local
@@ -34,6 +35,7 @@ export type {
 } from '#micro509/jose/jwe';
 export { decryptCompactJwe, encryptCompactJwe } from '#micro509/jose/jwe';
 export type {
+	AkpJwkEntry,
 	EcJwkEntry,
 	JwkEntry,
 	JwkEntryBase,
@@ -61,6 +63,7 @@ export type {
 	JwsHeaderInput,
 	JwsKeyRequest,
 	JwsKeyResolver,
+	MlDsaAlgorithm,
 	SignJoseErrorCode,
 	SignJwsInput,
 	TokenTypePolicy,
