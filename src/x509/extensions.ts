@@ -32,12 +32,13 @@ import {
 	implicitPrimitiveContext,
 	integerFromNumber,
 	objectIdentifier,
-	octetString,
 	readElement,
 	readRootElement,
 	readSequenceChildren,
 	sequence,
+	sequenceParts,
 	tlv,
+	tlvParts,
 	utf8String,
 	visibleString,
 } from '#micro509/internal/asn1/der';
@@ -1513,13 +1514,13 @@ export function readExtensionFields(
 	return { oid, critical, value: extnValue.value };
 }
 
-/** Preserve the complete Extension TLVs when reconstructing signed data. */
+/** Locate complete Extension TLVs so reconstruction can reuse contiguous spans. */
 export function readRawExtensions(
 	bytes: Uint8Array,
-): readonly { readonly oid: string; readonly der: Uint8Array }[] {
+): readonly { readonly oid: string; readonly offset: number }[] {
 	return readSequenceChildren(bytes).map((element) => {
 		const { oid } = readExtensionFields(bytes, element, 'strict');
-		return { oid, der: bytes.subarray(element.start - element.headerLength, element.end) };
+		return { oid, offset: element.start - element.headerLength };
 	});
 }
 
@@ -1554,13 +1555,21 @@ export function* embeddedSctEntries(valueDer: Uint8Array): Generator<Uint8Array>
  * @param critical Whether to mark the extension as critical. Default `false`.
  */
 export function encodeExtension(oid: string, extnValue: Uint8Array, critical = false): Uint8Array {
+	return concatBytes(encodeExtensionParts(oid, [extnValue], critical));
+}
+
+/** Keep the payload in chunks when the enclosing certificate has a byte budget. */
+export function encodeExtensionParts(
+	oid: string,
+	extnValue: readonly Uint8Array[],
+	critical = false,
+): Uint8Array[] {
 	validateOid(oid);
 	const fields = [objectIdentifier(oid)];
 	if (critical) {
 		fields.push(bool(true));
 	}
-	fields.push(octetString(extnValue));
-	return sequence(fields);
+	return sequenceParts([...fields, ...tlvParts(0x04, extnValue)]);
 }
 
 /**

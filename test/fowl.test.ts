@@ -180,6 +180,22 @@ describe('FOWL extraction boundaries', () => {
 		expect(extractAlternateCertificates(parsed)).toMatchObject({ code: 'malformed' });
 	});
 
+	it('budgets long-form lengths when the outer issuer extensions move into the binding', () => {
+		const tbs = fields(minimal.tbsCertificateDer);
+		const extensions = fields(fieldAt(minimal.tbsCertificateDer, 7).value);
+		const large = encodeExtension('2.999.42', octetString(new Uint8Array(65_536)));
+		const updated = explicitContext(3, sequence([large, ...extensions]));
+		const der = sequence([sequence(tbs.with(7, updated)), ...fields(minimal.der).slice(1)]);
+		const [alternate] = unwrap(extractAlternateCertificates(der));
+		if (!alternate) throw new Error('Missing alternate');
+		expect(alternate.extensions.at(-1)?.valueDer.length).toBeGreaterThan(65_536);
+		const maxBytes = der.length + alternate.der.length;
+		expect(unwrap(extractAlternateCertificates(der, { maxBytes }))[0]?.der).toEqual(alternate.der);
+		expect(extractAlternateCertificates(der, { maxBytes: maxBytes - 1 })).toMatchObject({
+			code: 'limit_exceeded',
+		});
+	});
+
 	it('accepts unknown critical issuer extensions during extraction and applies optional local restrictions on both sides', () => {
 		const unknown = encodeExtension('2.999.42', nullValue(), true);
 		const [cert] = unwrap(extractAlternateCertificates(withList([item(alternateInfo([unknown]))])));
