@@ -19,6 +19,26 @@ async function native(operation) {
 }
 
 /**
+ * @param {typeof import('#micro509/jose')} joseApi
+ * @param {Algorithm} algorithm
+ * @param {CryptoKey} publicKey
+ * @param {string} jws
+ */
+async function nativeVerify(joseApi, algorithm, publicKey, jws) {
+	const parsed = joseApi.parseCompactJws(jws);
+	if (!parsed.ok) throw new Error(`smoke: invalid ${algorithm} JWS: ${parsed.code}`);
+	const { signature, signingInput } = parsed.value;
+	return await native(() =>
+		crypto.subtle.verify(
+			algorithm,
+			publicKey,
+			new Uint8Array(signature),
+			new Uint8Array(signingInput),
+		),
+	);
+}
+
+/**
  * Compare the public API with WebCrypto so an unexpected unsupported result fails CI.
  * @param {typeof import('#micro509/jose')} joseApi
  * @param {Algorithm} algorithm
@@ -44,19 +64,7 @@ async function verifyExample(joseApi, algorithm, publicJwk, key, jws) {
 	if (!imported.ok && (await key(request)) === imported) {
 		throw new Error(`smoke: cached failed ${algorithm} import`);
 	}
-	const parsed = joseApi.parseCompactJws(jws);
-	if (!parsed.ok) throw new Error(`smoke: invalid ${algorithm} fixture`);
-	const { signature, signingInput } = parsed.value;
-	const valid =
-		publicKey &&
-		(await native(() =>
-			crypto.subtle.verify(
-				algorithm,
-				publicKey,
-				new Uint8Array(signature),
-				new Uint8Array(signingInput),
-			),
-		));
+	const valid = publicKey && (await nativeVerify(joseApi, algorithm, publicKey, jws));
 	const verifyCompactJws = verified.ok ? 'ok' : verified.code;
 	if (valid === false || verifyCompactJws !== (valid ? 'ok' : 'unsupported_algorithm')) {
 		throw new Error(`smoke: unexpected ${algorithm} verification result: ${verifyCompactJws}`);
@@ -93,16 +101,16 @@ async function signAndCheck(micro509, joseApi, algorithm, privateKey, keys) {
 			tokenType: 'JWT',
 			claims: { issuer: 'smoke', audience: 'demo' },
 		});
-		if (!result.ok) {
-			if (
-				result.code === 'unsupported_algorithm' &&
-				typeof key !== 'function' &&
-				keys.length === 1
-			) {
-				return { sign: 'ok', verify: result.code };
-			}
-			throw new Error(`smoke: ${algorithm} round-trip failed: ${result.code}`);
+		if (result.ok) continue;
+		if (
+			result.code === 'unsupported_algorithm' &&
+			typeof key !== 'function' &&
+			keys.length === 1 &&
+			(await nativeVerify(joseApi, algorithm, key, token)) === undefined
+		) {
+			return { sign: 'ok', verify: result.code };
 		}
+		throw new Error(`smoke: ${algorithm} round-trip failed: ${result.code}`);
 	}
 	return { sign: 'ok', verify: keys.length > 0 ? 'ok' : 'no-public-key' };
 }
