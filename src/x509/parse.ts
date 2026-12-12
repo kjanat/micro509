@@ -95,6 +95,7 @@ import type {
 import {
 	parseAuthorityInfoAccessMethodOid,
 	parseExtendedKeyUsageOid,
+	readExtensionFields,
 } from '#micro509/x509/extensions';
 import type { NameFieldKey } from '#micro509/x509/name';
 import { nameFieldKeyFromOid } from '#micro509/x509/name';
@@ -1550,34 +1551,14 @@ function parseExtensionSequence(
 	const seenOids = new Set<string>();
 
 	for (const extension of childrenOf(source, sequenceElement)) {
-		const children = childrenOf(source, extension);
-		if (children.length < 2 || children.length > 3) {
-			throw new Error('Malformed Extension');
-		}
-		const oidElement = requireElement(children[0], 'extension OID');
-		const oid = decodeObjectIdentifier(oidElement.value);
-		if (seenOids.has(oid)) {
-			throw new Error(`Duplicate extension OID: ${oid}`);
-		}
-		seenOids.add(oid);
-		let offset = 1;
-		let critical = false;
-		const maybeCritical = children[offset];
-		if (maybeCritical?.tag === 0x01) {
-			critical = decodeBoolean(maybeCritical.value);
-			offset += 1;
-		}
-		const extnValue = requireElement(children[offset], 'extension value');
-		if (extnValue.tag !== 0x04 || offset !== children.length - 1) {
-			throw new Error('Extension value must use OCTET STRING');
-		}
+		const { oid, critical, value } = readExtensionFields(source, extension, 'parse', seenOids);
 		parsed.push({
 			oid,
 			critical,
-			valueDer: new Uint8Array(extnValue.value),
-			valueHex: toHex(extnValue.value),
+			valueDer: new Uint8Array(value),
+			valueHex: toHex(value),
 		});
-		decodeAndApplyKnownExtension(context, oid, knownParsed, extnValue.value);
+		decodeAndApplyKnownExtension(context, oid, knownParsed, value);
 	}
 
 	return {

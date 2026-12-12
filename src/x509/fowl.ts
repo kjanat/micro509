@@ -10,7 +10,6 @@ import {
 	checkStrictDer,
 	childrenOf,
 	decodeNonNegativeIntegerNumber,
-	decodeObjectIdentifier,
 	requireElement,
 } from '#micro509/internal/asn1/asn1';
 import {
@@ -29,7 +28,7 @@ import {
 import { OIDS } from '#micro509/internal/asn1/oids';
 import type { DecodeFailureCode, ErrorResult, Micro509Error } from '#micro509/result/result';
 import { failureResult, rethrowIfInvariant, successResult } from '#micro509/result/result';
-import { embeddedSctEntries, encodeExtension } from '#micro509/x509/extensions';
+import { embeddedSctEntries, encodeExtension, readRawExtensions } from '#micro509/x509/extensions';
 import type { ParsedCertificate } from '#micro509/x509/parse';
 import { parseCertificateDerOrThrow } from '#micro509/x509/parse';
 
@@ -87,26 +86,6 @@ function requireStrictDer(bytes: Uint8Array): void {
 	if (verdict === 'malformed') throw new Error('Malformed DER in FOWL input');
 }
 
-/** Keep each Extension's original TLV, including unrecognized critical extensions. */
-function extensionFields(bytes: Uint8Array) {
-	return readSequenceChildren(bytes).map((element) => {
-		if (element.tag !== 0x30) throw new Error('Expected an Extension SEQUENCE');
-		const fields = childrenOf(bytes, element);
-		const [oid, critical] = fields;
-		if (oid?.tag !== 0x06 || fields.at(-1)?.tag !== 0x04) {
-			throw new Error('Malformed Extension');
-		}
-		// DER omits the DEFAULT FALSE. An explicit flag must be TRUE.
-		if (
-			fields.length !== 2 &&
-			(fields.length !== 3 || critical?.tag !== 0x01 || critical.value[0] !== 0xff)
-		) {
-			throw new Error('Malformed Extension critical flag');
-		}
-		return { oid: decodeObjectIdentifier(oid.value), der: raw(bytes, element) };
-	});
-}
-
 /** The ordinary parser has checked the certificate. Read exact TLVs for the draft's splice. */
 function outerFields(outer: ParsedCertificate, forbidden: ReadonlySet<string>) {
 	const final = outer.extensions.at(-1);
@@ -121,7 +100,7 @@ function outerFields(outer: ParsedCertificate, forbidden: ReadonlySet<string>) {
 	// A v3 TBSCertificate ending in [3] has exactly eight fields without unique IDs.
 	if (fields.length !== 8) return undefined;
 	const container = requireElement(fields[7], 'extensions');
-	const extensions = extensionFields(container.value).slice(0, -1);
+	const extensions = readRawExtensions(container.value).slice(0, -1);
 	const [version, serial, signature, issuer, validity, subject, spki] = fields.map((field) =>
 		raw(der, field),
 	);
@@ -170,7 +149,7 @@ function reconstruct(
 	const common = decodeNonNegativeIntegerNumber(count.value);
 	// The final SCT extension was already removed. All remaining extensions may be shared.
 	if (common < outer.minimumCommon || common > outer.extensions.length) return undefined;
-	const added = extensionFields(raw(info, extensions));
+	const added = readRawExtensions(raw(info, extensions));
 	if (added.some((ext) => forbidden.has(ext.oid))) return undefined;
 
 	// §§4.3, 5.1. Bind the replaced fields, excluding the SCT list itself.
