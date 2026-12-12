@@ -186,7 +186,11 @@ throw coded `ResultError` exceptions for invalid signing configuration. Ordinary
 key-import stage/reason details survive both Results and OrThrow/unwrap.
 
 Default JOSE bounds are 32,768 token characters, 4,096 header bytes, 16,384
-payload bytes, 1,024 signature/encrypted-CEK bytes, JSON depth 16 and 2,048 nodes.
+payload bytes, JSON depth 16 and 2,048 nodes. The signature limit defaults to
+5,120 bytes for ML-DSA and 1,024 bytes for other algorithms. Encrypted JWE keys
+also default to 1,024 bytes. An explicit `maxSignatureBytes` overrides both
+signature defaults and the encrypted key limit.
+
 JWKS has separate bounds. Preserve raw JWKS text in durable storage, keep local
 resolvers per trusted source/snapshot, and replace them when keys rotate or are
 removed; [the cache recipe](./jose-cache.md) makes those lifetimes executable.

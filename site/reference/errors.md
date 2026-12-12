@@ -522,7 +522,7 @@ A signing key cannot be resolved for a token.
 | `key_not_found`         | No key in the set matches the token `kid`                                         |
 | `key_resolution_failed` | The key resolver threw, or returned something that is not a key resolution        |
 | `key_unsuitable`        | The matching key cannot verify the algorithm                                      |
-| `unsupported_algorithm` | WebCrypto lacks the requested ML-DSA operation                                    |
+| `unsupported_algorithm` | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm   |
 
 ### JwsPolicyErrorCode
 
@@ -573,7 +573,7 @@ Failure codes of `verifyCompactJws`: `JwsParseErrorCode`, `KeyResolutionErrorCod
 | `key_not_found`                 | No key in the set matches the token `kid`                                                  |
 | `key_resolution_failed`         | The key resolver threw, or returned something that is not a key resolution                 |
 | `key_unsuitable`                | The matching key cannot verify the algorithm                                               |
-| `unsupported_algorithm`         | WebCrypto lacks the requested ML-DSA operation                                             |
+| `unsupported_algorithm`         | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm            |
 | `limit_exceeded`                | A configured size, depth or node bound was exceeded                                        |
 | `malformed_token`               | The token is not three dot-separated segments                                              |
 | `token_too_large`               | The token exceeds `maxTokenLength`                                                         |
@@ -610,7 +610,7 @@ Failure codes of `verifyJwt`: `VerifyJwsErrorCode` and `JwtClaimsErrorCode`.
 | `key_not_found`                 | No key in the set matches the token `kid`                                                  |
 | `key_resolution_failed`         | The key resolver threw, or returned something that is not a key resolution                 |
 | `key_unsuitable`                | The matching key cannot verify the algorithm                                               |
-| `unsupported_algorithm`         | WebCrypto lacks the requested ML-DSA operation                                             |
+| `unsupported_algorithm`         | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm            |
 | `limit_exceeded`                | A configured size, depth or node bound was exceeded                                        |
 | `malformed_token`               | The token is not three dot-separated segments                                              |
 | `missing_claim`                 | A required claim is absent                                                                 |
@@ -673,7 +673,7 @@ Every code a JOSE API reports: `VerifyJwtErrorCode` and `JweErrorCode`.
 | `key_not_found`                 | No key in the set matches the token `kid`                                                  |
 | `key_resolution_failed`         | The key resolver threw, or returned something that is not a key resolution                 |
 | `key_unsuitable`                | The matching key cannot verify the algorithm                                               |
-| `unsupported_algorithm`         | WebCrypto lacks the requested ML-DSA operation                                             |
+| `unsupported_algorithm`         | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm            |
 | `limit_exceeded`                | A configured size, depth or node bound was exceeded                                        |
 | `malformed_token`               | The token is not three dot-separated segments                                              |
 | `missing_claim`                 | A required claim is absent                                                                 |
