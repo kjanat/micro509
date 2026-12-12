@@ -2,29 +2,19 @@ import { describe, expect, it } from 'bun:test';
 import { isJsonObject, parseStrictJson } from '#micro509/internal/jose/strict-json';
 import { createJwksKeyResolver, selectJwk, validateJwks, verifyCompactJws } from '#micro509/jose';
 import { rfcDir } from '#test/helpers';
+import { readMlDsaExamples } from '../fixtures/ml-dsa.mjs';
 
-const lines = (await Bun.file(`${rfcDir}/rfc9964.txt`).text()).split('\n');
-
-// Appendix A.1 wraps the JSON strings onto continuation lines for publication.
-function example(first: number, last: number) {
-	const text = lines
-		.slice(first - 1, last)
-		.map((line) => line.trim())
-		.join('');
+function example(text: string) {
 	const parsed = parseStrictJson(text, { maxDepth: 4, maxNodes: 64 });
-	if (!parsed.ok || !isJsonObject(parsed.value)) throw new Error(`Bad example at line ${first}`);
+	if (!parsed.ok || !isJsonObject(parsed.value)) throw new Error('Bad ML-DSA example');
 	const { jwk, jws } = parsed.value;
 	if (!isJsonObject(jwk) || typeof jws !== 'string') throw new Error('Expected a JWK and JWS');
 	return { jwk, jws };
 }
 
 describe('RFC 9964 §§3–5 and Appendix A.1', () => {
-	for (const [algorithm, first, last] of [
-		['ML-DSA-44', 628, 821],
-		['ML-DSA-65', 825, 1089],
-		['ML-DSA-87', 1093, 1448],
-	] as const) {
-		const { jwk, jws } = example(first, last);
+	for (const { algorithm, text } of readMlDsaExamples(`${rfcDir}/rfc9964.txt`)) {
+		const { jwk, jws } = example(text);
 
 		// §3: "The priv parameter contains private information and MUST NOT be present in public keys."
 		it(`excludes the private ${algorithm} JWK from public key selection`, () => {

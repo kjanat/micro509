@@ -23,11 +23,18 @@ WebCrypto. Signing and verification need `subtle.sign` or `subtle.verify` for
 the selected parameter set. Local and remote JWKS resolution also need
 `subtle.importKey('jwk', …)` for AKP. Support can vary by runtime and version.
 
-The shared smoke tests exercised all three parameter sets on Node.js 26.14.0,
-Bun 1.4.5, Deno 2.9.6 and Chromium 159. Node.js 22.24.0 and workerd 2026-12-03
-reported `NotSupportedError`. micro509 reports that refusal as
-`unsupported_algorithm` and never retries with a different algorithm.
-Parsing and key selection work without native ML-DSA support.
+The shared smoke tests verify the published RFC 9964 signatures through a
+public JWKS and load the published example private keys for signing. They
+check generation and export separately. The results below apply to all three
+parameter sets.
+
+| Runtime                                              | Public AKP import and JWS verification                         | Private AKP import and signing      | Generation and public JWK export       |
+| ---------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------- | -------------------------------------- |
+| Node.js 26.15.0, Bun 1.4.5, Deno 2.9.6, Chromium 159 | Passed                                                         | Passed                              | Passed                                 |
+| Node.js 22.24.0, workerd 2026-12-03                  | Import and `verifyCompactJws` returned `unsupported_algorithm` | Import unavailable, signing skipped | Generation unavailable, export skipped |
+
+A public import refusal prevents the JWKS path from reaching native verification.
+Parsing and key selection still work. micro509 never retries with a different algorithm.
 
 ## Requirements
 

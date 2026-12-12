@@ -200,6 +200,46 @@ See [`RemoteJwksConfig`](../api/jose.md) for the full configuration surface.
 
 </details>
 
+### Size a JWKS for rotation
+
+Measure the largest document your issuer publishes while old and new keys overlap.
+The default 65,536-byte limit can apply well before the 32-key limit. For example,
+a compact JWKS of 19 ML-DSA-87 public keys takes **67,260 bytes** with just
+`kty`, `alg`, `pub`, decimal string `kid` values from `"0"` to `"18"`,
+`key_ops: ["verify"]` and `ext: true`. Longer identifiers, more metadata and
+pretty-printing increase the response size.
+
+At publication time, measure the exact response with
+`new TextEncoder().encode(text).byteLength`. Choose a fixed budget with room
+for rotation. For the compact example, 70,000 bytes would cover the overlap.
+Apply that budget to the API you use.
+
+| Input                  | Setting                                                           |
+| ---------------------- | ----------------------------------------------------------------- |
+| Original text or bytes | `parseJwks(text, { maxBytes: 70_000 })`                           |
+| Already parsed object  | `validateJwks(value, { maxBytes: 70_000 })` measures compact JSON |
+| Issuer endpoint        | `createRemoteJwksKeyResolver({ url, maxResponseBytes: 70_000 })`  |
+
+The local APIs return `limit_exceeded` above the byte limit. A remote resolver
+returns `jwks_malformed` with the configured cap in `details.maxResponseBytes`
+when the declared or streamed response exceeds it. This can happen even for
+valid JSON. The separate `maxKeys` limit still applies.
+
+### Reuse imports during rotation
+
+Both resolvers select a key against the current metadata on every call. Requests
+for the same public key material and algorithm share a pending import. A local
+resolver reuses successful imports for its lifetime. Replace it when the set changes.
+
+A remote refresh that starts while the previous set is fresh can carry pending
+and successful imports into the new set for unchanged keys. Removed keys stop
+resolving when the refresh completes. Expired snapshots supply no imports for
+a new refresh.
+
+Neither resolver retains a failed import, including `unsupported_algorithm` or
+`key_unsuitable`. The next matching request can retry the import. Retrying an
+import against a fresh set needs no fetch and leaves the refresh cooldown in place.
+
 ## Handle rejected tokens
 
 A JOSE verification failure has `result.code` at the top level:
@@ -215,6 +255,12 @@ inspect the code and details. In an application, handle the relevant category:
 | `unsupported_algorithm`                                         | Check the runtime's native support for the requested operation.                |
 | `jwks_unavailable`, `jwks_malformed`, `aborted`                 | Handle the key-source failure or cancellation. Verification has not succeeded. |
 | `invalid_options`                                               | Fix your application's verification settings.                                  |
+
+Parsing limits, algorithm admission and the `typ` policy apply first. A wrong
+ML-DSA or ECDSA signature length then yields `invalid_signature` before key
+resolution, even for a missing or unsuitable key. This avoids a remote fetch
+and preserves the refresh cooldown. RSA signature length depends on the
+modulus, so RSA key resolution and suitability checks still come first.
 
 Use [JOSE error codes](../reference/errors.md#joseerrorcode) for the complete list.
 Signing and resolver construction throw a `ResultError` for invalid configuration.
@@ -375,8 +421,8 @@ console.log('Verified:', result.ok);
 Local and remote JWKS resolvers select RSA, EC or AKP keys by the admitted algorithm,
 `kid`, `alg`, `use` and `key_ops`. EC JWKs need `crv` and full-width `x` and `y`;
 compressed points are unsupported. Off-curve points are excluded before ambiguity
-checks. Resolvers keep imports separate for each
-algorithm, even when RSA key material is shared. Reuse a resolver across calls.
+checks. [Import reuse](#reuse-imports-during-rotation) is scoped to each algorithm,
+even when RSA key material is shared.
 When importing a selected entry yourself, pass its admitted algorithm to
 `importJwkEntry(entry, 'ES256')`; the omitted-argument default remains RS256.
 An incompatible key yields `key_unsuitable`, a refused algorithm yields
@@ -397,6 +443,7 @@ with an empty context over the original JWS signing input
 | ML-DSA-65 |             1952 |            3309 |
 | ML-DSA-87 |             2592 |            4627 |
 
+Check the [JWKS byte budget](#size-a-jwks-for-rotation) before rotation.
 Publish only the public JWK. It needs `kty: 'AKP'`, the exact `alg` and a
 canonical unpadded base64url `pub`. A key carrying `priv` is never selected.
 The resolver imports a non-extractable key with only the `verify` usage.

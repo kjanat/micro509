@@ -84,7 +84,7 @@ export type JweErrorCode =
 export type JoseErrorCode = VerifyJwtErrorCode | JweErrorCode;
 
 /**
- * Structured context for a failure. Holds names and short identifiers only, never token
+ * Structured context for a failure. Holds names, short identifiers and numeric diagnostics, never token
  * segments, claim values or key material.
  */
 export interface JoseErrorDetails {
@@ -98,6 +98,8 @@ export interface JoseErrorDetails {
 	readonly crit?: readonly string[];
 	/** The HTTP status a JWKS endpoint answered with. */
 	readonly status?: number;
+	/** Configured byte cap when a remote JWKS response exceeded it. */
+	readonly maxResponseBytes?: number;
 }
 
 /** Failure payload of the JOSE APIs. */

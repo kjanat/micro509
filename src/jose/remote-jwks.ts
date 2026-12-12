@@ -8,9 +8,16 @@
 
 import type { JoseErrorResult, JoseResult, KeyResolutionErrorCode } from '#micro509/jose/errors';
 import { joseFailure } from '#micro509/jose/errors';
-import type { JwkSelector, Jwks, SupportedJwkEntry } from '#micro509/jose/jwks';
-import { importJwkEntry, jwkEntryCacheKey, parseJwks, selectJwk } from '#micro509/jose/jwks';
-import type { JwsAlgorithm, JwsKeyRequest, JwsKeyResolver } from '#micro509/jose/jws';
+import type { JwkImportCache, JwkSelector, Jwks } from '#micro509/jose/jwks';
+import {
+	DEFAULT_JWKS_LIMITS,
+	importCachedJwk,
+	jwkEntryCacheKey,
+	parseJwks,
+	selectJwk,
+	trackJwkImport,
+} from '#micro509/jose/jwks';
+import type { JwsKeyRequest, JwsKeyResolver } from '#micro509/jose/jws';
 import { JWS_ALGORITHMS } from '#micro509/jose/jws';
 import { successResult, throwMicro509Error } from '#micro509/result/result';
 
@@ -86,7 +93,7 @@ type FetchFailureCode = 'jwks_unavailable' | 'jwks_malformed';
 interface Snapshot {
 	readonly jwks: Jwks;
 	readonly expiresAt: number;
-	readonly imported: Map<string, ReturnType<typeof importJwkEntry>>;
+	readonly imported: JwkImportCache;
 }
 
 type RefreshOutcome =
@@ -106,8 +113,8 @@ const ABORTED: unique symbol = Symbol('micro509.jose.aborted');
 
 const DEFAULTS = {
 	timeoutMs: 5000,
-	maxResponseBytes: 65_536,
-	maxKeys: 32,
+	maxResponseBytes: DEFAULT_JWKS_LIMITS.maxBytes,
+	maxKeys: DEFAULT_JWKS_LIMITS.maxKeys,
 	defaultTtlMs: 600_000,
 	maxTtlMs: 86_400_000,
 	cooldownMs: 30_000,
@@ -246,7 +253,9 @@ async function readBounded(
 	maxBytes: number,
 	signal: AbortSignal,
 ): Promise<BodyResult> {
-	const tooLarge = joseFailure('jwks_malformed', `The JWKS response exceeds ${maxBytes} bytes`);
+	const tooLarge = joseFailure('jwks_malformed', `The JWKS response exceeds ${maxBytes} bytes`, {
+		maxResponseBytes: maxBytes,
+	});
 	const declared = response.headers.get('content-length');
 	if (declared !== null && /^\d+$/.test(declared) && Number(declared) > maxBytes) {
 		await response.body?.cancel();
@@ -373,13 +382,13 @@ async function fetchJwks(
 }
 
 function carryOver(fetched: Fetched, previous: Snapshot | undefined): Snapshot {
-	const imported = new Map<string, ReturnType<typeof importJwkEntry>>();
+	const imported: JwkImportCache = new Map();
 	for (const entry of fetched.jwks.keys) {
 		if (entry.kind === 'unsupported') continue;
 		for (const algorithm of JWS_ALGORITHMS) {
 			const key = jwkEntryCacheKey(entry, algorithm);
 			const carried = previous?.imported.get(key);
-			if (carried !== undefined) imported.set(key, carried);
+			if (carried !== undefined) trackJwkImport(imported, key, carried);
 		}
 	}
 	return { jwks: fetched.jwks, expiresAt: fetched.expiresAt, imported };
@@ -405,10 +414,13 @@ const TIMED_OUT: unique symbol = Symbol('micro509.jose.timedOut');
  *   needs a set that is no longer fresh gets `jwks_unavailable`. Concurrent verifications share
  *   a single request, and unknown `kid` values are never cached.
  * - A refresh replaces the whole set, so a rotated-out key stops verifying as soon as the new
- *   set is read. Rotation must therefore introduce a new `kid`.
+ *   set is read. Rotation must therefore introduce a new `kid`. A refresh of a still-fresh set
+ *   can reuse pending and successful imports for unchanged public material and algorithm.
+ *   Failed imports are evicted from every snapshot and retried on the next selection.
  * - The whole request, response body included, is bounded by `timeoutMs` and enforced even when
  *   the transport ignores the abort signal. Redirects, bytes and keys are bounded by `redirects`,
- *   `maxResponseBytes` and `maxKeys`. No retry happens inside a fetch. Cancelling the last waiting
+ *   `maxResponseBytes` and `maxKeys`. A body over the byte cap returns `jwks_malformed` with
+ *   `details.maxResponseBytes`. No retry happens inside a fetch. Cancelling the last waiting
  *   verification aborts the request, and a response that finishes afterwards is discarded.
  * - Request headers go only to the configured origin. `jku`, `x5u` and `jwk` headers are never
  *   used.
@@ -524,19 +536,6 @@ export function createRemoteJwksKeyResolver(config: RemoteJwksConfig): JwsKeyRes
 		return successResult(outcome.snapshot);
 	}
 
-	async function importFrom(
-		current: Snapshot,
-		entry: SupportedJwkEntry,
-		algorithm: JwsAlgorithm,
-	): ReturnType<typeof importJwkEntry> {
-		const key = jwkEntryCacheKey(entry, algorithm);
-		const cached = current.imported.get(key);
-		if (cached !== undefined) return await cached;
-		const pending = importJwkEntry(entry, algorithm);
-		current.imported.set(key, pending);
-		return await pending;
-	}
-
 	async function currentSnapshot(
 		signal: AbortSignal | undefined,
 	): Promise<JoseResult<Snapshot, FetchFailureCode | 'aborted'>> {
@@ -567,7 +566,7 @@ export function createRemoteJwksKeyResolver(config: RemoteJwksConfig): JwsKeyRes
 			}
 		}
 		if (!selected.ok) return selected;
-		const key = await importFrom(source, selected.value, selector.algorithm);
+		const key = await importCachedJwk(source.imported, selected.value, selector.algorithm);
 		return signal?.aborted === true ? joseFailure('aborted', 'Key resolution was cancelled') : key;
 	}
 
