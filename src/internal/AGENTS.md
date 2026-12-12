@@ -13,7 +13,7 @@ Public barrels should stay in domain folders.
 internal/
 ├── asn1/    # DER/ASN.1 primitives, OID catalog
 ├── crypto/  # signature, hashing, encryption helpers
-├── jose/    # canonical base64url and duplicate-rejecting JSON for micro509/jose
+├── jose/    # JWA bindings, canonical base64url and duplicate-rejecting JSON
 ├── shared/  # base64 + DN + IP + IDNA + URI host helpers with cross-domain use
 ├── verify/  # policy/path/constraint engines
 └── x509/    # extension/name metadata helpers
@@ -85,6 +85,13 @@ internal/
   the DER and the BER reader. A high-tag-number element keeps its leading
   octet in `tag` and its number in `tagNumber`, so compare `tagNumber` when the
   class allows numbers from 31 up.
+- Keep primitive facts in `crypto/`. Use `digests.ts` for digest, HMAC and
+  fixed-hash signature identifiers and sizes, `prime-ec.ts` for NIST curves,
+  `safe-curves.ts` for RFC 8410 curves, `rsa.ts` for RSA key properties,
+  `ml-dsa.ts` for parameter sets and `aes-cbc.ts` for cipher profiles.
+  Protocol owners select their allowed combinations and enforce wire rules.
+  Share RSA JWK algorithm bindings in `internal/jose/rsa.ts` while keeping
+  JWS and JWE admission in `src/jose/`.
 - Keep sign/verify dispatch symmetric in `signing.ts` and `sig-verify.ts`.
   Caller `signatureVerifiers` are verify-only: `sig-verify.ts` reaches one
   only after native dispatch refuses the algorithm, and hands it copies made

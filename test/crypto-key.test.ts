@@ -276,3 +276,24 @@ describe('verifySignatureWithKey', () => {
 		).toMatchObject({ ok: false, code: 'unsupported_signature_algorithm_parameters' });
 	});
 });
+
+it('takes the ECDSA hash from the signature OID and the integer width from the key', async () => {
+	const { privateKey, publicKey } = await generateKeyPair({ kind: 'ecdsa', curve: 'P-521' });
+	const signature = new Uint8Array(
+		await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey, data),
+	);
+	expect(signature).toHaveLength(132);
+	const input = { publicKey, signature, data, signatureEncoding: 'raw' } as const;
+	expect(
+		await verifySignatureWithKey({
+			...input,
+			signatureAlgorithm: { oid: OIDS.ecdsaWithSHA256 },
+		}),
+	).toEqual({ ok: true, valid: true });
+	expect(
+		await verifySignatureWithKey({
+			...input,
+			signatureAlgorithm: { oid: OIDS.ecdsaWithSHA512 },
+		}),
+	).toEqual({ ok: true, valid: false });
+});

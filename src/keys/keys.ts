@@ -48,8 +48,15 @@ import {
 	tlv,
 } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
+import type { AesCbcCipher, AesCbcProfile } from '#micro509/internal/crypto/aes-cbc';
+import { AES_BLOCK_BYTES, aesCbcByName } from '#micro509/internal/crypto/aes-cbc';
 import { md5 } from '#micro509/internal/crypto/hash';
-import type { KdfBudget, KdfLimitOptions, Pbes2Parameters } from '#micro509/internal/crypto/pbes2';
+import type {
+	KdfBudget,
+	KdfLimitOptions,
+	Pbes2Parameters,
+	Pbes2Prf,
+} from '#micro509/internal/crypto/pbes2';
 import {
 	createKdfBudget,
 	decryptPbes2,
@@ -59,7 +66,12 @@ import {
 	parsePbes2AlgorithmIdentifier,
 	wrongPasswordError,
 } from '#micro509/internal/crypto/pbes2';
+import type { EcNamedCurve } from '#micro509/internal/crypto/prime-ec';
+import { primeEcByName, primeEcByOid } from '#micro509/internal/crypto/prime-ec';
+import { RSA_ALGORITHMS } from '#micro509/internal/crypto/rsa';
+import { ED25519, safeCurveByOid } from '#micro509/internal/crypto/safe-curves';
 import { getCrypto } from '#micro509/internal/crypto/webcrypto';
+import { isRsaJwkAlgorithm, RSA_JWA } from '#micro509/internal/jose/rsa';
 import { base64Decode, base64Encode } from '#micro509/internal/shared/base64';
 import type { PemDecodeOptions } from '#micro509/pem/pem';
 import {
@@ -99,8 +111,7 @@ export type RsaSignatureScheme = 'pkcs1-v1_5' | 'pss';
  */
 export type RsaScheme = RsaSignatureScheme | 'oaep';
 
-/** NIST elliptic curve for ECDSA keys. */
-export type EcNamedCurve = 'P-256' | 'P-384' | 'P-521';
+export type { EcNamedCurve } from '#micro509/internal/crypto/prime-ec';
 
 /** RSA variant of {@linkcode KeyAlgorithmInput}. */
 export interface RsaKeyAlgorithmInput {
@@ -217,9 +228,9 @@ export interface EncryptedPkcs8Options {
 	/** AES-CBC initialization vector. Default: 16 cryptographically random bytes. */
 	readonly iv?: Uint8Array;
 	/** AES-CBC cipher. Default: `'AES-256-CBC'`. */
-	readonly cipher?: 'AES-128-CBC' | 'AES-192-CBC' | 'AES-256-CBC';
+	readonly cipher?: AesCbcCipher;
 	/** PBKDF2 pseudo-random function. Default: `'HMAC-SHA-256'`. */
-	readonly prf?: 'HMAC-SHA-1' | 'HMAC-SHA-256';
+	readonly prf?: Pbes2Prf;
 }
 
 /** Options for OpenSSL-style `Proc-Type: 4,ENCRYPTED` PEM encryption (PKCS#1/SEC1). */
@@ -229,7 +240,7 @@ export interface LegacyPemEncryptionOptions {
 	/** 16-byte initialization vector. Random when omitted. */
 	readonly iv?: Uint8Array;
 	/** AES-CBC cipher. Defaults to `'AES-256-CBC'`. */
-	readonly cipher?: 'AES-128-CBC' | 'AES-192-CBC' | 'AES-256-CBC';
+	readonly cipher?: AesCbcCipher;
 }
 
 /**
@@ -683,7 +694,7 @@ export async function derivePublicKey(privateKey: CryptoKey): Promise<CryptoKey>
 		throw new Error('Cannot derive public key from a non-extractable private key');
 	}
 	const subtle = getCrypto().subtle;
-	const usage: KeyUsage = privateKey.algorithm.name === 'RSA-OAEP' ? 'encrypt' : 'verify';
+	const usage: KeyUsage = privateKey.algorithm.name === RSA_ALGORITHMS.oaep ? 'encrypt' : 'verify';
 	const privateJwk = await subtle.exportKey('jwk', privateKey);
 	return subtle.importKey('jwk', toPublicJwk(privateJwk, usage), privateKey.algorithm, true, [
 		usage,
@@ -1914,7 +1925,7 @@ function toGenerateKeyAlgorithm(
 	switch (algorithm.kind) {
 		case 'rsa':
 			return {
-				name: rsaSchemeToWebCryptoAlgorithmName(algorithm.scheme),
+				name: rsaAlgorithmName(algorithm.scheme),
 				modulusLength: algorithm.modulusLength ?? 2048,
 				publicExponent: Uint8Array.of(0x01, 0x00, 0x01),
 				hash: algorithm.hash ?? 'SHA-256',
@@ -1925,7 +1936,7 @@ function toGenerateKeyAlgorithm(
 				namedCurve: algorithm.curve ?? 'P-256',
 			};
 		case 'ed25519':
-			return { name: 'Ed25519' };
+			return { name: ED25519.name };
 		default: {
 			const _exhaustive: never = algorithm;
 			throw new Error(`Unhandled KeyAlgorithmInput kind: ${String(_exhaustive)}`);
@@ -1940,7 +1951,7 @@ function toImportAlgorithm(
 	switch (algorithm.kind) {
 		case 'rsa':
 			return {
-				name: rsaSchemeToWebCryptoAlgorithmName(algorithm.scheme),
+				name: rsaAlgorithmName(algorithm.scheme),
 				hash: algorithm.hash ?? 'SHA-256',
 			};
 		case 'ecdsa':
@@ -1949,7 +1960,7 @@ function toImportAlgorithm(
 				namedCurve: algorithm.curve,
 			};
 		case 'ed25519':
-			return { name: 'Ed25519' };
+			return { name: ED25519.name };
 		default: {
 			const _exhaustive: never = algorithm;
 			throw new Error(`Unhandled PublicKeyImportInput kind: ${String(_exhaustive)}`);
@@ -2070,7 +2081,7 @@ function parsePkcs8PrivateKey(der: Uint8Array): {
 	}
 	const parameters = algorithmChildren[1];
 	const oid = decodeObjectIdentifier(algorithmOid.value);
-	if (CURVE_PRIVATE_KEY_ALGORITHM_OIDS.includes(oid)) {
+	if (safeCurveByOid(oid) !== undefined) {
 		assertCurvePrivateKey(privateKey.value);
 	}
 	return {
@@ -2087,14 +2098,6 @@ function parsePkcs8PrivateKey(der: Uint8Array): {
 		...(declaredPublicKey === undefined ? {} : { declaredPublicKey }),
 	};
 }
-
-/** Algorithms whose `privateKey` field holds an RFC 8410 §7 `CurvePrivateKey`. */
-const CURVE_PRIVATE_KEY_ALGORITHM_OIDS: readonly string[] = [
-	OIDS.x25519,
-	OIDS.x448,
-	OIDS.ed25519,
-	OIDS.ed448,
-];
 
 /**
  * Reject a `privateKey` field that does not hold exactly one DER `CurvePrivateKey`.
@@ -2301,47 +2304,16 @@ function toPublicJwk(jwk: JsonWebKey, usage: KeyUsage): JsonWebKey {
 	return publicJwk;
 }
 
-/**
- * Single source of truth for the NIST curve ↔ named-curve OID mapping, read in
- * both directions by {@linkcode curveToOid} and {@linkcode oidToCurve}.
- */
-const EC_CURVE_OIDS = [
-	['P-256', OIDS.prime256v1],
-	['P-384', OIDS.secp384r1],
-	['P-521', OIDS.secp521r1],
-] as const satisfies readonly (readonly [EcNamedCurve, string])[];
-
-/** Map a curve name to its ASN.1 OID string. */
-function curveToOid(curve: ImportEcKeyInput['curve']): string {
-	for (const [name, oid] of EC_CURVE_OIDS) {
-		if (name === curve) {
-			return oid;
-		}
-	}
-	throw new Error(`Unsupported EC curve: ${curve}`);
+function curveToOid(curve: EcNamedCurve): string {
+	const profile = primeEcByName(curve);
+	if (profile === undefined) throw new Error(`Unsupported EC curve: ${curve}`);
+	return profile.oid;
 }
 
-/** Map an ASN.1 curve OID string back to its curve name, or `undefined` if unrecognized. */
-function oidToCurve(oid: string): EcNamedCurve | undefined {
-	for (const [name, curveOid] of EC_CURVE_OIDS) {
-		if (curveOid === oid) {
-			return name;
-		}
-	}
-	return undefined;
-}
-
-/** Map an {@linkcode RsaScheme} to the WebCrypto algorithm name string. */
-function rsaSchemeToWebCryptoAlgorithmName(
-	scheme: RsaScheme | undefined,
-): 'RSASSA-PKCS1-v1_5' | 'RSA-PSS' | 'RSA-OAEP' {
-	if (scheme === 'pss') {
-		return 'RSA-PSS';
-	}
-	if (scheme === 'oaep') {
-		return 'RSA-OAEP';
-	}
-	return 'RSASSA-PKCS1-v1_5';
+function rsaAlgorithmName(scheme: RsaScheme | undefined): string {
+	return scheme === 'pss' || scheme === 'oaep'
+		? RSA_ALGORITHMS[scheme]
+		: RSA_ALGORITHMS['pkcs1-v1_5'];
 }
 
 /** `true` when the algorithm input selects RSA-OAEP, whose keys carry encrypt/decrypt usages. */
@@ -2375,7 +2347,7 @@ function validateRsaOaepKey(
 	if (key.type !== type) {
 		return `RSA-OAEP ${operation} requires a ${type} CryptoKey`;
 	}
-	if (key.algorithm.name !== 'RSA-OAEP') {
+	if (key.algorithm.name !== RSA_ALGORITHMS.oaep) {
 		return `RSA-OAEP ${operation} requires an RSA-OAEP key (got ${key.algorithm.name}); generate or import the key with scheme: 'oaep'`;
 	}
 	if (!key.usages.includes(usage)) {
@@ -2387,7 +2359,7 @@ function validateRsaOaepKey(
 /** Build the WebCrypto RSA-OAEP params, attaching the optional label. */
 function toRsaOaepParams(options: RsaOaepOptions): RsaOaepParams {
 	return {
-		name: 'RSA-OAEP',
+		name: RSA_ALGORITHMS.oaep,
 		...(options.label === undefined ? {} : { label: toArrayBuffer(options.label) }),
 	};
 }
@@ -2398,11 +2370,13 @@ async function encryptTraditionalPem(
 	der: Uint8Array,
 	options: LegacyPemEncryptionOptions,
 ): Promise<string> {
-	const iv = options.iv ?? getCrypto().getRandomValues(new Uint8Array(16));
-	if (iv.length !== 16) {
+	const iv = options.iv ?? getCrypto().getRandomValues(new Uint8Array(AES_BLOCK_BYTES));
+	if (iv.length !== AES_BLOCK_BYTES) {
 		throw new Error('Traditional PEM encryption requires a 16-byte IV');
 	}
-	const cipher = options.cipher ?? 'AES-256-CBC';
+	const cipher = aesCbcByName(options.cipher ?? 'AES-256-CBC');
+	if (cipher === undefined)
+		throw new Error(`Unhandled traditional PEM cipher: ${String(options.cipher)}`);
 	const key = await importTraditionalPemAesKey(options.password, iv.slice(0, 8), cipher, [
 		'encrypt',
 	]);
@@ -2420,7 +2394,7 @@ async function encryptTraditionalPem(
 	return [
 		`-----BEGIN ${label}-----`,
 		'Proc-Type: 4,ENCRYPTED',
-		`DEK-Info: ${cipher},${toHex(iv).toUpperCase()}`,
+		`DEK-Info: ${cipher.name},${toHex(iv).toUpperCase()}`,
 		'',
 		body,
 		`-----END ${label}-----`,
@@ -2442,8 +2416,9 @@ async function decryptTraditionalPem(
 	if (procType === undefined || !isEncryptedProcType(procType) || dekInfo === undefined) {
 		throw new Error('Traditional PEM encryption headers missing');
 	}
-	const [cipher, ivHex] = dekInfo.split(',').map(trimLwsp);
-	if (!isTraditionalPemCipher(cipher) || ivHex === undefined) {
+	const [name, ivHex] = dekInfo.split(',').map(trimLwsp);
+	const cipher = aesCbcByName(name);
+	if (cipher === undefined || ivHex === undefined) {
 		throw new Error(
 			'Only AES-128-CBC, AES-192-CBC, and AES-256-CBC traditional PEM encryption is supported',
 		);
@@ -2472,15 +2447,14 @@ async function decryptTraditionalPem(
 function importTraditionalPemAesKey(
 	password: string,
 	salt: Uint8Array,
-	cipher: 'AES-128-CBC' | 'AES-192-CBC' | 'AES-256-CBC',
+	cipher: AesCbcProfile,
 	usages: KeyUsage[],
 ): Promise<CryptoKey> {
-	const keyLength = traditionalPemCipherKeyLength(cipher);
-	const keyBytes = opensslBytesToKey(password, salt, keyLength / 8);
+	const keyBytes = opensslBytesToKey(password, salt, cipher.keyLengthBytes);
 	return getCrypto().subtle.importKey(
 		'raw',
 		toArrayBuffer(keyBytes),
-		{ name: 'AES-CBC', length: keyLength },
+		{ name: 'AES-CBC', length: cipher.keyLengthBits },
 		false,
 		usages,
 	);
@@ -2501,33 +2475,8 @@ function isEncryptedProcType(value: string): boolean {
 	);
 }
 
-/** Type guard for the three AES-CBC ciphers supported by legacy PEM encryption. */
-function isTraditionalPemCipher(
-	cipher: string | undefined,
-): cipher is 'AES-128-CBC' | 'AES-192-CBC' | 'AES-256-CBC' {
-	return cipher === 'AES-128-CBC' || cipher === 'AES-192-CBC' || cipher === 'AES-256-CBC';
-}
-
 function isTraditionalPemIvHex(value: string): boolean {
-	return value.length === 32 && /^[0-9A-Fa-f]+$/.test(value);
-}
-
-/** Return the AES key size in bits for a given cipher name. */
-function traditionalPemCipherKeyLength(
-	cipher: 'AES-128-CBC' | 'AES-192-CBC' | 'AES-256-CBC',
-): 128 | 192 | 256 {
-	switch (cipher) {
-		case 'AES-128-CBC':
-			return 128;
-		case 'AES-192-CBC':
-			return 192;
-		case 'AES-256-CBC':
-			return 256;
-		default: {
-			const _exhaustive: never = cipher;
-			throw new Error(`Unhandled traditional PEM cipher: ${String(_exhaustive)}`);
-		}
-	}
+	return value.length === AES_BLOCK_BYTES * 2 && /^[0-9A-Fa-f]+$/.test(value);
 }
 
 /** OpenSSL `EVP_BytesToKey` with MD5 — derives a fixed-length key from password + salt. */
@@ -2630,14 +2579,14 @@ function inferKeyImportInput(
 		case OIDS.ecPublicKey: {
 			const curve =
 				parsed.parametersTag === 0x06 && parsed.parametersOid !== undefined
-					? oidToCurve(parsed.parametersOid)
+					? primeEcByOid(parsed.parametersOid)?.name
 					: undefined;
 			if (curve !== undefined) {
 				return { kind: 'ecdsa', curve };
 			}
 			break;
 		}
-		case OIDS.ed25519:
+		case ED25519.oid:
 			if (parsed.parametersTag === undefined) {
 				return { kind: 'ed25519' };
 			}
@@ -2658,7 +2607,7 @@ function inferSec1ImportInput(parsedSec1: {
 }): ImportEcKeyInput {
 	const curve =
 		parsedSec1.parametersTag === 0x06 && parsedSec1.parametersOid !== undefined
-			? oidToCurve(parsedSec1.parametersOid)
+			? primeEcByOid(parsedSec1.parametersOid)?.name
 			: undefined;
 	if (curve === undefined) {
 		throw new Error(
@@ -2681,12 +2630,13 @@ function inferJwkImportInput(jwk: JsonWebKey): PublicKeyImportInput {
 		return rsaImportInputFromJwkAlg(jwk.alg);
 	}
 	if (jwk.kty === 'EC') {
-		if (jwk.crv === 'P-256' || jwk.crv === 'P-384' || jwk.crv === 'P-521') {
-			return { kind: 'ecdsa', curve: jwk.crv };
+		const curve = primeEcByName(jwk.crv);
+		if (curve !== undefined) {
+			return { kind: 'ecdsa', curve: curve.name };
 		}
 		throw new Error(`Unsupported EC JWK curve: ${String(jwk.crv)}`);
 	}
-	if (jwk.kty === 'OKP' && jwk.crv === 'Ed25519') {
+	if (jwk.kty === 'OKP' && jwk.crv === ED25519.name) {
 		return { kind: 'ed25519' };
 	}
 	throw new Error('Unsupported JWK key type');
@@ -2694,30 +2644,9 @@ function inferJwkImportInput(jwk: JsonWebKey): PublicKeyImportInput {
 
 /** Map a JWA `alg` identifier to the RSA scheme + hash it pins down. */
 function rsaImportInputFromJwkAlg(alg: string | undefined): ImportRsaKeyInput {
-	switch (alg) {
-		case undefined:
-		case 'RS256':
-			return { kind: 'rsa' };
-		case 'RS384':
-			return { kind: 'rsa', hash: 'SHA-384' };
-		case 'RS512':
-			return { kind: 'rsa', hash: 'SHA-512' };
-		case 'PS256':
-			return { kind: 'rsa', scheme: 'pss' };
-		case 'PS384':
-			return { kind: 'rsa', scheme: 'pss', hash: 'SHA-384' };
-		case 'PS512':
-			return { kind: 'rsa', scheme: 'pss', hash: 'SHA-512' };
-		case 'RSA-OAEP-256':
-			return { kind: 'rsa', scheme: 'oaep' };
-		case 'RSA-OAEP-384':
-			return { kind: 'rsa', scheme: 'oaep', hash: 'SHA-384' };
-		case 'RSA-OAEP-512':
-			return { kind: 'rsa', scheme: 'oaep', hash: 'SHA-512' };
-		default:
-			// Legacy 'RSA-OAEP' (SHA-1) requires explicit scheme and hash options.
-			throw new Error(`Unsupported RSA JWK alg: ${alg}`);
-	}
+	if (alg === undefined) return { kind: 'rsa' };
+	if (!isRsaJwkAlgorithm(alg)) throw new Error(`Unsupported RSA JWK alg: ${alg}`);
+	return { kind: 'rsa', ...RSA_JWA[alg] };
 }
 
 function assertSpkiMatchesRequestedAlgorithm(
@@ -2747,7 +2676,7 @@ function assertSpkiMatchesRequestedAlgorithm(
 			}
 			return;
 		case 'ed25519':
-			if (parsedSpki.algorithmOid !== OIDS.ed25519 || parsedSpki.parametersTag !== undefined) {
+			if (parsedSpki.algorithmOid !== ED25519.oid || parsedSpki.parametersTag !== undefined) {
 				throw new Error('SubjectPublicKeyInfo algorithm does not match requested import algorithm');
 			}
 			return;
@@ -2786,7 +2715,7 @@ function assertPkcs8MatchesRequestedAlgorithm(
 			return;
 		case 'ed25519':
 			if (
-				parsedPrivateKey.algorithmOid !== OIDS.ed25519 ||
+				parsedPrivateKey.algorithmOid !== ED25519.oid ||
 				parsedPrivateKey.parametersTag !== undefined
 			) {
 				throw new Error('PKCS#8 private key algorithm does not match requested import algorithm');
@@ -2851,7 +2780,7 @@ function assertPublicJwkMatchesRequestedAlgorithm(
 			}
 			return;
 		case 'ed25519':
-			if (jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || typeof jwk.x !== 'string') {
+			if (jwk.kty !== 'OKP' || jwk.crv !== ED25519.name || typeof jwk.x !== 'string') {
 				throw new Error('Public JWK algorithm does not match requested import algorithm');
 			}
 			return;
@@ -2898,7 +2827,7 @@ function assertPrivateJwkMatchesRequestedAlgorithm(
 			}
 			return;
 		case 'ed25519':
-			if (jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || typeof jwk.x !== 'string') {
+			if (jwk.kty !== 'OKP' || jwk.crv !== ED25519.name || typeof jwk.x !== 'string') {
 				throw new Error('Private JWK algorithm does not match requested import algorithm');
 			}
 			return;

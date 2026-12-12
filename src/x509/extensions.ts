@@ -40,6 +40,7 @@ import {
 } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
 import { sha1 } from '#micro509/internal/crypto/hash';
+import { safeCurveByOid } from '#micro509/internal/crypto/safe-curves';
 import { domainToAscii } from '#micro509/internal/shared/idna';
 import { parseIpAddressToBytes } from '#micro509/internal/shared/ip';
 import { isMailboxDomain, isSmtpUtf8LocalPart } from '#micro509/internal/shared/mailbox';
@@ -1015,11 +1016,12 @@ function assertSafeCurveKeyUsage(
 	if (algorithm === undefined) {
 		return;
 	}
-	if (oidEquals(algorithm, OIDS.x25519) || oidEquals(algorithm, OIDS.x448)) {
+	const curve = safeCurveByOid(canonicalizeOid(algorithm));
+	if (curve?.family === 'montgomery') {
 		assertMontgomeryKeyUsage(keyUsage);
 		return;
 	}
-	if (oidEquals(algorithm, OIDS.ed25519) || oidEquals(algorithm, OIDS.ed448)) {
+	if (curve?.family === 'edwards') {
 		assertEdwardsKeyUsage(keyUsage, resolveEffectiveBasicConstraints(input)?.ca === true);
 	}
 }

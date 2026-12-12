@@ -9,12 +9,20 @@ import { canonicalizeOid, toArrayBuffer } from '#micro509/internal/asn1/asn1';
 import { DECODE_LIMIT_CODES, rethrowDecodeRefusal } from '#micro509/internal/asn1/decode-refusal';
 import { readElement, readSequenceChildren } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
+import { sha2SignatureByOid } from '#micro509/internal/crypto/digests';
 import {
 	alternateEcdsaSignatureEncoding,
 	derEcdsaSignatureToRaw,
 } from '#micro509/internal/crypto/ecdsa';
+import {
+	ecdsaSignatureBytes,
+	primeEcByName,
+	primeEcByOid,
+} from '#micro509/internal/crypto/prime-ec';
+import { RSA_ALGORITHMS } from '#micro509/internal/crypto/rsa';
 import { parseRsaPssParameters } from '#micro509/internal/crypto/rsa-pss';
-import { getCrypto } from '#micro509/internal/crypto/webcrypto';
+import { ED25519 } from '#micro509/internal/crypto/safe-curves';
+import { getCrypto, keyHashName } from '#micro509/internal/crypto/webcrypto';
 import type { PublicKeyImportInput, RsaHash, RsaSignatureScheme } from '#micro509/keys/keys';
 import { importSpkiDerOrThrow } from '#micro509/keys/keys';
 
@@ -68,16 +76,12 @@ export type SignatureVerifier = (input: SignatureVerifierInput) => Promise<boole
  */
 export type SignatureVerifiers = Readonly<Record<string, SignatureVerifier>>;
 
-const NATIVE_SIGNATURE_ALGORITHMS: ReadonlySet<string> = new Set([
-	OIDS.sha256WithRSAEncryption,
-	OIDS.sha384WithRSAEncryption,
-	OIDS.sha512WithRSAEncryption,
-	OIDS.rsassaPss,
-	OIDS.ecdsaWithSHA256,
-	OIDS.ecdsaWithSHA384,
-	OIDS.ecdsaWithSHA512,
-	OIDS.ed25519,
-]);
+/** Use the same dispatch for verification and reservation of native OIDs. */
+function nativeSignature(oid: string) {
+	if (oid === OIDS.rsassaPss) return { kind: 'pss' } as const;
+	if (oid === ED25519.oid) return { kind: 'ed25519' } as const;
+	return sha2SignatureByOid(oid);
+}
 
 /**
  * Validates caller verifiers and indexes them by canonical OID.
@@ -92,7 +96,7 @@ export function resolveSignatureVerifiers(
 	if (verifiers === undefined) return resolved;
 	for (const [oid, verifier] of Object.entries(verifiers)) {
 		const canonical = canonicalVerifierOid(oid);
-		if (NATIVE_SIGNATURE_ALGORITHMS.has(canonical)) {
+		if (nativeSignature(canonical) !== undefined) {
 			throw new RangeError(`signatureVerifiers cannot replace native verification of ${oid}`);
 		}
 		if (typeof verifier !== 'function') {
@@ -252,91 +256,53 @@ export function getVerifySignatureConfigResult(
 	publicKeyParametersOid: string | undefined,
 	context = 'issuer',
 ): VerifySignatureConfigResult {
-	switch (signatureAlgorithmOid) {
-		case OIDS.sha256WithRSAEncryption: {
+	const signature = nativeSignature(signatureAlgorithmOid);
+	if (signature === undefined) {
+		return unsupported(signatureAlgorithmOid, 'unrecognized signature algorithm OID');
+	}
+	switch (signature.kind) {
+		case 'rsa': {
 			const parameters = requireDerNullOrAbsentSignatureAlgorithmParameters(
 				signatureAlgorithmParametersDer,
-				'SHA-256 with RSA',
+				`${signature.hash} with RSA`,
 			);
-			if (parameters !== undefined) {
-				return parameters;
-			}
-			return requireRsaPublicKey(publicKeyAlgorithmOid, 'SHA-256', 'pkcs1-v1_5', context);
-		}
-		case OIDS.sha384WithRSAEncryption: {
-			const parameters = requireDerNullOrAbsentSignatureAlgorithmParameters(
-				signatureAlgorithmParametersDer,
-				'SHA-384 with RSA',
+			return (
+				parameters ??
+				requireRsaPublicKey(publicKeyAlgorithmOid, signature.hash, 'pkcs1-v1_5', context)
 			);
-			if (parameters !== undefined) {
-				return parameters;
-			}
-			return requireRsaPublicKey(publicKeyAlgorithmOid, 'SHA-384', 'pkcs1-v1_5', context);
 		}
-		case OIDS.sha512WithRSAEncryption: {
-			const parameters = requireDerNullOrAbsentSignatureAlgorithmParameters(
-				signatureAlgorithmParametersDer,
-				'SHA-512 with RSA',
-			);
-			if (parameters !== undefined) {
-				return parameters;
-			}
-			return requireRsaPublicKey(publicKeyAlgorithmOid, 'SHA-512', 'pkcs1-v1_5', context);
-		}
-		case OIDS.rsassaPss:
+		case 'pss':
 			return requireRsaPssVerifyConfig(
 				signatureAlgorithmParametersDer,
 				publicKeyAlgorithmOid,
 				context,
 			);
-		case OIDS.ecdsaWithSHA256: {
+		case 'ecdsa': {
 			const parameters = requireAbsentSignatureAlgorithmParameters(
 				signatureAlgorithmParametersDer,
-				'ECDSA with SHA-256',
+				`ECDSA with ${signature.hash}`,
 			);
-			if (parameters !== undefined) {
-				return parameters;
-			}
-			return requireEcPublicKey(publicKeyAlgorithmOid, publicKeyParametersOid, 'SHA-256', context);
+			return (
+				parameters ??
+				requireEcPublicKey(publicKeyAlgorithmOid, publicKeyParametersOid, signature.hash, context)
+			);
 		}
-		case OIDS.ecdsaWithSHA384: {
+		case 'ed25519': {
 			const parameters = requireAbsentSignatureAlgorithmParameters(
 				signatureAlgorithmParametersDer,
-				'ECDSA with SHA-384',
+				ED25519.name,
 			);
 			if (parameters !== undefined) {
 				return parameters;
 			}
-			return requireEcPublicKey(publicKeyAlgorithmOid, publicKeyParametersOid, 'SHA-384', context);
-		}
-		case OIDS.ecdsaWithSHA512: {
-			const parameters = requireAbsentSignatureAlgorithmParameters(
-				signatureAlgorithmParametersDer,
-				'ECDSA with SHA-512',
-			);
-			if (parameters !== undefined) {
-				return parameters;
-			}
-			return requireEcPublicKey(publicKeyAlgorithmOid, publicKeyParametersOid, 'SHA-512', context);
-		}
-		case OIDS.ed25519: {
-			const parameters = requireAbsentSignatureAlgorithmParameters(
-				signatureAlgorithmParametersDer,
-				'Ed25519',
-			);
-			if (parameters !== undefined) {
-				return parameters;
-			}
-			if (publicKeyAlgorithmOid !== OIDS.ed25519) {
-				return unsupported('Ed25519', `requires Ed25519 ${context} public key`);
+			if (publicKeyAlgorithmOid !== ED25519.oid) {
+				return unsupported(ED25519.name, `requires Ed25519 ${context} public key`);
 			}
 			return ok({
 				importAlgorithm: { kind: 'ed25519' },
-				verifyParams: { name: 'Ed25519' },
+				verifyParams: { name: ED25519.name },
 			});
 		}
-		default:
-			return unsupported(signatureAlgorithmOid, 'unrecognized signature algorithm OID');
 	}
 }
 
@@ -353,8 +319,8 @@ export function requireRsaPublicKey(
 	}
 	const verifyParams: Algorithm | RsaPssParams =
 		scheme === 'pss'
-			? { name: 'RSA-PSS', saltLength: saltLength ?? 0 }
-			: { name: 'RSASSA-PKCS1-v1_5' };
+			? { name: RSA_ALGORITHMS.pss, saltLength: saltLength ?? 0 }
+			: { name: RSA_ALGORITHMS['pkcs1-v1_5'] };
 	return ok({ importAlgorithm: { kind: 'rsa', hash, scheme }, verifyParams });
 }
 
@@ -368,42 +334,21 @@ export function requireEcPublicKey(
 	if (algorithmOid !== OIDS.ecPublicKey) {
 		return unsupported('ECDSA', `requires EC ${context} public key`);
 	}
-	switch (parametersOid) {
-		case OIDS.prime256v1:
-			return ok({
-				importAlgorithm: { kind: 'ecdsa', curve: 'P-256' },
-				verifyParams: { name: 'ECDSA', hash },
-				ecdsaRawSignatureBytes: 64,
-			});
-		case OIDS.secp384r1:
-			return ok({
-				importAlgorithm: { kind: 'ecdsa', curve: 'P-384' },
-				verifyParams: { name: 'ECDSA', hash },
-				ecdsaRawSignatureBytes: 96,
-			});
-		case OIDS.secp521r1:
-			return ok({
-				importAlgorithm: { kind: 'ecdsa', curve: 'P-521' },
-				verifyParams: { name: 'ECDSA', hash },
-				ecdsaRawSignatureBytes: 132,
-			});
-		default:
-			return unsupported('ECDSA', `unsupported EC curve OID: ${parametersOid ?? 'missing'}`);
+	const curve = primeEcByOid(parametersOid);
+	if (curve === undefined) {
+		return unsupported('ECDSA', `unsupported EC curve OID: ${parametersOid ?? 'missing'}`);
 	}
+	return ok({
+		importAlgorithm: { kind: 'ecdsa', curve: curve.name },
+		verifyParams: { name: 'ECDSA', hash },
+		ecdsaRawSignatureBytes: ecdsaSignatureBytes(curve),
+	});
 }
 
 /** Return the raw ECDSA signature byte count (r + s) for a given curve OID, if supported. */
 export function curveBytes(parametersOid: string | undefined): number | undefined {
-	switch (parametersOid) {
-		case OIDS.prime256v1:
-			return 64;
-		case OIDS.secp384r1:
-			return 96;
-		case OIDS.secp521r1:
-			return 132;
-		default:
-			return undefined;
-	}
+	const curve = primeEcByOid(parametersOid);
+	return curve === undefined ? undefined : ecdsaSignatureBytes(curve);
 }
 
 /**
@@ -547,28 +492,16 @@ export async function verifySignedDataWithKeyDetailed(
 	let oid: string;
 	let curveOid: string | undefined;
 	switch (algorithm.name) {
-		case 'RSASSA-PKCS1-v1_5':
-		case 'RSA-PSS':
+		case RSA_ALGORITHMS['pkcs1-v1_5']:
+		case RSA_ALGORITHMS.pss:
 			oid = OIDS.rsaEncryption;
 			break;
 		case 'ECDSA':
 			oid = OIDS.ecPublicKey;
-			if ('namedCurve' in algorithm) {
-				switch (algorithm.namedCurve) {
-					case 'P-256':
-						curveOid = OIDS.prime256v1;
-						break;
-					case 'P-384':
-						curveOid = OIDS.secp384r1;
-						break;
-					case 'P-521':
-						curveOid = OIDS.secp521r1;
-						break;
-				}
-			}
+			if ('namedCurve' in algorithm) curveOid = primeEcByName(algorithm.namedCurve)?.oid;
 			break;
-		case 'Ed25519':
-			oid = OIDS.ed25519;
+		case ED25519.name:
+			oid = ED25519.oid;
 			break;
 		default:
 			return unsupported(algorithm.name, 'unsupported public key algorithm');
@@ -590,13 +523,7 @@ export async function verifySignedDataWithKeyDetailed(
 		return unsupported(signatureAlgorithmOid, 'signature scheme does not match the public key');
 	}
 	if (config.value.importAlgorithm.kind === 'rsa') {
-		if (
-			!('hash' in algorithm) ||
-			typeof algorithm.hash !== 'object' ||
-			algorithm.hash === null ||
-			!('name' in algorithm.hash) ||
-			algorithm.hash.name !== config.value.importAlgorithm.hash
-		) {
+		if (keyHashName(algorithm) !== config.value.importAlgorithm.hash) {
 			return unsupported(signatureAlgorithmOid, 'signature hash does not match the RSA public key');
 		}
 	}
