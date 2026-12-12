@@ -225,7 +225,7 @@
 			"unplugin-unused": "^0.6.0"
 		},
 		"cloudflare": {
-			"@cloudflare/vite-plugin": "^1.69.1",
+			"@cloudflare/vite-plugin": "^2.0.0",
 			"wrangler": "^4.162.0"
 		},
 		"deno": {
