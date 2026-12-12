@@ -488,28 +488,56 @@ export function jwkEntryCacheKey(entry: SupportedJwkEntry, algorithm: JwsAlgorit
 		: `${algorithm}.ec.${entry.crv}.${entry.x}.${entry.y}`;
 }
 
+/** Per-snapshot imports keyed by public material and the requested algorithm. */
+export type JwkImportCache = Map<string, ReturnType<typeof importJwkEntry>>;
+
+/** Every snapshot sharing a pending import must evict it if that import fails. */
+export function trackJwkImport(
+	cache: JwkImportCache,
+	key: string,
+	pending: ReturnType<typeof importJwkEntry>,
+): void {
+	cache.set(key, pending);
+	function forget(): void {
+		if (cache.get(key) === pending) cache.delete(key);
+	}
+	void pending.then((result) => {
+		if (!result.ok) forget();
+	}, forget);
+}
+
+/** Share work only after selection has checked the current entry's metadata. */
+export function importCachedJwk(
+	cache: JwkImportCache,
+	entry: SupportedJwkEntry,
+	algorithm: JwsAlgorithm,
+): ReturnType<typeof importJwkEntry> {
+	const key = jwkEntryCacheKey(entry, algorithm);
+	const cached = cache.get(key);
+	if (cached !== undefined) return cached;
+	const pending = importJwkEntry(entry, algorithm);
+	trackJwkImport(cache, key, pending);
+	return pending;
+}
+
 /**
  * Creates a key resolver over a fixed JWK Set.
  *
- * The resolver selects with {@linkcode selectJwk} and imports each key once, so repeated
- * verifications reuse the same `CryptoKey`. Keep one resolver per trusted source/snapshot and
+ * The resolver selects with {@linkcode selectJwk} on each call. Concurrent requests share
+ * the pending import. Successful imports reuse the same `CryptoKey` for the resolver's lifetime.
+ * Every failed import can be retried by the next call. Keep one resolver per trusted source and
  * replace it when that snapshot changes so removed keys do not survive rotation.
  *
  * @see https://micro509.kjanat.dev/guide/jose-cache for application-owned raw JWKS caches.
  */
 export function createJwksKeyResolver(jwks: Jwks): JwsKeyResolver {
-	const imported = new Map<string, ReturnType<typeof importJwkEntry>>();
+	const imported: JwkImportCache = new Map();
 	return async (request) => {
 		const selected = selectJwk(jwks, {
 			algorithm: request.algorithm,
 			...(request.kid === undefined ? {} : { kid: request.kid }),
 		});
 		if (!selected.ok) return selected;
-		const cacheKey = jwkEntryCacheKey(selected.value, request.algorithm);
-		const cached = imported.get(cacheKey);
-		if (cached !== undefined) return await cached;
-		const pending = importJwkEntry(selected.value, request.algorithm);
-		imported.set(cacheKey, pending);
-		return await pending;
+		return await importCachedJwk(imported, selected.value, request.algorithm);
 	};
 }

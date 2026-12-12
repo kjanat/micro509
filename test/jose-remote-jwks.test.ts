@@ -624,15 +624,22 @@ describe('response bounds', () => {
 
 	it('refuses a declared length over the limit although the body would fit', async () => {
 		const body = await jwksJson(await keyA());
+		const maxResponseBytes = new TextEncoder().encode(body).length + 100;
 		const resolver = createRemoteJwksKeyResolver({
 			url: 'https://issuer.example/jwks.json',
-			maxResponseBytes: new TextEncoder().encode(body).length + 100,
+			maxResponseBytes,
 			transport: async () => jsonResponse(body, { 'content-length': '999999' }),
 		});
-		expect(await verifyKid('a', resolver)).toBe('jwks_malformed');
+		expect(
+			await verifyCompactJws(await token('a'), {
+				algorithms: ['RS256'],
+				key: resolver,
+				tokenType: { unchecked: true },
+			}),
+		).toMatchObject({ code: 'jwks_malformed', details: { maxResponseBytes } });
 		const honest = createRemoteJwksKeyResolver({
 			url: 'https://issuer.example/jwks.json',
-			maxResponseBytes: new TextEncoder().encode(body).length + 100,
+			maxResponseBytes,
 			transport: async () => jsonResponse(body),
 		});
 		expect(await verifyKid('a', honest)).toBe('ok');

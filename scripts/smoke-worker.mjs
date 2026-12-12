@@ -15,9 +15,15 @@ import * as sshApi from '#micro509/ssh';
 import { runSmoke } from '#smoke';
 
 export default {
-	async fetch() {
+	/**
+	 * @param {Request} _request
+	 * @param {{ ML_DSA_EXAMPLES: import('./smoke-ml-dsa.mjs').MlDsaExamples }} env
+	 */
+	async fetch(_request, env) {
 		try {
-			return new Response(await runSmoke(micro509, cryptoApi, kdfApi, sshApi, joseApi));
+			return new Response(
+				await runSmoke(micro509, cryptoApi, kdfApi, sshApi, joseApi, env.ML_DSA_EXAMPLES),
+			);
 		} catch (e) {
 			console.error('smoke-worker fetch failed', e);
 			return new Response('smoke failed', { status: 500 });

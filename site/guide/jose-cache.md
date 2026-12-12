@@ -22,6 +22,11 @@ lexical guarantees. Never serialize imported `CryptoKey` objects into arbitrary 
 | Application shared cache | Original JWKS text/bytes plus authoritative expiry; your existing service refreshes it from a configured source.      |
 | Process/worker isolate   | Validated set, resolver and its imported CryptoKeys for the current source snapshot. Reused within this isolate only. |
 
+The local resolver shares pending imports and reuses successful imports until
+you replace it. A failed import can be retried on the next matching request.
+[Size the raw cache and parser](./jose.md#size-a-jwks-for-rotation) for the
+largest set published during rotation.
+
 This example has a two-entry LRU, a 60-second local maximum age, a one-second
 unknown-kid refresh cooldown, single-flight refreshes, and explicit invalidation.
 Trust comes from a bounded static configuration keyed by issuer **and configured

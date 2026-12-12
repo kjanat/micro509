@@ -531,11 +531,11 @@ function isAlgorithmAdmitted(
 	);
 }
 
-/** Checks the key profile and returns the exact JOSE signature length (RFC 7518 and RFC 9964). */
+/** Checks key suitability and returns the signature width only when it depends on the RSA key. */
 export function checkJwsVerificationKey(
 	key: CryptoKey,
 	algorithm: JwsAlgorithm,
-): JoseResult<number, 'key_unsuitable'> {
+): JoseResult<number | undefined, 'key_unsuitable'> {
 	return checkJwsKey(key, algorithm, 'public');
 }
 
@@ -543,7 +543,7 @@ function checkJwsKey(
 	key: CryptoKey,
 	algorithm: JwsAlgorithm,
 	type: 'public' | 'private',
-): JoseResult<number, 'key_unsuitable'> {
+): JoseResult<number | undefined, 'key_unsuitable'> {
 	try {
 		return inspectJwsKey(key, algorithm, type);
 	} catch {
@@ -555,7 +555,7 @@ function inspectJwsKey(
 	key: CryptoKey,
 	algorithm: JwsAlgorithm,
 	type: 'public' | 'private',
-): JoseResult<number, 'key_unsuitable'> {
+): JoseResult<number | undefined, 'key_unsuitable'> {
 	const profile = jwsAlgorithmProfile(algorithm);
 	const usage = type === 'public' ? 'verify' : 'sign';
 	if (key.type !== type || !key.usages.includes(usage)) {
@@ -564,7 +564,7 @@ function inspectJwsKey(
 	const keyAlgorithm = key.algorithm;
 	if (profile.kind === 'akp') {
 		return keyAlgorithm.name === algorithm
-			? successResult(profile.signatureBytes)
+			? successResult(undefined)
 			: joseFailure('key_unsuitable', `${algorithm} needs a matching ML-DSA key`);
 	}
 	if (profile.kind === 'ec') {
@@ -575,7 +575,7 @@ function inspectJwsKey(
 		) {
 			return joseFailure('key_unsuitable', `${algorithm} needs an ECDSA ${profile.curve} key`);
 		}
-		return successResult(ecdsaSignatureBytes(PRIME_EC_CURVES[profile.curve]));
+		return successResult(undefined);
 	}
 	if (
 		keyAlgorithm.name !== RSA_ALGORITHMS[profile.scheme] ||
@@ -710,9 +710,15 @@ function resolverDetails(resolved: object): JoseErrorDetails | undefined {
 	if (typeof details !== 'object' || details === null) return undefined;
 	const kid: unknown = Reflect.get(details, 'kid');
 	const status: unknown = Reflect.get(details, 'status');
+	const maxResponseBytes: unknown = Reflect.get(details, 'maxResponseBytes');
 	return {
 		...(typeof kid === 'string' ? { kid } : {}),
 		...(typeof status === 'number' && Number.isSafeInteger(status) ? { status } : {}),
+		...(typeof maxResponseBytes === 'number' &&
+		Number.isSafeInteger(maxResponseBytes) &&
+		maxResponseBytes > 0
+			? { maxResponseBytes }
+			: {}),
 	};
 }
 
@@ -721,7 +727,9 @@ function resolverDetails(resolved: object): JoseErrorDetails | undefined {
  *
  * The caller's `algorithms` list decides what is accepted; the token's `alg` only selects among
  * them, and `none` is always refused as `unsigned_token`. The `tokenType` policy is applied before
- * any key is resolved. The key must match the admitted algorithm's RSA hash (at least 2048 bits),
+ * any key is resolved. A wrong ML-DSA or ECDSA signature width then yields `invalid_signature`
+ * before key resolution, even if the key would be unavailable or unsuitable. RSA width depends
+ * on the resolved modulus. The key must match the admitted algorithm's RSA hash (at least 2048 bits),
  * ECDSA curve or ML-DSA parameter set. ECDSA signatures must be fixed-width raw R || S, with no DER retry.
  * ML-DSA requires native WebCrypto support and has no fallback.
  * Header members such as `jku`, `jwk`, `x5u` and
@@ -738,6 +746,31 @@ export async function verifyCompactJws(
 	const prepared = prepareVerify(options);
 	if (!prepared.ok) return prepared;
 	return await verifyPrepared(token, prepared.value);
+}
+
+/** Only RSA needs a resolved key to determine the signature width. */
+async function resolveVerificationKey(
+	prepared: PreparedVerify,
+	header: JwsHeader<JwsAlgorithm>,
+	profile: JwsAlgorithmProfile,
+	length: number,
+): Promise<JoseResult<CryptoKey, KeyResolutionErrorCode | 'invalid_signature'>> {
+	const { alg } = header;
+	const wrongLength = () =>
+		joseFailure('invalid_signature', 'The signature length does not match the algorithm and key', {
+			alg,
+		});
+	if (profile.kind === 'akp' && length !== profile.signatureBytes) return wrongLength();
+	if (profile.kind === 'ec' && length !== ecdsaSignatureBytes(PRIME_EC_CURVES[profile.curve])) {
+		return wrongLength();
+	}
+
+	const key = await resolveKey(prepared, header);
+	if (!key.ok) return key;
+	const rsaWidth = checkJwsVerificationKey(key.value, alg);
+	if (!rsaWidth.ok) return rsaWidth;
+	if (rsaWidth.value !== undefined && length !== rsaWidth.value) return wrongLength();
+	return key;
 }
 
 /** Verifies `token` under options already checked by {@linkcode prepareVerify}. */
@@ -762,25 +795,14 @@ export async function verifyPrepared(
 			alg,
 		});
 	}
+	const profile = jwsAlgorithmProfile(alg);
 	const header: JwsHeader<JwsAlgorithm> = { ...unverified.header, alg };
-	const key = await resolveKey(prepared, header);
+	const key = await resolveVerificationKey(prepared, header, profile, unverified.signature.length);
 	if (!key.ok) return key;
-	const signatureBytes = checkJwsVerificationKey(key.value, alg);
-	if (!signatureBytes.ok) return signatureBytes;
-	if (unverified.signature.length !== signatureBytes.value) {
-		return joseFailure(
-			'invalid_signature',
-			'The signature length does not match the algorithm and key',
-			{
-				alg,
-			},
-		);
-	}
 	const failure = joseFailure('invalid_signature', 'The signature does not verify', {
 		alg,
 		...(header.kid === undefined ? {} : { kid: header.kid }),
 	});
-	const profile = jwsAlgorithmProfile(alg);
 	if (profile.kind === 'akp') {
 		try {
 			const valid = await getCrypto().subtle.verify(

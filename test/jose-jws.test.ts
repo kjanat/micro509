@@ -756,7 +756,7 @@ describe('resolver and crypto failures are typed and sanitized', () => {
 		}
 	});
 
-	it('passes through only the code, kid and status of a resolver failure', async () => {
+	it('passes through only the code and bounded diagnostics of a resolver failure', async () => {
 		const result = await resolved(async () => ({
 			ok: false,
 			code: 'jwks_unavailable',
@@ -775,7 +775,7 @@ describe('resolver and crypto failures are typed and sanitized', () => {
 		const noDetails = await resolved(async () => ({
 			ok: false,
 			code: 'key_not_found',
-			details: { status: 1.5, kid: 5 },
+			details: { status: 1.5, kid: 5, maxResponseBytes: -1 },
 		}));
 		expect(noDetails?.details).toEqual({});
 	});

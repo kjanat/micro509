@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+
 /**
  * Cloudflare Workers smoke test: runs scripts/smoke-worker.mjs in a local workerd via wrangler's test harness.
  * ```sh
@@ -6,12 +7,14 @@
  * ```
  */
 import { createTestHarness } from 'wrangler';
+import { readMlDsaExamples } from '../test/fixtures/ml-dsa.mjs';
 
 const server = createTestHarness({
 	workers: [
 		{
 			config: {
 				name: 'micro509-smoke',
+				vars: { ML_DSA_EXAMPLES: readMlDsaExamples() },
 				main: `${import.meta.dirname}/smoke-worker.mjs`,
 				compatibility_date: '2026-06-29',
 			},

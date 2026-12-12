@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+
 /**
  * Browser smoke test: serves the built dist output to a headless Chromium via Playwright and runs
  * the shared smoke assertions against real browser WebCrypto (`node scripts/smoke-browser.mjs`,
@@ -8,6 +9,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
+import { readMlDsaExamples } from '../test/fixtures/ml-dsa.mjs';
 
 const root = new URL('.', import.meta.resolve('#pkg'));
 
@@ -22,7 +24,7 @@ const pageHtml = `\
     import { runSmoke } from '/scripts/smoke-core.mjs';
     import { runJwksRotationSmoke } from '/scripts/smoke-jwks-browser.mjs';
     try {
-      const result = await runSmoke(m, cryptoApi, kdfApi, sshApi, joseApi);
+      const result = await runSmoke(m, cryptoApi, kdfApi, sshApi, joseApi, await globalThis.__mlDsaExamples());
       await runJwksRotationSmoke(joseApi, globalThis.__publishJwks);
       globalThis.__smoke = result;
     } catch (err) {
@@ -72,6 +74,7 @@ if (address === null || typeof address === 'string') {
 const browser = await chromium.launch();
 try {
 	const page = await browser.newPage();
+	await page.exposeFunction('__mlDsaExamples', () => readMlDsaExamples());
 	await page.exposeFunction(
 		'__publishJwks',
 		/** @param {{ keys: JsonWebKey[] }} jwks */ (jwks) => {
@@ -83,7 +86,7 @@ try {
 		timeout: 30_000,
 	});
 	const result = await handle.jsonValue();
-	if (result !== 'smoke OK') {
+	if (typeof result !== 'string' || !result.endsWith('\nsmoke OK')) {
 		throw new Error(`browser smoke: ${result}`);
 	}
 	if (jwksRequests !== 2) {

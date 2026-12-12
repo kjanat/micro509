@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+
 /**
  * Runtime smoke test against the built dist output.
  *
@@ -23,6 +24,7 @@
 
 import pkg from '#pkg' with { type: 'json' };
 import { runSmoke } from '#smoke';
+import { readMlDsaExamples } from '../test/fixtures/ml-dsa.mjs';
 
 const resolvedDefaultRootExport = new URL(
 	pkg['exports']['.']['default'],
@@ -60,4 +62,6 @@ const whichVersion =
 			? Bun.version
 			: process.version;
 
-console.log(`${await runSmoke(micro509, cryptoApi, kdfApi, sshApi, joseApi)} (${whichVersion})`);
+console.log(
+	`${await runSmoke(micro509, cryptoApi, kdfApi, sshApi, joseApi, readMlDsaExamples())} (${whichVersion})`,
+);
