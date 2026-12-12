@@ -321,15 +321,27 @@ async function runJoseAlgorithmSmoke(micro509, joseApi, now) {
 		{ algorithm: 'RS512', key: { kind: 'rsa', hash: 'SHA-512' } },
 		{ algorithm: 'ES256', key: { kind: 'ecdsa', curve: 'P-256' } },
 		{ algorithm: 'ES384', key: { kind: 'ecdsa', curve: 'P-384' } },
+		{ algorithm: 'ML-DSA-44', publicKeyBytes: 1312 },
+		{ algorithm: 'ML-DSA-65', publicKeyBytes: 1952 },
+		{ algorithm: 'ML-DSA-87', publicKeyBytes: 2592 },
 	]);
-	for (const { algorithm, key } of profiles) {
-		const keys = await micro509.generateKeyPair(key);
+	for (const profile of profiles) {
+		const { algorithm } = profile;
+		const keys =
+			'key' in profile
+				? await micro509.generateKeyPair(profile.key)
+				: await mlDsaSmokeKeys(joseApi, profile.algorithm, profile.publicKeyBytes);
+		if (keys === undefined) continue;
 		const token = await joseApi.signJwt({
 			algorithm,
 			privateKey: keys.privateKey,
 			claims: { iss: 'https://smoke.example', aud: 'smoke', exp: now + 60 },
 		});
-		const set = joseApi.parseJwks(JSON.stringify({ keys: [await keys.exportPublicJwk()] }));
+		const publicJwk =
+			'exportPublicJwk' in keys
+				? await keys.exportPublicJwk()
+				: await crypto.subtle.exportKey('jwk', keys.publicKey);
+		const set = joseApi.parseJwks(JSON.stringify({ keys: [publicJwk] }));
 		if (!set.ok) throw new Error(`smoke: ${algorithm} JWKS parsing failed`);
 		for (const verificationKey of [keys.publicKey, joseApi.createJwksKeyResolver(set.value)]) {
 			const result = await joseApi.verifyJwt(token, {
@@ -340,6 +352,32 @@ async function runJoseAlgorithmSmoke(micro509, joseApi, now) {
 			});
 			if (!result.ok) throw new Error(`smoke: ${algorithm} verification failed: ${result.code}`);
 		}
+	}
+}
+
+/**
+ * Exercise the real native provider, including the unsupported-runtime result.
+ * @param {typeof import('#micro509/jose')} joseApi
+ * @param {import('#micro509/jose').MlDsaAlgorithm} algorithm
+ * @param {number} publicKeyBytes
+ */
+async function mlDsaSmokeKeys(joseApi, algorithm, publicKeyBytes) {
+	try {
+		const keys = await crypto.subtle.generateKey(algorithm, false, ['sign', 'verify']);
+		if (!('publicKey' in keys)) throw new Error(`smoke: expected a ${algorithm} key pair`);
+		return keys;
+	} catch (error) {
+		if (!(error instanceof Error && error.name === 'NotSupportedError')) throw error;
+	}
+	const pub = joseApi.base64UrlEncode(new Uint8Array(publicKeyBytes));
+	const set = joseApi.validateJwks({ keys: [{ kty: 'AKP', alg: algorithm, pub }] });
+	if (!set.ok) throw new Error(`smoke: ${algorithm} JWKS validation failed`);
+	const result = await joseApi.createJwksKeyResolver(set.value)({
+		algorithm,
+		header: { alg: algorithm, members: {} },
+	});
+	if (result.ok || result.code !== 'unsupported_algorithm') {
+		throw new Error(`smoke: expected unavailable WebCrypto to report unsupported ${algorithm}`);
 	}
 }
 

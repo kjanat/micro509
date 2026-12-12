@@ -30,6 +30,7 @@ export type KeyResolutionErrorCode =
 	| 'key_not_found'
 	| 'ambiguous_key'
 	| 'key_unsuitable'
+	| 'unsupported_algorithm'
 	| 'key_resolution_failed'
 	| 'jwks_unavailable'
 	| 'jwks_malformed'

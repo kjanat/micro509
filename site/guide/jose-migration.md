@@ -14,11 +14,11 @@ migration, rather than replacing both fixture signer and verifier together.
 
 ## Check the cryptographic profile first
 
-| Operation                                     | Implemented profile                                                                                            |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Compact signed JWS/JWT, local and remote JWKS | RS256, RS384, RS512, ES256 (P-256), ES384 (P-384)                                                              |
-| Compact encrypted JWE                         | RSA-OAEP-512 plus A256GCM, one recipient, all headers protected                                                |
-| Outside this implementation                   | PS256, ES512, EdDSA, unsecured JWT acceptance, JSON JWS/JWE serialization, compression and critical extensions |
+| Operation                                     | Implemented profile                                                                                              |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Compact signed JWS/JWT, local and remote JWKS | RS256, RS384, RS512, ES256 (P-256), ES384 (P-384), [ML-DSA-44/65/87](./jose.md#use-ml-dsa) with native WebCrypto |
+| Compact encrypted JWE                         | RSA-OAEP-512 plus A256GCM, one recipient, all headers protected                                                  |
+| Outside this implementation                   | PS256, ES512, EdDSA, unsecured JWT acceptance, JSON JWS/JWE serialization, compression and critical extensions   |
 
 RSA signing keys require the matching SHA-256/384/512 hash and at least 2048 bits;
 ECDSA keys require the exact curve and fixed-width raw signatures. JWE requires

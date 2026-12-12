@@ -14,23 +14,32 @@ import type { JwsAlgorithm, JwsKeyResolver } from '#micro509/jose';
 import {
 	createJwksKeyResolver,
 	createRemoteJwksKeyResolver,
+	decodeJwtUnverified,
 	importJwkEntry,
+	JWS_ALGORITHMS,
+	parseCompactJws,
 	parseJwks,
 	selectJwk,
 	signCompactJws,
 	signJwt,
+	validateJwks,
 	verifyCompactJws,
 	verifyJwt,
 } from '#micro509/jose';
+import { unwrap } from '#micro509/result';
 import { callUntyped, expectRejectedErrorCode } from '#test/helpers';
 
-const ALGORITHMS = ['RS256', 'RS384', 'RS512', 'ES256', 'ES384'] as const;
+const ML_DSA = [
+	['ML-DSA-44', 1312, 2420],
+	['ML-DSA-65', 1952, 3309],
+	['ML-DSA-87', 2592, 4627],
+] as const;
 const payload = new TextEncoder().encode('JOSE interoperability: café');
 const now = 1_900_000_000;
 const claims = { iss: 'https://issuer.example', aud: 'orders', exp: now + 60 };
 const claimsPolicy = { issuer: claims.iss, audience: claims.aud, now: () => new Date(now * 1000) };
 const fixtures = await Promise.all(
-	ALGORITHMS.map(async (algorithm) => ({
+	JWS_ALGORITHMS.map(async (algorithm) => ({
 		algorithm,
 		keys: await generateKeyPair(algorithm, { extractable: true }),
 		other: await generateKeyPair(algorithm),
@@ -198,6 +207,113 @@ for (const { algorithm, keys, other } of fixtures) {
 	});
 }
 
+describe('public AKP keys and ML-DSA signature bounds', () => {
+	for (const [algorithm, publicKeyBytes, signatureBytes] of ML_DSA) {
+		it(`checks ${algorithm} material before deciding ambiguity`, async () => {
+			const fixture = fixtures.find((candidate) => candidate.algorithm === algorithm);
+			if (fixture === undefined) throw new Error('Missing ML-DSA fixture');
+			const publicJwk = await exportJWK(fixture.keys.publicKey);
+			const valid = { ...publicJwk, kid: 'akp' };
+			const selector = { algorithm, kid: 'akp' };
+			const { alg, pub, ...rest } = valid;
+			if (typeof pub !== 'string') throw new Error('Expected public AKP key');
+			expect(alg).toBe(algorithm);
+			expect(base64UrlDecode(pub)).toHaveLength(publicKeyBytes);
+			for (const invalid of [
+				{ ...rest, pub },
+				{ ...rest, alg },
+				{ ...valid, pub: 42 },
+				{ ...valid, alg: 'ML-DSA-99' },
+				{ ...valid, priv: null },
+				{ ...valid, priv: base64UrlEncode(new Uint8Array(32)) },
+			]) {
+				expect(jwks(invalid).keys[0]).toMatchObject({ kind: 'unsupported', kty: 'AKP' });
+			}
+			for (const invalid of [
+				{ ...valid, pub: `${pub}=` },
+				{ ...valid, pub: `+${pub.slice(1)}` },
+				{ ...valid, pub: base64UrlEncode(new Uint8Array(publicKeyBytes - 1)) },
+				{ ...valid, pub: base64UrlEncode(new Uint8Array(publicKeyBytes + 1)) },
+			]) {
+				const set = jwks(invalid);
+				const entry = set.keys[0];
+				if (entry?.kind !== 'akp') throw new Error('Expected AKP entry');
+				expect(selectJwk(set, selector)).toMatchObject({ code: 'key_unsuitable' });
+				expect(await importJwkEntry(entry, algorithm)).toMatchObject({ code: 'key_unsuitable' });
+				expect(selectJwk(jwks(invalid, valid), selector)).toMatchObject({
+					ok: true,
+					value: { pub },
+				});
+			}
+		});
+
+		it(`imports a non-extractable ${algorithm} verification key from an object snapshot`, async () => {
+			const { publicKey } = await generateKeyPair(algorithm);
+			const jwk = await exportJWK(publicKey);
+			const set = unwrap(validateJwks({ keys: [jwk] }));
+			const selected = unwrap(selectJwk(set, { algorithm }));
+			expect(selected).toMatchObject({ kind: 'akp', alg: algorithm, pub: jwk.pub });
+			expect(await importJwkEntry(selected)).toMatchObject({ code: 'key_unsuitable' });
+			const key = unwrap(await importJwkEntry(selected, algorithm));
+			expect(key.algorithm.name).toBe(algorithm);
+			expect(key.usages).toEqual(['verify']);
+			expect(key.extractable).toBe(false);
+		});
+
+		it(`decodes ${algorithm} JWTs within default and explicit bounds`, async () => {
+			const { privateKey } = await generateKeyPair(algorithm);
+			const jwt = await signJwt({ algorithm, privateKey, claims });
+			const parsed = parseCompactJws(jwt);
+			if (!parsed.ok) throw new Error(parsed.code);
+			expect(parsed.value.signature).toHaveLength(signatureBytes);
+			expect(decodeJwtUnverified(jwt)).toMatchObject({ ok: true, value: { claims } });
+			expect(decodeJwtUnverified(jwt, { maxSignatureBytes: signatureBytes })).toMatchObject({
+				ok: true,
+			});
+			expect(decodeJwtUnverified(jwt, { maxSignatureBytes: 1024 })).toMatchObject({
+				code: 'limit_exceeded',
+			});
+		});
+	}
+
+	it('keeps the smaller default for classical and unknown algorithms', () => {
+		for (const alg of ['RS256', 'ES384', 'ML-DSA-99', 'ml-dsa-44', 'constructor']) {
+			const header = base64UrlEncode(new TextEncoder().encode(JSON.stringify({ alg })));
+			expect(parseCompactJws(`${header}..${base64UrlEncode(new Uint8Array(1025))}`)).toMatchObject({
+				code: 'limit_exceeded',
+			});
+		}
+	});
+
+	it('enforces the ML-DSA parser ceiling before decoding a signature', () => {
+		const header = base64UrlEncode(new TextEncoder().encode('{"alg":"ML-DSA-87"}'));
+		const oversized = base64UrlEncode(new Uint8Array(5121));
+		expect(parseCompactJws(`${header}..${oversized}`)).toMatchObject({ code: 'limit_exceeded' });
+	});
+
+	it('caches distinct public keys for the same ML-DSA parameter set', async () => {
+		const algorithm = 'ML-DSA-65';
+		const keys = await Promise.all(
+			['first', 'second'].map(async (kid) => {
+				const pair = await generateKeyPair(algorithm);
+				return { ...(await exportJWK(pair.publicKey)), kid };
+			}),
+		);
+		const resolver = createJwksKeyResolver(jwks(...keys));
+		const resolve = async (kid: string) =>
+			unwrap(
+				await resolver({
+					algorithm,
+					kid,
+					header: { alg: algorithm, kid, members: {} },
+				}),
+			);
+		const first = await resolve('first');
+		expect(await resolve('second')).not.toBe(first);
+		expect(await resolve('first')).toBe(first);
+	});
+});
+
 describe('algorithm-bound JWKS imports', () => {
 	it('keeps RSA hashes separate locally and through remote snapshot refreshes', async () => {
 		const rsa = fixtures[0];
@@ -355,7 +471,7 @@ describe('key constraints across profiles', () => {
 		}
 	});
 
-	it('disambiguates equal kid values by RSA/EC type, hash metadata and curve', async () => {
+	it('disambiguates equal kid values by type, hash metadata, curve and ML-DSA parameter set', async () => {
 		const entries = await Promise.all(
 			fixtures.map(async ({ algorithm, keys }) => ({
 				...(await exportJWK(keys.publicKey)),

@@ -6,20 +6,23 @@
  */
 
 import { isPrimeEcPoint } from '#micro509/internal/crypto/prime-ec';
+import { getCrypto } from '#micro509/internal/crypto/webcrypto';
 import { base64UrlDecode } from '#micro509/internal/jose/base64url';
 import { snapshotJsonData } from '#micro509/internal/jose/json-data';
 import type { JsonObject, JsonValue } from '#micro509/internal/jose/strict-json';
 import { isJsonArray, isJsonObject, parseStrictJson } from '#micro509/internal/jose/strict-json';
-import type { JoseErrorResult, JoseResult, KeyResolutionErrorCode } from '#micro509/jose/errors';
+import type { JoseErrorResult, JoseResult } from '#micro509/jose/errors';
 import { joseFailure } from '#micro509/jose/errors';
-import type { JwsAlgorithm, JwsKeyResolver } from '#micro509/jose/jws';
+import type { JwsAlgorithm, JwsKeyResolver, MlDsaAlgorithm } from '#micro509/jose/jws';
 import {
 	checkJwsVerificationKey,
+	isMlDsaAlgorithm,
 	JWS_ALGORITHMS,
 	jwsAlgorithmProfile,
 	MIN_JWS_RSA_MODULUS_BITS,
 	validRsaPublicExponent,
 } from '#micro509/jose/jws';
+import type { ImportKeyResult } from '#micro509/keys/keys';
 import { importPublicJwk } from '#micro509/keys/keys';
 import { successResult } from '#micro509/result/result';
 
@@ -77,12 +80,22 @@ export interface EcJwkEntry extends JwkEntryBase {
 	readonly y: string;
 }
 
+/** An Algorithm Key Pair public entry for ML-DSA (RFC 9964 §3). */
+export interface AkpJwkEntry extends JwkEntryBase {
+	/** Discriminant. */
+	readonly kind: 'akp';
+	/** Required algorithm binding, including the parameter set. */
+	readonly alg: MlDsaAlgorithm;
+	/** Base64url public key bytes. */
+	readonly pub: string;
+}
+
 /** Public key entries whose type this module can select. */
-export type SupportedJwkEntry = RsaJwkEntry | EcJwkEntry;
+export type SupportedJwkEntry = RsaJwkEntry | EcJwkEntry | AkpJwkEntry;
 
 /**
- * An entry this module never selects: a `kty` other than `RSA` or `EC`, or an entry with missing or
- * wrongly typed members (RFC 7517 §5). Kept so callers can inspect the whole set.
+ * An entry this module never selects, including unknown key types, private AKP entries and
+ * entries with missing or wrongly typed members (RFC 7517 §5). Kept for inspection.
  */
 export interface UnsupportedJwkEntry extends JwkEntryBase {
 	/** Discriminant. */
@@ -153,6 +166,15 @@ function parseEntry(value: JsonValue): JoseResult<JwkEntry, 'jwks_malformed'> {
 		return successResult({ kind: 'rsa', n: value.n, e: value.e, ...metadata, members: value });
 	}
 	if (
+		kty === 'AKP' &&
+		alg !== undefined &&
+		isMlDsaAlgorithm(alg) &&
+		typeof value.pub === 'string' &&
+		!Object.hasOwn(value, 'priv')
+	) {
+		return successResult({ ...metadata, kind: 'akp', alg, pub: value.pub, members: value });
+	}
+	if (
 		kty === 'EC' &&
 		typeof value.crv === 'string' &&
 		typeof value.x === 'string' &&
@@ -173,8 +195,8 @@ function parseEntry(value: JsonValue): JoseResult<JwkEntry, 'jwks_malformed'> {
 /**
  * Parses a JWK Set document.
  *
- * The document must be duplicate-free JSON with a `keys` array within `limits`. Keys with a `kty`
- * other than `RSA` or `EC`, and keys with missing or wrongly typed members, are kept as `unsupported`
+ * The document must be duplicate-free JSON with a `keys` array within `limits`. Unknown key types,
+ * private or unknown AKP keys and keys with missing or wrongly typed members are kept as `unsupported`
  * entries and never selected (RFC 7517 §5). A set that is not a duplicate-free object with a
  * `keys` array of objects is `jwks_malformed`.
  */
@@ -300,14 +322,16 @@ function unsuitableReason(entry: JwkEntry, algorithm: JwsAlgorithm): string | un
 	if (!JWS_ALGORITHMS.includes(algorithm)) return 'unsupported algorithm';
 	const profile = jwsAlgorithmProfile(algorithm);
 	if (entry.kind !== profile.kind) return 'key type does not match the algorithm';
-	if (entry.use !== undefined && entry.use !== 'sig') return '"use" is not "sig"';
-	if (entry.keyOps !== undefined && !entry.keyOps.includes('verify')) {
-		return '"key_ops" does not include "verify"';
+	const metadata = unsuitableMetadata(entry, algorithm);
+	if (metadata !== undefined) return metadata;
+	if (entry.kind === 'akp' && profile.kind === 'akp') {
+		if (entry.alg !== algorithm || Object.hasOwn(entry.members, 'priv')) {
+			return 'AKP needs a public key bound to the selected algorithm';
+		}
+		return base64UrlDecode(entry.pub)?.length === profile.publicKeyBytes
+			? undefined
+			: 'AKP "pub" must be canonical base64url of the required fixed width';
 	}
-	if (entry.use === 'sig' && entry.keyOps?.some((op) => op !== 'sign' && op !== 'verify')) {
-		return '"use" and "key_ops" are inconsistent';
-	}
-	if (entry.alg !== undefined && entry.alg !== algorithm) return '"alg" names another algorithm';
 	if (entry.kind === 'ec' && profile.kind === 'ec') {
 		if (entry.crv !== profile.curve) return 'EC curve does not match the algorithm';
 		const x = base64UrlDecode(entry.x);
@@ -320,6 +344,18 @@ function unsuitableReason(entry: JwkEntry, algorithm: JwsAlgorithm): string | un
 	return entry.kind === 'rsa'
 		? unsuitableRsaParameters(entry)
 		: 'key type does not match the algorithm';
+}
+
+function unsuitableMetadata(entry: JwkMetadata, algorithm: JwsAlgorithm): string | undefined {
+	if (entry.use !== undefined && entry.use !== 'sig') return '"use" is not "sig"';
+	if (entry.keyOps !== undefined && !entry.keyOps.includes('verify')) {
+		return '"key_ops" does not include "verify"';
+	}
+	if (entry.use === 'sig' && entry.keyOps?.some((op) => op !== 'sign' && op !== 'verify')) {
+		return '"use" and "key_ops" are inconsistent';
+	}
+	if (entry.alg !== undefined && entry.alg !== algorithm) return '"alg" names another algorithm';
+	return undefined;
 }
 
 function unsuitableRsaParameters(entry: RsaJwkEntry): string | undefined {
@@ -349,7 +385,7 @@ export interface JwkSelector {
 /**
  * Selects the one key of a set that can verify `selector`.
  *
- * Keys are filtered by `kid` (when the token has one), key type, `use`, `key_ops`, `alg` and RSA/EC
+ * Keys are filtered by `kid` (when the token has one), key type, `use`, `key_ops`, `alg` and key
  * parameters. No match is `key_not_found`, or `key_unsuitable` when `kid` matched only keys that
  * fail the other checks. More than one match is `ambiguous_key`: a token without `kid` therefore
  * resolves only against a set with a single usable key.
@@ -357,7 +393,7 @@ export interface JwkSelector {
 export function selectJwk(
 	jwks: Jwks,
 	selector: JwkSelector,
-): JoseResult<SupportedJwkEntry, Exclude<KeyResolutionErrorCode, 'jwks_unavailable' | 'aborted'>> {
+): JoseResult<SupportedJwkEntry, 'key_not_found' | 'key_unsuitable' | 'ambiguous_key'> {
 	const named = jwks.keys.filter(
 		(entry) => selector.kid === undefined || entry.kid === selector.kid,
 	);
@@ -380,13 +416,13 @@ export function selectJwk(
 }
 
 /**
- * Imports a selected entry as a verify-only key for `algorithm`. The default remains RS256;
- * pass the selected algorithm explicitly for every other RSA hash or ECDSA curve.
+ * Imports a selected entry as a verify-only key for `algorithm`. Pass the selected algorithm
+ * explicitly for every profile other than RS256. AKP requires native ML-DSA JWK import.
  */
 export async function importJwkEntry(
 	entry: SupportedJwkEntry,
 	algorithm: JwsAlgorithm = 'RS256',
-): Promise<JoseResult<CryptoKey, 'key_unsuitable'>> {
+): Promise<JoseResult<CryptoKey, 'key_unsuitable' | 'unsupported_algorithm'>> {
 	const reason = unsuitableReason(entry, algorithm);
 	if (reason !== undefined) {
 		return joseFailure(
@@ -395,36 +431,57 @@ export async function importJwkEntry(
 			entry.kid === undefined ? undefined : { kid: entry.kid },
 		);
 	}
-	const profile = jwsAlgorithmProfile(algorithm);
-	const jwk: JsonWebKey =
-		entry.kind === 'rsa'
-			? { kty: 'RSA', n: entry.n, e: entry.e, alg: algorithm, key_ops: ['verify'], ext: true }
-			: {
-					kty: 'EC',
-					crv: entry.crv,
-					x: entry.x,
-					y: entry.y,
+	const imported = await importVerificationKey(entry, algorithm);
+	if (!imported.ok) return imported;
+	const suitable = checkJwsVerificationKey(imported.value, algorithm);
+	return suitable.ok ? imported : suitable;
+}
+
+async function importVerificationKey(
+	entry: SupportedJwkEntry,
+	algorithm: JwsAlgorithm,
+): Promise<JoseResult<CryptoKey, 'key_unsuitable' | 'unsupported_algorithm'>> {
+	if (entry.kind === 'akp') {
+		// Only pass the validated public fields to the runtime, never the original JWK.
+		const jwk = { kty: 'AKP', alg: algorithm, pub: entry.pub };
+		try {
+			return successResult(
+				await getCrypto().subtle.importKey('jwk', jwk, algorithm, false, ['verify']),
+			);
+		} catch (error) {
+			if (error instanceof Error && error.name === 'NotSupportedError') {
+				return joseFailure('unsupported_algorithm', 'WebCrypto cannot import this AKP key', {
 					alg: algorithm,
-					key_ops: ['verify'],
-					ext: true,
-				};
-	const imported = await importPublicJwk(
-		jwk,
-		profile.kind === 'rsa'
-			? { kind: 'rsa', scheme: 'pkcs1-v1_5', hash: profile.hash }
-			: { kind: 'ecdsa', curve: profile.curve },
-	);
-	if (!imported.ok) {
+				});
+			}
+			return joseFailure('key_unsuitable', 'The AKP key cannot be imported');
+		}
+	}
+	const profile = jwsAlgorithmProfile(algorithm);
+	const metadata = { alg: algorithm, key_ops: ['verify'], ext: true };
+	let imported: ImportKeyResult<CryptoKey> | undefined;
+	if (entry.kind === 'rsa' && profile.kind === 'rsa') {
+		imported = await importPublicJwk(
+			{ kty: 'RSA', n: entry.n, e: entry.e, ...metadata },
+			{ kind: 'rsa', scheme: 'pkcs1-v1_5', hash: profile.hash },
+		);
+	} else if (entry.kind === 'ec' && profile.kind === 'ec') {
+		imported = await importPublicJwk(
+			{ kty: 'EC', crv: entry.crv, x: entry.x, y: entry.y, ...metadata },
+			{ kind: 'ecdsa', curve: profile.curve },
+		);
+	}
+	if (!imported?.ok) {
 		return joseFailure('key_unsuitable', 'The JWK cannot be imported', {
 			...(entry.kid === undefined ? {} : { kid: entry.kid }),
 		});
 	}
-	const suitable = checkJwsVerificationKey(imported.value, algorithm);
-	return suitable.ok ? successResult(imported.value) : suitable;
+	return successResult(imported.value);
 }
 
 /** Cache identity includes the admitted algorithm, which binds the RSA import hash. */
 export function jwkEntryCacheKey(entry: SupportedJwkEntry, algorithm: JwsAlgorithm): string {
+	if (entry.kind === 'akp') return `${algorithm}.akp.${entry.pub}`;
 	return entry.kind === 'rsa'
 		? `${algorithm}.rsa.${entry.n}.${entry.e}`
 		: `${algorithm}.ec.${entry.crv}.${entry.x}.${entry.y}`;
@@ -440,7 +497,7 @@ export function jwkEntryCacheKey(entry: SupportedJwkEntry, algorithm: JwsAlgorit
  * @see https://micro509.kjanat.dev/guide/jose-cache for application-owned raw JWKS caches.
  */
 export function createJwksKeyResolver(jwks: Jwks): JwsKeyResolver {
-	const imported = new Map<string, Promise<JoseResult<CryptoKey, 'key_unsuitable'>>>();
+	const imported = new Map<string, ReturnType<typeof importJwkEntry>>();
 	return async (request) => {
 		const selected = selectJwk(jwks, {
 			algorithm: request.algorithm,

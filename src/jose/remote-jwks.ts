@@ -86,7 +86,7 @@ type FetchFailureCode = 'jwks_unavailable' | 'jwks_malformed';
 interface Snapshot {
 	readonly jwks: Jwks;
 	readonly expiresAt: number;
-	readonly imported: Map<string, Promise<JoseResult<CryptoKey, 'key_unsuitable'>>>;
+	readonly imported: Map<string, ReturnType<typeof importJwkEntry>>;
 }
 
 type RefreshOutcome =
@@ -373,7 +373,7 @@ async function fetchJwks(
 }
 
 function carryOver(fetched: Fetched, previous: Snapshot | undefined): Snapshot {
-	const imported = new Map<string, Promise<JoseResult<CryptoKey, 'key_unsuitable'>>>();
+	const imported = new Map<string, ReturnType<typeof importJwkEntry>>();
 	for (const entry of fetched.jwks.keys) {
 		if (entry.kind === 'unsupported') continue;
 		for (const algorithm of JWS_ALGORITHMS) {
@@ -528,7 +528,7 @@ export function createRemoteJwksKeyResolver(config: RemoteJwksConfig): JwsKeyRes
 		current: Snapshot,
 		entry: SupportedJwkEntry,
 		algorithm: JwsAlgorithm,
-	): Promise<JoseResult<CryptoKey, 'key_unsuitable'>> {
+	): ReturnType<typeof importJwkEntry> {
 		const key = jwkEntryCacheKey(entry, algorithm);
 		const cached = current.imported.get(key);
 		if (cached !== undefined) return await cached;

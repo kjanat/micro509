@@ -98,6 +98,9 @@ PKI.
 - **Revocation:** create and process CRLs and OCSP requests and responses
 - **Keys and signatures:** import, export, and generate RSA, ECDSA, and
   Ed25519 keys, plus signing and verification of detached data
+- [`micro509/jose`](https://micro509.kjanat.dev/guide/jose) signs and verifies
+  compact JWS and JWT with RSA, ECDSA and, where WebCrypto supports it,
+  ML-DSA. Local and remote JWKS resolvers accept public AKP keys.
 - **PKCS workflows:** PKCS#7 SignedData and password-protected PFX/PKCS#12
 - **PEM and DER:** encode, decode, and parse common formats
 

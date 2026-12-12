@@ -8,8 +8,9 @@ outline: [2, 3]
 Replacing jose? Start with [Migrate from jose](./jose-migration.md) for the
 implemented profiles, policy differences and executable migration checks.
 
-Use `micro509/jose` to sign JWTs with RS256, RS384, RS512, ES256 and ES384 and verify their signatures, issuer,
-audience and expiry. Verification accepts a public `CryptoKey`, a local JWK Set
+Use `micro509/jose` to sign JWTs with RSA, ECDSA or [ML-DSA](#use-ml-dsa)
+and verify their signatures, issuer, audience and expiry.
+Verification accepts a public `CryptoKey`, a local JWK Set
 (JWKS), or a resolver that fetches an issuer's JWKS.
 
 For encrypted payloads, see [compact JWE](./jose-jwe.md).
@@ -211,6 +212,7 @@ inspect the code and details. In an application, handle the relevant category:
 | `issuer_mismatch`, `audience_mismatch`, `token_type_mismatch`   | Reject a token for a different issuer, application or token profile.           |
 | `invalid_signature`, malformed-token codes                      | Reject the token.                                                              |
 | `key_not_found`, `key_unsuitable`, `ambiguous_key`              | Check the issuer's key publication and your key-selection configuration.       |
+| `unsupported_algorithm`                                         | Check the runtime's native support for the requested operation.                |
 | `jwks_unavailable`, `jwks_malformed`, `aborted`                 | Handle the key-source failure or cancellation. Verification has not succeeded. |
 | `invalid_options`                                               | Fix your application's verification settings.                                  |
 
@@ -370,7 +372,7 @@ console.log('Verified:', result.ok);
 
 </LiveCode>
 
-Local and remote JWKS resolvers select RSA or EC keys by the admitted algorithm,
+Local and remote JWKS resolvers select RSA, EC or AKP keys by the admitted algorithm,
 `kid`, `alg`, `use` and `key_ops`. EC JWKs need `crv` and full-width `x` and `y`;
 compressed points are unsupported. Off-curve points are excluded before ambiguity
 checks. Resolvers keep imports separate for each
@@ -381,9 +383,69 @@ An incompatible key yields `key_unsuitable`, a refused algorithm yields
 `algorithm_not_allowed`, and a failed signature yields `invalid_signature`.
 Signing input errors throw coded `ResultError`s as documented above.
 
+## Use ML-DSA
+
+Use a runtime with [native ML-DSA support](../reference/runtimes.md#ml-dsa-in-jose).
+Generate or import the signing key with WebCrypto and pass its private
+`CryptoKey` to `signCompactJws` or `signJwt`. Each algorithm uses pure ML-DSA
+with an empty context over the original JWS signing input
+([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964.html)).
+
+| Algorithm | Public key bytes | Signature bytes |
+| --------- | ---------------: | --------------: |
+| ML-DSA-44 |             1312 |            2420 |
+| ML-DSA-65 |             1952 |            3309 |
+| ML-DSA-87 |             2592 |            4627 |
+
+Publish only the public JWK. It needs `kty: 'AKP'`, the exact `alg` and a
+canonical unpadded base64url `pub`. A key carrying `priv` is never selected.
+The resolver imports a non-extractable key with only the `verify` usage.
+
+<LiveCode data-output="deterministic">
+
+```ts
+import {
+  createJwksKeyResolver,
+  signCompactJws,
+  validateJwks,
+  verifyCompactJws,
+} from 'micro509/jose';
+
+const algorithm = 'ML-DSA-65';
+const keys = await crypto.subtle.generateKey(algorithm, false, [
+  'sign',
+  'verify',
+]);
+if (!('privateKey' in keys)) throw new Error('Expected a key pair');
+const publicJwk = await crypto.subtle.exportKey('jwk', keys.publicKey);
+const set = validateJwks({ keys: [publicJwk] });
+if (!set.ok) throw new Error(set.code);
+const token = await signCompactJws({
+  algorithm,
+  privateKey: keys.privateKey,
+  payload: new TextEncoder().encode('Order 42'),
+});
+const result = await verifyCompactJws(token, {
+  algorithms: [algorithm],
+  key: createJwksKeyResolver(set.value),
+  tokenType: { absent: true },
+});
+if (!result.ok) throw new Error(result.code);
+console.log(new TextDecoder().decode(result.value.payload));
+```
+
+</LiveCode>
+
+The parser allows up to 5,120 signature bytes by default for the three ML-DSA
+algorithms. Other algorithms and encrypted JWE keys keep the 1,024-byte bound.
+An explicit `limits.maxSignatureBytes` applies to every algorithm. The token
+limit remains 32,768 characters. Check the size limits of your HTTP headers
+and cookies before deploying these larger signatures.
+
 ## Supported formats
 
-The module implements compact JWS and JWT with RS256/384/512 and ES256/384. JWE, JSON JWS serialization, nested JWTs, detached or unencoded
+The module implements compact JWS, signed JWT and [compact JWE](./jose-jwe.md).
+JSON JWS serialization, nested JWTs, detached or unencoded
 payloads, critical-header extensions and other signature algorithms are unsupported.
 Parsing checks canonical base64url, UTF-8, duplicate JSON members and size/depth
 limits. Configure these bounds through [`JoseLimits`](../api/jose.md).
