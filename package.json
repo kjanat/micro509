@@ -40,6 +40,10 @@
 			"types": "./dist/der.d.ts",
 			"default": "./dist/der.js"
 		},
+		"./experimental": {
+			"types": "./dist/experimental.d.ts",
+			"default": "./dist/experimental.js"
+		},
 		"./jose": {
 			"types": "./dist/jose.d.ts",
 			"default": "./dist/jose.js"

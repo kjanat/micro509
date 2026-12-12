@@ -169,8 +169,8 @@ extensions: ${parsed.extensions
 ## Extract FOWL alternate certificates
 
 A FOWL certificate can carry several issuer signatures for the same subject
-and public key. The experimental `extractAlternateCertificates` API in
-`micro509/x509` implements extraction for
+and public key. The `extractAlternateCertificates` API in
+`micro509/experimental` implements extraction for
 [the individual Internet-Draft, revision 03](https://www.ietf.org/archive/id/draft-davidben-lamps-turducken-certs-03.html#section-5).
 The wire identifiers may change in later drafts.
 
@@ -182,11 +182,9 @@ See the [IETF test vector notice](https://github.com/kjanat/micro509/blob/master
 <LiveCode data-output="deterministic">
 
 ```ts
+import { extractAlternateCertificates } from 'micro509/experimental';
 import { unwrap } from 'micro509/result';
-import {
-  extractAlternateCertificates,
-  parseCertificatePem,
-} from 'micro509/x509';
+import { parseCertificatePem } from 'micro509/x509';
 
 const response = await fetch(
   new URL('../fixtures/fowl-03.pem', import.meta.url),

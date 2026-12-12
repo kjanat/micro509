@@ -41,18 +41,6 @@ Returned by `deriveArgon2` from `micro509/kdf`.
 | `malformed`      | Input is not a valid DER or PEM X.509 certificate                                                                                                       |
 | `unsupported`    | A TeletexString name value holds an octet outside the X.690 §8.23.5.2 initial state, which micro509 does not decode                                     |
 
-### ExtractAlternateCertificatesErrorCode
-
-| Code              | Meaning                                                                                         |
-| ----------------- | ----------------------------------------------------------------------------------------------- |
-| `invalid_options` | Invalid candidate limit, byte budget or issuer-extension OID list                               |
-| `limit_exceeded`  | A decoding limit or the shared extraction budget was exceeded. No partial results are returned. |
-| `malformed`       | The outer certificate or its embedded SCT list has invalid framing or encoding                  |
-| `unsupported`     | A certificate contains a value micro509 cannot decode, as in `ParseCertificateErrorCode`        |
-
-An individually malformed or policy-forbidden alternate is skipped. See
-[FOWL extraction](../guide/certificates.md#extract-fowl-alternate-certificates).
-
 ### ParseCertificateSigningRequestErrorCode
 
 | Code             | Meaning                                                                                                                                                 |
@@ -157,6 +145,20 @@ An individually malformed or policy-forbidden alternate is skipped. See
 | `policy_mappings_empty`                                 | Mappings list is empty                                                                                                                                                     |
 | `reserved_policy_qualifier_oid`                         | Custom qualifier uses a reserved qualifier OID                                                                                                                             |
 | `smtp_utf8_mailbox_ascii_local_part`                    | ASCII Local-part must use rfc822Name ([RFC 9598 §3][rfc9598-section-3])                                                                                                    |
+
+## micro509/experimental
+
+### ExtractAlternateCertificatesErrorCode
+
+| Code              | Meaning                                                                                         |
+| ----------------- | ----------------------------------------------------------------------------------------------- |
+| `invalid_options` | Invalid candidate limit, byte budget or issuer-extension OID list                               |
+| `limit_exceeded`  | A decoding limit or the shared extraction budget was exceeded. No partial results are returned. |
+| `malformed`       | The outer certificate or its embedded SCT list has invalid framing or encoding                  |
+| `unsupported`     | A certificate contains a value micro509 cannot decode, as in `ParseCertificateErrorCode`        |
+
+An individually malformed or policy-forbidden alternate is skipped. See
+[FOWL extraction](../guide/certificates.md#extract-fowl-alternate-certificates).
 
 ## micro509/verify
 

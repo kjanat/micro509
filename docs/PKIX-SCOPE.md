@@ -145,7 +145,7 @@ Current conformance evidence:
 
 ### Experimental alternate certificate extraction
 
-`micro509/x509` exposes opt-in, bounded extraction for
+`micro509/experimental` exposes opt-in, bounded extraction for
 [draft-davidben-lamps-turducken-certs-03 §§4–5](https://www.ietf.org/archive/id/draft-davidben-lamps-turducken-certs-03.html#section-4).
 [The extraction suite](../test/fowl.test.ts) checks the published Appendix B
 vectors byte for byte. This individual draft may change. The extractor

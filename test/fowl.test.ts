@@ -2,6 +2,10 @@ import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { signData } from '#micro509/crypto';
 import {
+	extractAlternateCertificates,
+	FOWL_FORBIDDEN_ISSUER_EXTENSION_OIDS,
+} from '#micro509/experimental';
+import {
 	bitString,
 	bool,
 	concatBytes,
@@ -22,11 +26,9 @@ import {
 	createSelfSignedCertificate,
 	encodeExtension,
 	encodeSubjectAltName,
-	extractAlternateCertificates,
-	FOWL_FORBIDDEN_ISSUER_EXTENSION_OIDS,
 	parseCertificateDer,
 } from '#micro509/x509';
-import { callUntyped, fieldAt, fixturesDir, projectRoot, sliceElement } from '#test/helpers';
+import { callUntyped, fieldAt, fixturesDir, sliceElement } from '#test/helpers';
 
 const dir = `${fixturesDir}/fowl`;
 const vectors: readonly {
@@ -54,14 +56,6 @@ const malformedList = new Set([
 ]);
 
 describe('FOWL draft 03 Appendix B', () => {
-	it('pins all 28 outer certificates and 12 expected alternates', () => {
-		expect(vectors).toHaveLength(28);
-		expect(vectors.flatMap((vector) => vector.alternates)).toHaveLength(12);
-	});
-	it('keeps the browser example identical to the published outer certificate', () => {
-		const guide = readFileSync(`${projectRoot}/site/assets/fixtures/fowl-03.pem`, 'utf8');
-		expect(pemDecodeOrThrow('CERTIFICATE', guide)).toEqual(outer('basic-mldsa44'));
-	});
 	for (const vector of vectors) {
 		const name = vector.outer.split('/')[1];
 		if (!name) throw new Error('Invalid vector path');

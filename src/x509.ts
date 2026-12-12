@@ -101,16 +101,6 @@ export {
 } from '#micro509/x509/fingerprint';
 
 export type {
-	ExtractAlternateCertificatesErrorCode,
-	ExtractAlternateCertificatesOptions,
-	ExtractAlternateCertificatesResult,
-} from '#micro509/x509/fowl';
-export {
-	extractAlternateCertificates,
-	FOWL_FORBIDDEN_ISSUER_EXTENSION_OIDS,
-} from '#micro509/x509/fowl';
-
-export type {
 	NameAttribute,
 	NameEncoderErrorCode,
 	NameFieldKey,
