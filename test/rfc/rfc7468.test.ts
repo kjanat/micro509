@@ -73,14 +73,12 @@ import {
 	readDerSequenceOrThrow,
 	toHex,
 } from '#micro509/der';
-import { parseGeneralNames } from '#micro509/internal/x509/general-name';
-import { parseDistinguishedNameDer } from '#micro509/x509/parse';
-import {
-	createSyntheticPkcs7SignedData,
-	expectRejectedErrorCode,
-	FAR_FUTURE_NEXT_UPDATE,
-	rfcDir,
-} from '#test/helpers';
+import { parseGeneralNames } from '#micro509/x509/names/general';
+import { parseDistinguishedNameDer } from '#micro509/x509/names/read';
+import { rfcDir } from '#test/helpers';
+import { expectRejectedErrorCode } from '#test/helpers/assertions';
+import { createSyntheticPkcs7SignedData } from '#test/helpers/cms';
+import { FAR_FUTURE_NEXT_UPDATE } from '#test/helpers/revocation';
 
 const rfc = await Bun.file(`${rfcDir}/rfc7468.txt`).text();
 

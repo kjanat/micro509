@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { OIDS } from '#micro509/internal/asn1/oids';
-import { compareNameAttributeValue, prepareNameCompareString } from '#micro509/internal/shared/dn';
+import { compareNameAttributeValue, prepareNameCompareString } from '#micro509/x509/names/compare';
 
 const SOFT_HYPHEN = String.fromCodePoint(0x00ad);
 const ZWSP = String.fromCodePoint(0x200b);

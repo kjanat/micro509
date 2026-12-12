@@ -3,23 +3,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { liveCodeBlocks } from '@micro509/vitepress-doc-examples/blocks';
 import { projectRoot } from '#test/helpers';
 
 const guideDir = path.join(projectRoot, 'site/guide');
 const scratchDir = path.join(projectRoot, 'node_modules/.cache/guide-examples');
-
-function liveCodeBlocks(markdown: string): readonly { code: string; deterministic: boolean }[] {
-	const blocks: { code: string; deterministic: boolean }[] = [];
-	for (const live of markdown.matchAll(/<LiveCode([^>]*)>([\s\S]*?)<\/LiveCode>/g)) {
-		const deterministic = /\bdata-output="deterministic"/.test(live[1] ?? '');
-		const body = live[2] ?? '';
-		for (const fence of body.matchAll(/```ts\n([\s\S]*?)```/g)) {
-			const code = fence[1];
-			if (code !== undefined) blocks.push({ code, deterministic });
-		}
-	}
-	return blocks;
-}
 
 /** Resolve published package imports and site fixture URLs against local inputs. */
 function rewriteExampleSource(code: string): string {

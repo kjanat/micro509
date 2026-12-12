@@ -8,22 +8,14 @@
  * @module micro509/revocation
  */
 
-export type {
-	CertificateRevocationStatus,
-	CheckChainRevocationInput,
-	CheckChainRevocationResult,
-	CheckChainRevocationValue,
-	OcspResponseSource,
-	RevocationExecutionError,
-	RevocationIndeterminateReason,
-	RevocationParseError,
-	RevocationPolicy,
-	RevocationProcessingError,
-	RevocationSource,
-	TrustedOcspResponder,
-} from '#micro509/revocation/chain';
-export { checkChainRevocation, REVOCATION_INDETERMINATE_REASONS } from '#micro509/revocation/chain';
-
+export { checkCertificateRevocation } from '#micro509/revocation/certificate';
+export { checkChainRevocation } from '#micro509/revocation/chain';
+export {
+	validateCertificateRevocationList,
+	verifyCertificateRevocationListSignature,
+} from '#micro509/revocation/crl/authenticate';
+export type { CrlEncoderErrorCode } from '#micro509/revocation/crl/issue';
+export { createCertificateRevocationList } from '#micro509/revocation/crl/issue';
 export type {
 	CertificateRevocationListMaterial,
 	CheckCertificateRevocationAgainstCrlErrorCode,
@@ -37,7 +29,6 @@ export type {
 	CreateCertificateRevocationListInput,
 	CrlApplicabilityFailureReason,
 	CrlCertificateSource,
-	CrlEncoderErrorCode,
 	CrlSource,
 	ParseCertificateRevocationListErrorCode,
 	ParseCertificateRevocationListFailure,
@@ -56,20 +47,67 @@ export type {
 	VerifyCertificateRevocationListSignatureFailure,
 	VerifyCertificateRevocationListSignatureOptions,
 	VerifyCertificateRevocationListSignatureResult,
-} from '#micro509/revocation/crl';
+} from '#micro509/revocation/crl/model';
 export {
-	checkCertificateRevocationAgainstCrl,
-	createCertificateRevocationList,
-	isCertificateRevoked,
 	parseCertificateRevocationListDer,
 	parseCertificateRevocationListDerOrThrow,
 	parseCertificateRevocationListPem,
 	parseCertificateRevocationListPemOrThrow,
-	revocationReasonFromCode,
-	validateCertificateRevocationList,
-	verifyCertificateRevocationListSignature,
-} from '#micro509/revocation/crl';
-
+} from '#micro509/revocation/crl/read';
+export { revocationReasonFromCode } from '#micro509/revocation/crl/reasons';
+export {
+	checkCertificateRevocationAgainstCrl,
+	isCertificateRevoked,
+} from '#micro509/revocation/crl/status';
+export type {
+	ConfiguredOcspResponder,
+	ConfiguredOcspResponderCertificate,
+	OcspResponderCandidate,
+	OcspResponderSource,
+	ResolveOcspResponderCandidatesInput,
+} from '#micro509/revocation/discovery';
+export {
+	getCertificateOcspResponderUris,
+	resolveOcspResponderCandidates,
+} from '#micro509/revocation/discovery';
+export { hasOcspNoCheckExtension } from '#micro509/revocation/exemptions';
+export type {
+	CertificateRevocationStatus,
+	CheckCertificateRevocationErrorCode,
+	CheckCertificateRevocationFailureDetails,
+	CheckCertificateRevocationInput,
+	CheckCertificateRevocationResult,
+	CheckCertificateRevocationValue,
+	CheckChainRevocationInput,
+	CheckChainRevocationResult,
+	CheckChainRevocationValue,
+	OcspResponseSource,
+	RevocationCertificateSource,
+	RevocationCheckGoodValue,
+	RevocationCheckIndeterminateValue,
+	RevocationCheckRevokedValue,
+	RevocationCheckSkippedValue,
+	RevocationCrlEvidenceInput,
+	RevocationEvidenceInput,
+	RevocationEvidenceKind,
+	RevocationExecutionError,
+	RevocationIndeterminateEvidence,
+	RevocationIndeterminateReason,
+	RevocationIndeterminateReasonCode,
+	RevocationOcspEvidenceInput,
+	RevocationParseError,
+	RevocationPolicy,
+	RevocationProcessingError,
+	RevocationSkipReason,
+	RevocationSource,
+	RevocationStatus,
+	TrustedOcspResponder,
+} from '#micro509/revocation/model';
+export {
+	REVOCATION_INDETERMINATE_REASON_CODES,
+	REVOCATION_INDETERMINATE_REASONS,
+} from '#micro509/revocation/model';
+export { createOcspRequest, createOcspResponse } from '#micro509/revocation/ocsp/issue';
 export type {
 	CreateOcspCertStatusInput,
 	CreateOcspRequestInput,
@@ -97,7 +135,6 @@ export type {
 	ParseOcspResponseErrorCode,
 	ParseOcspResponseFailure,
 	ParseOcspResponseResult,
-	RevocationSkipReason,
 	ValidateOcspResponseErrorCode,
 	ValidateOcspResponseFailure,
 	ValidateOcspResponseInput,
@@ -105,64 +142,28 @@ export type {
 	VerifyOcspResponseSignatureFailure,
 	VerifyOcspResponseSignatureOptions,
 	VerifyOcspResponseSignatureResult,
-} from '#micro509/revocation/ocsp';
+} from '#micro509/revocation/ocsp/model';
 export {
-	createOcspRequest,
-	createOcspResponse,
-	hasOcspNoCheckExtension,
 	parseOcspRequestDer,
 	parseOcspRequestDerOrThrow,
 	parseOcspRequestPem,
 	parseOcspRequestPemOrThrow,
+} from '#micro509/revocation/ocsp/request';
+export {
 	parseOcspResponseDer,
 	parseOcspResponseDerOrThrow,
 	parseOcspResponsePem,
 	parseOcspResponsePemOrThrow,
-	validateOcspResponse,
-	verifyOcspResponseSignature,
-} from '#micro509/revocation/ocsp';
-
-export type {
-	CheckCertificateRevocationErrorCode,
-	CheckCertificateRevocationFailureDetails,
-	CheckCertificateRevocationInput,
-	CheckCertificateRevocationResult,
-	CheckCertificateRevocationValue,
-	ConfiguredOcspResponder,
-	ConfiguredOcspResponderCertificate,
-	OcspResponderCandidate,
-	OcspResponderSource,
-	ResolveOcspResponderCandidatesInput,
-	RevocationCertificateSource,
-	RevocationCheckGoodValue,
-	RevocationCheckIndeterminateValue,
-	RevocationCheckRevokedValue,
-	RevocationCheckSkippedValue,
-	RevocationCrlEvidenceInput,
-	RevocationEvidenceInput,
-	RevocationEvidenceKind,
-	RevocationIndeterminateEvidence,
-	RevocationIndeterminateReasonCode,
-	RevocationOcspEvidenceInput,
-	RevocationStatus,
-} from '#micro509/revocation/revocation';
-export {
-	checkCertificateRevocation,
-	getCertificateOcspResponderUris,
-	REVOCATION_INDETERMINATE_REASON_CODES,
-	resolveOcspResponderCandidates,
-} from '#micro509/revocation/revocation';
-
+} from '#micro509/revocation/ocsp/response';
+export { verifyOcspResponseSignature } from '#micro509/revocation/ocsp/signature';
+export { validateOcspResponse } from '#micro509/revocation/ocsp/validate';
 export type {
 	IssuingDistributionPoint,
 	IssuingDistributionPointBase,
 	IssuingDistributionPointForAttributeCerts,
 	IssuingDistributionPointForCaCerts,
 	IssuingDistributionPointForUserCerts,
-} from '#micro509/x509/extensions';
-
-export type {
 	ParsedIssuingDistributionPoint,
 	ParsedIssuingDistributionPointBase,
 	ParsedIssuingDistributionPointScope,
-} from '#micro509/x509/parse';
+} from '#micro509/x509/extensions/model';

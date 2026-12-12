@@ -43,25 +43,27 @@ import { OIDS } from '#micro509/internal/asn1/oids';
 import {
 	createNameConstraintValidationState,
 	evaluateNameConstraints,
-} from '#micro509/internal/verify/name-constraints-engine';
+} from '#micro509/verify/path/constraints';
 import { encodeSubjectAltName } from '#micro509/x509';
-import type { ParsedNameConstraintForm } from '#micro509/x509/extensions';
-import { parseNameConstraints } from '#micro509/x509/parse';
+import { parseNameConstraints } from '#micro509/x509/extensions/constraints';
+import type { ParsedNameConstraintForm } from '#micro509/x509/extensions/model';
+import { callUntyped } from '#test/helpers/assertions';
+import { sliceElement } from '#test/helpers/der';
+import { issueChain } from '#test/helpers/issuance';
+import {
+	importRsaPrivateKeyWithScheme,
+	replaceCertificateSignatureAlgorithm,
+	rewriteCertificateSignatureAsRsaPss,
+} from '#test/helpers/rsa-pss';
 import {
 	appendCertificateExtensions,
-	callUntyped,
 	createCertificateWithRawExtensions,
 	createSelfSignedCertificateWithRawExtensions,
-	importRsaPrivateKeyWithScheme,
-	issueChain,
 	legacyMailboxNameConstraints,
 	reissueSelfSignedCertificateWithName,
 	replaceCertificateExtension,
-	replaceCertificateSignatureAlgorithm,
-	rewriteCertificateSignatureAsRsaPss,
 	rewriteCertificateSubject,
-	sliceElement,
-} from '#test/helpers';
+} from '#test/helpers/x509';
 
 const UPN_TYPE_ID = '1.3.6.1.4.1.311.20.2.3';
 

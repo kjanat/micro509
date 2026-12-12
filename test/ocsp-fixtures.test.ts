@@ -34,13 +34,10 @@ import {
 	getSignatureAlgorithm,
 	signBytes,
 } from '#micro509/internal/crypto/signing';
-import {
-	FAR_FUTURE_NEXT_UPDATE,
-	hexToBytes,
-	OCSP_NOCHECK_EXTENSION,
-	replaceCertificateExtension,
-	withRevokedEntryReasonCode,
-} from '#test/helpers';
+import { withRevokedEntryReasonCode } from '#test/helpers/crl';
+import { hexToBytes } from '#test/helpers/der';
+import { FAR_FUTURE_NEXT_UPDATE, OCSP_NOCHECK_EXTENSION } from '#test/helpers/revocation';
+import { replaceCertificateExtension } from '#test/helpers/x509';
 
 interface FixtureResponderInput {
 	readonly commonName: string;

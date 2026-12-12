@@ -19,7 +19,7 @@ import {
 	verifyCertificateChain,
 } from '#micro509';
 import { parsePkcs12MacData } from '#micro509/pkcs';
-import { expectRejectedWith } from '#test/helpers';
+import { expectRejectedWith } from '#test/helpers/assertions';
 
 const garbage = new Uint8Array([0x30, 0x03, 0x02]);
 

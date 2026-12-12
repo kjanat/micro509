@@ -18,7 +18,9 @@ import {
 } from '#micro509';
 import { generateKeyPair } from '#micro509/keys';
 import { subjectPublicKeyInfoFingerprint } from '#micro509/x509';
-import { expectRejectedWith, issueChain, OCSP_NOCHECK_EXTENSION } from '#test/helpers';
+import { expectRejectedWith } from '#test/helpers/assertions';
+import { issueChain } from '#test/helpers/issuance';
+import { OCSP_NOCHECK_EXTENSION } from '#test/helpers/revocation';
 
 const validity = {
 	notBefore: new Date('2020-01-01T00:00:00.000Z'),

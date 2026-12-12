@@ -8,151 +8,30 @@
 
 import { ecdsaSignatureDerToRaw, signData, verifySignatureWithKey } from '#micro509/crypto/crypto';
 import { toArrayBuffer } from '#micro509/internal/asn1/asn1';
-import type { Sha2Digest } from '#micro509/internal/crypto/digests';
-import { DIGESTS } from '#micro509/internal/crypto/digests';
-import { ML_DSA } from '#micro509/internal/crypto/ml-dsa';
 import { ecdsaSignatureBytes, PRIME_EC_CURVES } from '#micro509/internal/crypto/prime-ec';
-import { RSA_ALGORITHMS, validRsaPublicExponent } from '#micro509/internal/crypto/rsa';
-import { getCrypto, keyHashName } from '#micro509/internal/crypto/webcrypto';
-import { base64UrlDecode, base64UrlEncode } from '#micro509/internal/jose/base64url';
-import { RSA_JWA } from '#micro509/internal/jose/rsa';
-import type { JsonObject, JsonValue } from '#micro509/internal/jose/strict-json';
-import { isJsonArray, isJsonObject, parseStrictJson } from '#micro509/internal/jose/strict-json';
+import { getCrypto } from '#micro509/internal/crypto/webcrypto';
+import { base64UrlDecode, base64UrlEncode } from '#micro509/jose/codecs/base64url';
+import type { JsonObject, JsonValue } from '#micro509/jose/codecs/strict-json';
+import { isJsonArray } from '#micro509/jose/codecs/strict-json';
+import type { JoseLimits, ResolvedJoseLimits } from '#micro509/jose/compact';
+import { decodeJsonObject, resolveJoseLimits } from '#micro509/jose/compact';
 import type {
 	JoseErrorDetails,
-	JoseErrorResult,
 	JoseResult,
 	JwsParseErrorCode,
 	KeyResolutionErrorCode,
 	VerifyJwsErrorCode,
 } from '#micro509/jose/errors';
 import { joseFailure } from '#micro509/jose/errors';
+import type { JwsAlgorithm, JwsAlgorithmProfile, MlDsaAlgorithm } from '#micro509/jose/jws-profile';
+import {
+	checkJwsKey,
+	checkJwsVerificationKey,
+	isMlDsaAlgorithm,
+	JWS_ALGORITHMS,
+	jwsAlgorithmProfile,
+} from '#micro509/jose/jws-profile';
 import { successResult, throwMicro509Error } from '#micro509/result/result';
-
-/** ML-DSA parameter sets recognized in JWS and AKP keys. */
-export type MlDsaAlgorithm = 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87';
-
-// RFC 9964 §§4–5. JOSE uses pure ML-DSA with an empty context, without an ASN.1 wrapper.
-const ML_DSA_ALGORITHMS: readonly MlDsaAlgorithm[] = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'];
-
-/** Whether the exact, case-sensitive algorithm identifies an implemented ML-DSA profile. */
-export function isMlDsaAlgorithm(algorithm: string): algorithm is MlDsaAlgorithm {
-	return ML_DSA_ALGORITHMS.some((name) => name === algorithm);
-}
-
-/** Signature algorithms this module signs and verifies when available in WebCrypto. */
-export type JwsAlgorithm = 'RS256' | 'RS384' | 'RS512' | 'ES256' | 'ES384' | MlDsaAlgorithm;
-
-/** Every {@linkcode JwsAlgorithm}. */
-export const JWS_ALGORITHMS: readonly JwsAlgorithm[] = [
-	'RS256',
-	'RS384',
-	'RS512',
-	'ES256',
-	'ES384',
-	...ML_DSA_ALGORITHMS,
-];
-
-/** Smallest RSA modulus RS256 accepts (RFC 7518 §3.3). */
-export const MIN_RS256_MODULUS_BITS = 2048;
-
-/** Smallest RSA modulus accepted by any implemented RSA JWS algorithm (RFC 7518 §3.3). */
-export const MIN_JWS_RSA_MODULUS_BITS: number = MIN_RS256_MODULUS_BITS;
-
-type JwsAlgorithmProfile =
-	| { readonly kind: 'akp'; readonly publicKeyBytes: number; readonly signatureBytes: number }
-	| {
-			readonly kind: 'rsa';
-			readonly scheme: 'pkcs1-v1_5';
-			readonly hash: Sha2Digest['name'];
-			readonly oid: string;
-	  }
-	| { readonly kind: 'ec'; readonly curve: 'P-256' | 'P-384'; readonly oid: string };
-
-const EC_PROFILES = {
-	ES256: { kind: 'ec', curve: 'P-256', oid: DIGESTS['SHA-256'].ecdsaOid },
-	ES384: { kind: 'ec', curve: 'P-384', oid: DIGESTS['SHA-384'].ecdsaOid },
-} as const;
-
-/** The exact key and signature profile for an admitted JWS algorithm. */
-export function jwsAlgorithmProfile(algorithm: JwsAlgorithm): JwsAlgorithmProfile {
-	if (isMlDsaAlgorithm(algorithm)) return { kind: 'akp', ...ML_DSA[algorithm] };
-	// RFC 7518 pins both the curve and the hash, independently of other signers' defaults.
-	if (algorithm === 'ES256' || algorithm === 'ES384') return EC_PROFILES[algorithm];
-	const { scheme, hash } = RSA_JWA[algorithm];
-	return { kind: 'rsa', scheme, hash, oid: DIGESTS[hash].rsaOid };
-}
-
-/** Size and structure bounds enforced before any expensive parsing. */
-export interface JoseLimits {
-	/** Maximum compact serialization length in characters. Default `32768`. */
-	readonly maxTokenLength: number;
-	/** Maximum decoded protected header size in bytes. Default `4096`. */
-	readonly maxHeaderBytes: number;
-	/** Maximum decoded payload size in bytes. Default `16384`. */
-	readonly maxPayloadBytes: number;
-	/** Maximum decoded signature size in bytes. Defaults to 5120 for ML-DSA and 1024 otherwise. */
-	readonly maxSignatureBytes: number;
-	/** Maximum JSON nesting in the header and payload. Default `16`. */
-	readonly maxJsonDepth: number;
-	/** Maximum JSON values in the header or payload. Default `2048`. */
-	readonly maxJsonNodes: number;
-}
-
-/** Base limits. ML-DSA has a larger default only when `maxSignatureBytes` is omitted. */
-export const DEFAULT_JOSE_LIMITS: JoseLimits = {
-	maxTokenLength: 32_768,
-	maxHeaderBytes: 4096,
-	maxPayloadBytes: 16_384,
-	maxSignatureBytes: 1024,
-	maxJsonDepth: 16,
-	maxJsonNodes: 2048,
-};
-
-const LIMIT_NAMES = [
-	'maxTokenLength',
-	'maxHeaderBytes',
-	'maxPayloadBytes',
-	'maxSignatureBytes',
-	'maxJsonDepth',
-	'maxJsonNodes',
-] as const;
-
-interface ResolvedJoseLimits extends JoseLimits {
-	readonly maxMlDsaSignatureBytes: number;
-}
-
-/** Deepest JSON nesting any limit may allow; keeps the recursive parser inside the stack. */
-export const MAX_JSON_DEPTH_LIMIT = 64;
-
-/**
- * Resolves caller-supplied limit overrides against {@linkcode DEFAULT_JOSE_LIMITS}. An omitted or
- * `undefined` field takes its default; any other value must be a positive safe integer, and
- * `maxJsonDepth` may not exceed {@linkcode MAX_JSON_DEPTH_LIMIT}.
- */
-export function resolveJoseLimits(
-	overrides: Partial<JoseLimits> | undefined,
-): JoseResult<ResolvedJoseLimits, 'invalid_options'> {
-	if (overrides !== undefined && (typeof overrides !== 'object' || overrides === null)) {
-		return joseFailure('invalid_options', 'limits must be an object');
-	}
-	const resolved: { -readonly [Name in keyof JoseLimits]: JoseLimits[Name] } = {
-		...DEFAULT_JOSE_LIMITS,
-	};
-	// Keep the original bound on classical signatures, unknown algorithms and JWE encrypted keys.
-	let maxMlDsaSignatureBytes = 5120;
-	for (const name of LIMIT_NAMES) {
-		const value = overrides?.[name];
-		if (value === undefined) continue;
-		const ceiling = name === 'maxJsonDepth' ? MAX_JSON_DEPTH_LIMIT : Number.MAX_SAFE_INTEGER;
-		if (!Number.isSafeInteger(value) || value < 1 || value > ceiling) {
-			return joseFailure('invalid_options', `limits.${name} must be a positive safe integer`);
-		}
-		resolved[name] = value;
-		if (name === 'maxSignatureBytes') maxMlDsaSignatureBytes = value;
-	}
-	return successResult({ ...resolved, maxMlDsaSignatureBytes });
-}
 
 /** A protected header. Every member the token carried stays reachable through `members`. */
 export interface JwsHeader<TAlgorithm extends string = string> {
@@ -272,17 +151,9 @@ export type SignJoseErrorCode =
 	| 'invalid_claims';
 
 const textEncoder = new TextEncoder();
-const strictDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 function maxEncodedLength(decodedBytes: number): number {
 	return Math.ceil((decodedBytes * 4) / 3);
-}
-
-function parseFailure<TCode extends JwsParseErrorCode>(
-	code: TCode,
-	message: string,
-): JoseErrorResult<TCode> {
-	return joseFailure(code, message);
 }
 
 function decodeSegment(
@@ -291,44 +162,13 @@ function decodeSegment(
 	name: string,
 ): JoseResult<Uint8Array, JwsParseErrorCode> {
 	if (segment.length > maxEncodedLength(maxBytes)) {
-		return parseFailure('limit_exceeded', `JWS ${name} exceeds ${maxBytes} bytes`);
+		return joseFailure('limit_exceeded', `JWS ${name} exceeds ${maxBytes} bytes`);
 	}
 	const bytes = base64UrlDecode(segment);
 	if (bytes === undefined) {
-		return parseFailure('invalid_encoding', `JWS ${name} is not canonical base64url`);
+		return joseFailure('invalid_encoding', `JWS ${name} is not canonical base64url`);
 	}
 	return successResult(bytes);
-}
-
-/** Decodes UTF-8 strictly and parses it as a JSON object with no duplicate members. */
-export function decodeJsonObject<TCode extends 'invalid_header' | 'invalid_payload'>(
-	bytes: Uint8Array,
-	limits: JoseLimits,
-	name: string,
-	notObjectCode: TCode,
-	serialization: 'JWS' | 'JWE' = 'JWS',
-): JoseResult<
-	JsonObject,
-	TCode | 'invalid_utf8' | 'invalid_json' | 'duplicate_member' | 'limit_exceeded'
-> {
-	let text: string;
-	try {
-		text = strictDecoder.decode(bytes);
-	} catch {
-		return parseFailure('invalid_utf8', `${serialization} ${name} is not valid UTF-8`);
-	}
-	const parsed = parseStrictJson(text, {
-		maxDepth: limits.maxJsonDepth,
-		maxNodes: limits.maxJsonNodes,
-	});
-	if (!parsed.ok) {
-		return parseFailure(parsed.code, `${serialization} ${name}: ${parsed.message}`);
-	}
-	const value = parsed.value;
-	if (!isJsonObject(value)) {
-		return parseFailure(notObjectCode, `${serialization} ${name} is not a JSON object`);
-	}
-	return successResult(value);
 }
 
 function optionalString(
@@ -338,7 +178,7 @@ function optionalString(
 	if (!Object.hasOwn(members, name)) return successResult(undefined);
 	const value = members[name];
 	if (typeof value !== 'string') {
-		return parseFailure('invalid_header', `JWS header "${name}" is not a string`);
+		return joseFailure('invalid_header', `JWS header "${name}" is not a string`);
 	}
 	return successResult(value);
 }
@@ -347,15 +187,12 @@ function criticalNames(members: JsonObject): JoseResult<readonly string[], JwsPa
 	if (!Object.hasOwn(members, 'crit')) return successResult([]);
 	const crit: JsonValue | undefined = members.crit;
 	if (!isJsonArray(crit) || crit.length === 0) {
-		return parseFailure('invalid_header', 'JWS header "crit" is not a non-empty array');
+		return joseFailure('invalid_header', 'JWS header "crit" is not a non-empty array');
 	}
 	const names: string[] = [];
 	for (const entry of crit) {
 		if (typeof entry !== 'string' || names.includes(entry)) {
-			return parseFailure(
-				'invalid_header',
-				'JWS header "crit" holds a non-string or repeated name',
-			);
+			return joseFailure('invalid_header', 'JWS header "crit" holds a non-string or repeated name');
 		}
 		names.push(entry);
 	}
@@ -371,7 +208,7 @@ function parseHeader(
 	const members = object.value;
 	const alg = members.alg;
 	if (typeof alg !== 'string' || alg.length === 0) {
-		return parseFailure('invalid_header', 'JWS header "alg" is missing or not a string');
+		return joseFailure('invalid_header', 'JWS header "alg" is missing or not a string');
 	}
 	const typ = optionalString(members, 'typ');
 	if (!typ.ok) return typ;
@@ -382,13 +219,13 @@ function parseHeader(
 	const crit = criticalNames(members);
 	if (!crit.ok) return crit;
 	if (members.b64 === false || crit.value.includes('b64')) {
-		return parseFailure(
+		return joseFailure(
 			'unsupported_unencoded_payload',
 			'Unencoded and detached payloads (RFC 7797) are not supported',
 		);
 	}
 	if (Object.hasOwn(members, 'b64') && typeof members.b64 !== 'boolean') {
-		return parseFailure('invalid_header', 'JWS header "b64" is not a boolean');
+		return joseFailure('invalid_header', 'JWS header "b64" is not a boolean');
 	}
 	if (crit.value.length > 0) {
 		return joseFailure('unsupported_critical_header', 'JWS header lists critical extensions', {
@@ -428,10 +265,10 @@ export function parseJwsWithLimits(
 	bounds: ResolvedJoseLimits,
 ): JoseResult<UnverifiedJws, JwsParseErrorCode> {
 	if (typeof token !== 'string') {
-		return parseFailure('malformed_token', 'JWS token is not a string');
+		return joseFailure('malformed_token', 'JWS token is not a string');
 	}
 	if (token.length > bounds.maxTokenLength) {
-		return parseFailure('token_too_large', `JWS token exceeds ${bounds.maxTokenLength} characters`);
+		return joseFailure('token_too_large', `JWS token exceeds ${bounds.maxTokenLength} characters`);
 	}
 	const segments = token.split('.');
 	const [headerSegment, payloadSegment, signatureSegment] = segments;
@@ -442,7 +279,7 @@ export function parseJwsWithLimits(
 		signatureSegment === undefined ||
 		headerSegment.length === 0
 	) {
-		return parseFailure('malformed_token', 'JWS compact serialization needs three segments');
+		return joseFailure('malformed_token', 'JWS compact serialization needs three segments');
 	}
 	const headerBytes = decodeSegment(headerSegment, bounds.maxHeaderBytes, 'header');
 	if (!headerBytes.ok) return headerBytes;
@@ -529,84 +366,6 @@ function isAlgorithmAdmitted(
 	return (
 		admitted.includes(algorithm) && JWS_ALGORITHMS.some((supported) => supported === algorithm)
 	);
-}
-
-/** Checks key suitability and returns the signature width only when it depends on the RSA key. */
-export function checkJwsVerificationKey(
-	key: CryptoKey,
-	algorithm: JwsAlgorithm,
-): JoseResult<number | undefined, 'key_unsuitable'> {
-	return checkJwsKey(key, algorithm, 'public');
-}
-
-function checkJwsKey(
-	key: CryptoKey,
-	algorithm: JwsAlgorithm,
-	type: 'public' | 'private',
-): JoseResult<number | undefined, 'key_unsuitable'> {
-	try {
-		return inspectJwsKey(key, algorithm, type);
-	} catch {
-		return joseFailure('key_unsuitable', 'The key cannot be inspected');
-	}
-}
-
-function inspectJwsKey(
-	key: CryptoKey,
-	algorithm: JwsAlgorithm,
-	type: 'public' | 'private',
-): JoseResult<number | undefined, 'key_unsuitable'> {
-	const profile = jwsAlgorithmProfile(algorithm);
-	const usage = type === 'public' ? 'verify' : 'sign';
-	if (key.type !== type || !key.usages.includes(usage)) {
-		return joseFailure('key_unsuitable', `${algorithm} needs a ${type} key with ${usage} usage`);
-	}
-	const keyAlgorithm = key.algorithm;
-	if (profile.kind === 'akp') {
-		return keyAlgorithm.name === algorithm
-			? successResult(undefined)
-			: joseFailure('key_unsuitable', `${algorithm} needs a matching ML-DSA key`);
-	}
-	if (profile.kind === 'ec') {
-		if (
-			keyAlgorithm.name !== 'ECDSA' ||
-			!('namedCurve' in keyAlgorithm) ||
-			keyAlgorithm.namedCurve !== profile.curve
-		) {
-			return joseFailure('key_unsuitable', `${algorithm} needs an ECDSA ${profile.curve} key`);
-		}
-		return successResult(undefined);
-	}
-	if (
-		keyAlgorithm.name !== RSA_ALGORITHMS[profile.scheme] ||
-		keyHashName(keyAlgorithm) !== profile.hash
-	) {
-		return joseFailure(
-			'key_unsuitable',
-			`${algorithm} needs an ${RSA_ALGORITHMS[profile.scheme]} ${profile.hash} key`,
-		);
-	}
-	if (
-		!('modulusLength' in keyAlgorithm) ||
-		typeof keyAlgorithm.modulusLength !== 'number' ||
-		keyAlgorithm.modulusLength < MIN_JWS_RSA_MODULUS_BITS
-	) {
-		return joseFailure(
-			'key_unsuitable',
-			`${algorithm} needs an RSA modulus of at least ${MIN_JWS_RSA_MODULUS_BITS} bits`,
-		);
-	}
-	if (
-		!('publicExponent' in keyAlgorithm) ||
-		!(keyAlgorithm.publicExponent instanceof Uint8Array) ||
-		!validRsaPublicExponent(keyAlgorithm.publicExponent)
-	) {
-		return joseFailure(
-			'key_unsuitable',
-			`${algorithm} needs a valid odd RSA public exponent of at least 3`,
-		);
-	}
-	return successResult(Math.ceil(keyAlgorithm.modulusLength / 8));
 }
 
 /** Verification options validated once and copied, so later changes by the caller cannot alter a run. */

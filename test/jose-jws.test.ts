@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'bun:test';
-import { base64UrlEncode } from '#micro509/internal/jose/base64url';
 import type { VerifyJwsOptions } from '#micro509/jose';
 import {
 	DEFAULT_JOSE_LIMITS,
@@ -7,14 +6,10 @@ import {
 	signCompactJws,
 	verifyCompactJws,
 } from '#micro509/jose';
+import { base64UrlEncode } from '#micro509/jose/codecs/base64url';
 import { isResultError } from '#micro509/result';
-import {
-	base64UrlOfText,
-	callUntyped,
-	expectRejectedErrorCode,
-	joseTestKeys,
-	signRawRs256Token,
-} from '#test/helpers';
+import { callUntyped, expectRejectedErrorCode } from '#test/helpers/assertions';
+import { base64UrlOfText, joseTestKeys, signRawRs256Token } from '#test/helpers/jose';
 
 const [primary, secondary] = await joseTestKeys();
 const payload = new TextEncoder().encode('{"hello":"world"}');

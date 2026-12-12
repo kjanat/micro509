@@ -7,7 +7,8 @@ import {
 } from '#micro509';
 import { ia5Bytes, implicitPrimitiveContext, sequence } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
-import { createSelfSignedCertificateWithRawExtensions, flattenedText, rfcDir } from '#test/helpers';
+import { flattenedText, rfcDir } from '#test/helpers';
+import { createSelfSignedCertificateWithRawExtensions } from '#test/helpers/x509';
 
 const rfc9525 = await flattenedText(`${rfcDir}/rfc9525.txt`);
 

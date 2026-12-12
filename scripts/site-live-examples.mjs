@@ -8,15 +8,14 @@
  * @module
  */
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { chromium } from 'playwright';
-import { matchBlockedRequest } from './site-content-blocker.mjs';
 import { findExamplePages } from './site-live-examples-helpers.mjs';
+import { buildRoutes } from './site-live-server.mjs';
+import { withGuardedPage, withPage, withSession } from './site-live-session.mjs';
 
+/** @typedef {import('./site-live-session.mjs').GuardedPage} GuardedPage */
 /** @typedef {{version: string, route: string}} Version */
 
 /**
@@ -35,126 +34,6 @@ const DIST =
 	process.env.SITE_DIST === undefined
 		? path.resolve(import.meta.dirname, '..', 'site/.vitepress/dist')
 		: path.resolve(process.env.SITE_DIST);
-const HOST = '127.0.0.1';
-const EXAMPLE_TIMEOUT_MS = 60_000;
-
-/** @type {Record<string, string>} */
-const MIME_TYPES = {
-	'.css': 'text/css; charset=utf-8',
-	'.html': 'text/html; charset=utf-8',
-	'.ico': 'image/x-icon',
-	'.jpeg': 'image/jpeg',
-	'.jpg': 'image/jpeg',
-	'.js': 'text/javascript; charset=utf-8',
-	'.json': 'application/json; charset=utf-8',
-	'.map': 'application/json; charset=utf-8',
-	'.mjs': 'text/javascript; charset=utf-8',
-	'.png': 'image/png',
-	'.svg': 'image/svg+xml',
-	'.txt': 'text/plain; charset=utf-8',
-	'.wasm': 'application/wasm',
-	'.webmanifest': 'application/manifest+json',
-	'.webp': 'image/webp',
-	'.woff2': 'font/woff2',
-};
-
-/**
- * @returns {Map<string, string>}
- */
-function buildRoutes() {
-	/** @type {Map<string, string>} */
-	const files = new Map();
-
-	/** @param {string} directory */
-	function walk(directory) {
-		for (const entry of readdirSync(directory, { withFileTypes: true })) {
-			const file = path.join(directory, entry.name);
-
-			if (entry.isDirectory()) {
-				walk(file);
-				continue;
-			}
-
-			const relative = path.relative(DIST, file).split(path.sep).join('/');
-			files.set(`/${relative}`, file);
-		}
-	}
-
-	walk(DIST);
-
-	const routes = new Map(files);
-
-	for (const [route, file] of files) {
-		if (route.endsWith('/index.html')) {
-			routes.set(route.slice(0, -'index.html'.length), file);
-			routes.set(route.slice(0, -'/index.html'.length) || '/', file);
-		}
-
-		if (route.endsWith('.html')) {
-			const extensionless = route.slice(0, -'.html'.length);
-			if (!routes.has(extensionless)) routes.set(extensionless, file);
-		}
-	}
-
-	return routes;
-}
-
-/**
- * Capture requests that violate browser expectations for every page mode.
- * Matching blocker requests are aborted so the actual example exercises that
- * condition; all requested URLs are checked before execution and on completion.
- *
- * @param {import('playwright').Page} page
- * @param {string} baseUrl
- */
-async function installNetworkGuard(page, baseUrl) {
-	/** @type {string[]} */
-	const failures = [];
-	/** @type {string[]} */
-	const imported = [];
-	page.on('request', (request) => {
-		const url = request.url();
-		const parsed = new URL(url);
-		if (/^https?:$/.test(parsed.protocol) && parsed.origin !== baseUrl) imported.push(url);
-		const documentUrl = requestDocumentUrl(request, page, baseUrl);
-		const rule = matchBlockedRequest(url, documentUrl, request.resourceType());
-		if (rule !== undefined) failures.push(`${url} (matches ${rule})`);
-	});
-	page.on('requestfailed', (request) => {
-		failures.push(
-			`${request.url()} (request failed: ${request.failure()?.errorText ?? 'unknown'})`,
-		);
-	});
-	page.on('response', (response) => {
-		if (response.status() >= 400) failures.push(`${response.url()} (HTTP ${response.status()})`);
-	});
-	await page.route('**/*', async (intercepted) => {
-		const url = intercepted.request().url();
-		const request = intercepted.request();
-		const documentUrl = requestDocumentUrl(request, page, baseUrl);
-		if (matchBlockedRequest(url, documentUrl, request.resourceType()) !== undefined) {
-			await intercepted.abort('blockedbyclient');
-		} else {
-			await intercepted.continue();
-		}
-	});
-
-	return { failures, imported };
-}
-
-/**
- * @param {import('playwright').Request} request
- * @param {import('playwright').Page} page
- * @param {string} fallback
- */
-function requestDocumentUrl(request, page, fallback) {
-	if (request.isNavigationRequest()) return request.url();
-	try {
-		return request.frame().url() || page.url() || fallback;
-	} catch {
-		return page.url() || fallback;
-	}
-}
 
 /** @param {string[]} failures @param {number} errorCount @param {string} output */
 function resultFailure(failures, errorCount, output) {
@@ -187,105 +66,88 @@ async function hydrationFailure(blocks, count, expectedBlocks) {
  * Run every LiveCode block on one page; a block that errors, prints nothing,
  * or never settles fails.
  *
- * @param {import('playwright').Browser} browser
- * @param {string} baseUrl
+ * @param {GuardedPage} session
  * @param {{route: string, expectedBlocks: number}} pageInfo
  * @returns {Promise<Result[]>}
  */
-async function runAllBlocks(browser, baseUrl, { route, expectedBlocks }) {
-	const context = await browser.newContext({
-		baseURL: baseUrl,
-		serviceWorkers: 'block',
-	});
-	const page = await context.newPage();
-
-	page.setDefaultTimeout(EXAMPLE_TIMEOUT_MS);
-	page.setDefaultNavigationTimeout(EXAMPLE_TIMEOUT_MS);
-
-	const { failures, imported } = await installNetworkGuard(page, baseUrl);
+async function runAllBlocks({ page, failures, imported }, { route, expectedBlocks }) {
 	/** @type {Result[]} */
 	const results = [];
 
-	try {
-		await page.goto(route, { waitUntil: 'domcontentloaded' });
-		await page.waitForFunction(() => {
-			const app = document.querySelector('#app');
-			return app !== null && '__vue_app__' in app;
-		});
+	await page.goto(route, { waitUntil: 'domcontentloaded' });
+	await page.waitForFunction(() => {
+		const app = document.querySelector('#app');
+		return app !== null && '__vue_app__' in app;
+	});
 
-		const blocks = page.locator('.live-code');
-		const count = await blocks.count();
-		const hydration = await hydrationFailure(blocks, count, expectedBlocks);
-		if (hydration !== '') {
-			return [
-				{ version: route, source: '', output: '', failed: true, why: hydration, ms: 0, imported },
-			];
-		}
-
-		for (let index = 0; index < count; index += 1) {
-			const label = `${route}#${index}`;
-			const block = blocks.nth(index);
-			const button = block.locator('.live-code-btn').first();
-			const outputBlock = block.locator('.live-code-pre').first();
-
-			let source = '';
-			let output = '';
-			let started;
-
-			try {
-				for (const details of await block.locator('xpath=ancestor::details').all()) {
-					if ((await details.getAttribute('open')) === null) {
-						await details.locator(':scope > summary').click();
-					}
-				}
-				await block.scrollIntoViewIfNeeded();
-				source = ((await block.locator('pre code').first().textContent()) ?? '').trim();
-
-				started = performance.now();
-				await button.click();
-				await outputBlock.waitFor({ state: 'visible' });
-				await page.waitForFunction(
-					({ index: nth }) =>
-						!document
-							.querySelectorAll('.live-code')
-							[nth]?.querySelector('.live-code-btn')
-							?.textContent?.includes('Running'),
-					{ index },
-				);
-
-				const ms = Math.round(performance.now() - started);
-				output = ((await outputBlock.textContent()) ?? '').trim();
-
-				const why = resultFailure(failures, await block.locator('.live-code-err').count(), output);
-
-				results.push({ version: label, source, output, failed: why !== '', why, ms, imported });
-			} catch (error) {
-				results.push({
-					version: label,
-					source,
-					output,
-					failed: true,
-					why: String(error).split('\n')[0] || 'threw',
-					ms: started === undefined ? 0 : Math.round(performance.now() - started),
-					imported,
-				});
-			}
-		}
-
-		await page.waitForLoadState('networkidle');
-		if (failures.length > 0) {
-			for (const result of results) {
-				result.failed = true;
-				result.why = failures.join(', ');
-			}
-		}
-
-		return results;
-	} finally {
-		await context.close().catch((error) => {
-			console.warn(`[live-examples] ${route}: failed to close context: ${error}`);
-		});
+	const blocks = page.locator('.live-code');
+	const count = await blocks.count();
+	const hydration = await hydrationFailure(blocks, count, expectedBlocks);
+	if (hydration !== '') {
+		return [
+			{ version: route, source: '', output: '', failed: true, why: hydration, ms: 0, imported },
+		];
 	}
+
+	for (let index = 0; index < count; index += 1) {
+		const label = `${route}#${index}`;
+		const block = blocks.nth(index);
+		const button = block.locator('.live-code-btn').first();
+		const outputBlock = block.locator('.live-code-pre').first();
+
+		let source = '';
+		let output = '';
+		let started;
+
+		try {
+			for (const details of await block.locator('xpath=ancestor::details').all()) {
+				if ((await details.getAttribute('open')) === null) {
+					await details.locator(':scope > summary').click();
+				}
+			}
+			await block.scrollIntoViewIfNeeded();
+			source = ((await block.locator('pre code').first().textContent()) ?? '').trim();
+
+			started = performance.now();
+			await button.click();
+			await outputBlock.waitFor({ state: 'visible' });
+			await page.waitForFunction(
+				({ index: nth }) =>
+					!document
+						.querySelectorAll('.live-code')
+						[nth]?.querySelector('.live-code-btn')
+						?.textContent?.includes('Running'),
+				{ index },
+			);
+
+			const ms = Math.round(performance.now() - started);
+			output = ((await outputBlock.textContent()) ?? '').trim();
+
+			const why = resultFailure(failures, await block.locator('.live-code-err').count(), output);
+
+			results.push({ version: label, source, output, failed: why !== '', why, ms, imported });
+		} catch (error) {
+			results.push({
+				version: label,
+				source,
+				output,
+				failed: true,
+				why: String(error).split('\n')[0] || 'threw',
+				ms: started === undefined ? 0 : Math.round(performance.now() - started),
+				imported,
+			});
+		}
+	}
+
+	await page.waitForLoadState('networkidle');
+	if (failures.length > 0) {
+		for (const result of results) {
+			result.failed = true;
+			result.why = failures.join(', ');
+		}
+	}
+
+	return results;
 }
 
 /**
@@ -312,84 +174,15 @@ function hostsOf(urls) {
 }
 
 /**
- * crypto.subtle requires a secure context; loopback addresses qualify.
- *
- * @param {Map<string, string>} routes
- */
-async function startServer(routes) {
-	const server = createServer((request, response) => {
-		let route;
-
-		try {
-			route = decodeURIComponent(new URL(request.url ?? '/', `http://${HOST}`).pathname);
-		} catch {
-			response.writeHead(400).end('bad request');
-			return;
-		}
-
-		const file = routes.get(route);
-
-		if (file === undefined) {
-			response.writeHead(404).end('not found');
-			return;
-		}
-
-		response.writeHead(200, {
-			'content-type': MIME_TYPES[path.extname(file)] ?? 'application/octet-stream',
-		});
-		response.end(readFileSync(file));
-	});
-
-	server.listen(0, HOST);
-	await once(server, 'listening');
-
-	const address = server.address();
-
-	if (address === null || typeof address === 'string') {
-		throw new Error('[live-examples] server started without a TCP port');
-	}
-
-	return {
-		server,
-		baseUrl: `http://${HOST}:${address.port}`,
-	};
-}
-
-/**
- * @param {import('node:http').Server} server
- */
-async function closeServer(server) {
-	if (!server.listening) return;
-
-	await new Promise((resolve, reject) => {
-		server.close((error) => {
-			if (error) reject(error);
-			else resolve(undefined);
-		});
-	});
-}
-
-/**
  * Switching to an immutable snapshot loads its own document and import map.
  * Exercise the real switcher and check that its example imports that release.
  *
- * @param {import('playwright').Browser} browser
- * @param {string} baseUrl
+ * @param {GuardedPage} session
  * @param {Version} target
  * @returns {Promise<Result>}
  */
-async function runAfterVersionSwitch(browser, baseUrl, { version, route }) {
+async function runAfterVersionSwitch({ page, failures, imported }, { version, route }) {
 	const label = `switch:${version}`;
-	const context = await browser.newContext({
-		baseURL: baseUrl,
-		serviceWorkers: 'block',
-	});
-	const page = await context.newPage();
-
-	page.setDefaultTimeout(EXAMPLE_TIMEOUT_MS);
-	page.setDefaultNavigationTimeout(EXAMPLE_TIMEOUT_MS);
-
-	const { failures, imported } = await installNetworkGuard(page, baseUrl);
 	let source = '';
 	let output = '';
 	let started;
@@ -463,87 +256,48 @@ async function runAfterVersionSwitch(browser, baseUrl, { version, route }) {
 			ms: started === undefined ? 0 : Math.round(performance.now() - started),
 			imported,
 		};
-	} finally {
-		await context.close().catch((error) => {
-			console.warn(`[live-examples] ${label}: failed to close context: ${error}`);
-		});
 	}
-}
-
-/**
- * @param {import('playwright').Browser} browser
- * @param {import('node:http').Server} server
- */
-function createTeardown(browser, server) {
-	/** @type {Promise<void> | undefined} */
-	let pending;
-
-	return () =>
-		(pending ??= (async () => {
-			await browser.close().catch((error) => {
-				console.warn(`[live-examples] failed to close browser: ${error}`);
-			});
-
-			await closeServer(server).catch((error) => {
-				console.warn(`[live-examples] failed to close server: ${error}`);
-			});
-		})());
 }
 
 /** Prove the browser route actually aborts and reports a matching module request.
- * @param {import('playwright').Browser} browser
- * @param {string} baseUrl
+ * @param {GuardedPage} session
  */
-async function verifyBlockerInterception(browser, baseUrl) {
-	const context = await browser.newContext({ serviceWorkers: 'block' });
-	try {
-		const page = await context.newPage();
-		const { failures } = await installNetworkGuard(page, baseUrl);
-		await page.goto(baseUrl, { waitUntil: 'networkidle' });
-		const blockedUrl = `${baseUrl}/fingerprint.js`;
-		const failed = page.waitForEvent('requestfailed', {
-			predicate: (request) => request.url() === blockedUrl,
-			timeout: 10_000,
-		});
-		await assert.rejects(page.addScriptTag({ url: blockedUrl, type: 'module' }));
-		const request = await failed;
-		assert.match(request.failure()?.errorText ?? '', /ERR_BLOCKED_BY_CLIENT/);
-		assert.ok(
-			failures.some((failure) => failure.includes(`${blockedUrl} (matches /fingerprint.js^`)),
-		);
-		console.log('[live-examples] content-blocker interception verified');
-	} finally {
-		await context.close();
-	}
+async function verifyBlockerInterception({ page, baseUrl, failures }) {
+	await page.goto(baseUrl, { waitUntil: 'networkidle' });
+	const blockedUrl = `${baseUrl}/fingerprint.js`;
+	const failed = page.waitForEvent('requestfailed', {
+		predicate: (request) => request.url() === blockedUrl,
+		timeout: 10_000,
+	});
+	await assert.rejects(page.addScriptTag({ url: blockedUrl, type: 'module' }));
+	const request = await failed;
+	assert.match(request.failure()?.errorText ?? '', /ERR_BLOCKED_BY_CLIENT/);
+	assert.ok(
+		failures.some((failure) => failure.includes(`${blockedUrl} (matches /fingerprint.js^`)),
+	);
+	console.log('[live-examples] content-blocker interception verified');
 }
 
 /** Exercise generated symbol links and the serialized client-side search callback.
- * @param {import('playwright').Browser} browser
- * @param {string} baseUrl
+ * @param {import('playwright').Page} page
  * @param {string} prefix
  */
-async function verifyApiNavigation(browser, baseUrl, prefix) {
-	const context = await browser.newContext({ baseURL: baseUrl });
-	try {
-		const page = await context.newPage();
-		/** @type {string[]} */
-		const errors = [];
-		page.on('pageerror', (error) => errors.push(error.message));
-		await page.goto(`${prefix}api/x509`, { waitUntil: 'networkidle' });
-		await page.locator(`.vp-doc a[href="${prefix}api/type/SubjectAltName"]`).first().click();
-		await page.waitForURL(`**${prefix}api/type/SubjectAltName`);
-		await page.locator('.vp-doc h1').filter({ hasText: 'SubjectAltName' }).waitFor();
-		await page.locator('.VPNavBarSearch button').click();
-		await page.locator('.VPLocalSearchBox input').fill('createCertificate');
-		const result = page.locator('.VPLocalSearchBox .result').first();
-		await result.waitFor({ state: 'visible' });
-		const href = await result.getAttribute('href');
-		assert.ok(href?.startsWith(prefix), `search result escaped ${prefix}: ${href}`);
-		assert.deepEqual(errors, []);
-		console.log(`[live-examples] symbol navigation and search verified at ${prefix}`);
-	} finally {
-		await context.close();
-	}
+async function verifyApiNavigation(page, prefix) {
+	/** @type {string[]} */
+	const errors = [];
+	page.on('pageerror', (error) => errors.push(error.message));
+	await page.goto(`${prefix}api/x509`, { waitUntil: 'networkidle' });
+	await page.locator(`.vp-doc a[href="${prefix}api/type/SubjectAltName"]`).first().click();
+	await page.waitForURL(`**${prefix}api/type/SubjectAltName`);
+	await page.locator('.vp-doc h1').filter({ hasText: 'SubjectAltName' }).waitFor();
+	await page.locator('.VPNavBarSearch button').click();
+	await page.locator('.VPLocalSearchBox input').fill('createCertificate');
+	const result = page.locator('.VPLocalSearchBox .result').first();
+	await result.waitFor({ state: 'visible' });
+	const href = await result.getAttribute('href');
+	assert.ok(href?.startsWith(prefix), `search result escaped ${prefix}: ${href}`);
+	assert.deepEqual(errors, []);
+	console.log(`[live-examples] symbol navigation and search verified at ${prefix}`);
 }
 
 /**
@@ -585,39 +339,10 @@ async function main() {
 		throw new Error(`[live-examples] no built site at ${DIST} — run \`run site:build\` first`);
 	}
 
-	const routes = buildRoutes();
+	const routes = buildRoutes(DIST);
 	const pages = findExamplePages(routes, (file) => readFileSync(file, 'utf8'));
 	if (pages.length === 0)
 		throw new Error('[live-examples] the built site contains no SSR LiveCode examples');
-	const { server, baseUrl } = await startServer(routes);
-
-	let browser;
-
-	try {
-		browser = await chromium.launch();
-	} catch (error) {
-		await closeServer(server);
-		throw error;
-	}
-
-	const teardown = createTeardown(browser, server);
-	const signalHandlers = new Map();
-
-	/** @type {Array<[NodeJS.Signals, number]>} */
-	const signals = [
-		['SIGINT', 130],
-		['SIGTERM', 143],
-	];
-
-	for (const [signal, exitCode] of signals) {
-		const handler = () => {
-			console.log(`\n[live-examples] ${signal} — shutting down`);
-			void teardown().finally(() => process.exit(exitCode));
-		};
-
-		signalHandlers.set(signal, handler);
-		process.once(signal, handler);
-	}
 
 	/** @type {Result[]} */
 	const results = [];
@@ -636,31 +361,35 @@ async function main() {
 		);
 	}
 
-	try {
-		await verifyBlockerInterception(browser, baseUrl);
-		if (routes.has('/next/api/x509')) await verifyApiNavigation(browser, baseUrl, '/next/');
-		else if (routes.has('/api/x509')) await verifyApiNavigation(browser, baseUrl, '/');
+	const baseUrl = await withSession(routes, async (session) => {
+		await withGuardedPage(session, verifyBlockerInterception);
+		const prefix = ['/next/', '/'].find((base) => routes.has(`${base}api/x509`));
+		if (prefix !== undefined) await withPage(session, (page) => verifyApiNavigation(page, prefix));
 		for (const pageInfo of pages) {
-			for (const result of await runAllBlocks(browser, baseUrl, pageInfo)) report(result);
+			const runs = await withGuardedPage(
+				session,
+				(page) => runAllBlocks(page, pageInfo),
+				pageInfo.route,
+			);
+			for (const result of runs) report(result);
 		}
 
 		const navigable = pages.find(
 			({ version, route }) => /^v\d/.test(version) && route.endsWith('/guide/getting-started'),
 		);
 		if (navigable !== undefined && routes.has('/guide/getting-started')) {
-			report(await runAfterVersionSwitch(browser, baseUrl, navigable));
+			const switched = await withGuardedPage(
+				session,
+				(page) => runAfterVersionSwitch(page, navigable),
+				`switch:${navigable.version}`,
+			);
+			report(switched);
 		}
 
 		const count = results.length;
 		const label = count === 1 ? 'example run' : 'example runs';
 		console.log(`\n[live-examples] ${count} ${label}:\n`);
-	} finally {
-		for (const [signal, handler] of signalHandlers) {
-			process.off(signal, handler);
-		}
-
-		await teardown();
-	}
+	});
 
 	printSuccessfulOutputs(
 		results.filter(

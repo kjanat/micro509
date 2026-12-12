@@ -14,7 +14,8 @@ checks against OpenSSL.
 test/
 ├── *.test.ts              # feature suites
 ├── rfc/*.test.ts          # per-RFC conformance suites, fixtures read from docs/rfc/
-├── helpers.ts             # shared DER/cert builders and fixture utilities
+├── helpers.ts             # paths and file utilities
+├── helpers/              # DER mutations, domain fixtures and assertions
 ├── oracles/openssl.ts     # normalized OpenSSL wrapper
 ├── oracles/dsa.ts         # FIPS 186-4 DSA verifier for signatureVerifiers tests
 ├── oracles/parameter-signature.ts # test-only signature algorithm keyed by its key parameters
@@ -26,7 +27,7 @@ test/
 
 | Task                       | File                                                       | Notes                                                                                                          |
 | -------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Shared helpers             | `helpers.ts`                                               | common DER helpers and synthetic builders                                                                      |
+| Shared helpers             | `helpers/`                                                 | common DER helpers and synthetic builders                                                                      |
 | Chain validation coverage  | `verify.test.ts`                                           | largest spec-like suite                                                                                        |
 | CRL coverage               | `crl.test.ts`, `revocation.test.ts`                        | direct CRL semantics and orchestration                                                                         |
 | OCSP coverage              | `ocsp.test.ts`, `ocsp-fixtures.test.ts`                    | parser/validator plus focused fixtures                                                                         |
@@ -52,7 +53,7 @@ test/
 - Assert typed result objects and error codes, not human-readable strings.
 - Internal imports through `#micro509/internal/*` are acceptable when validating low-level
   invariants.
-- Shared helpers belong in `helpers.ts`; OpenSSL process wrappers belong in `oracles/`.
+- Import fixtures directly from `#test/helpers/*`. Keep process probes in `oracles/`.
 - A suite under `rfc/` reads its fixtures out of `docs/rfc/` via `rfcDir` rather than
   inlining them, nests `describe` blocks by RFC section, and quotes the sentence each
   assertion encodes. Check an example is a real block before relying on it: RFC 5915
@@ -62,7 +63,7 @@ test/
   anywhere in `flattenedText(file)`, so refreshing the vendored copy does not
   break the test.
 - Gate OpenSSL differential suites with the shared `openSslAvailable` and
-  `differentialEnabled` values from `helpers.ts`.
+  `differentialEnabled` values from `oracles/openssl-availability.ts`.
 - Differential tests compare normalized semantics only, never exact CLI stderr/stdout.
 - OpenSSL oracle constraints: compare normalized verdicts only; restrict OCSP to issuer-signed responses and CRLs to complete direct CRLs.
 - PKITS cases run at fixed `2011-04-15T00:00:00Z`; do not casually change harness time.

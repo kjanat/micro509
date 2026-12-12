@@ -62,24 +62,28 @@ import {
 	describeSignatureAlgorithm,
 } from '#micro509/internal/crypto/algorithm-names';
 import { buildCertificateExtensions, encodeKeyUsage } from '#micro509/x509';
+import { rfcDir } from '#test/helpers';
 import {
 	buildErrorCode,
-	childAt,
-	constructedChildren,
-	createSelfSignedCertificateWithRawExtensions,
 	expectBuildErrorCode,
 	expectRejectedErrorCode,
-	FAR_FUTURE_NEXT_UPDATE,
+} from '#test/helpers/assertions';
+import {
+	childAt,
+	constructedChildren,
 	fieldAt,
 	hexToBytes,
-	legacyMailboxNameConstraints,
 	littleEndianInteger,
-	replaceCsrSignatureAlgorithm,
-	rfcDir,
 	sliceElement,
 	withAlgorithmOid,
 	withSignatureValue,
-} from '#test/helpers';
+} from '#test/helpers/der';
+import { FAR_FUTURE_NEXT_UPDATE } from '#test/helpers/revocation';
+import { replaceCsrSignatureAlgorithm } from '#test/helpers/rsa-pss';
+import {
+	createSelfSignedCertificateWithRawExtensions,
+	legacyMailboxNameConstraints,
+} from '#test/helpers/x509';
 
 const lines = (await Bun.file(`${rfcDir}/rfc8410.txt`).text()).split('\n');
 

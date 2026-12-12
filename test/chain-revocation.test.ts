@@ -16,19 +16,11 @@ import {
 	verifyCertificateChain,
 } from '#micro509';
 import { explicitContext, octetString, sequence, tlv, utcTime } from '#micro509/internal/asn1/der';
-import {
-	addRevokedEntryCertificateIssuers,
-	childAt,
-	constructedChildren,
-	expectRejectedWith,
-	FAR_FUTURE_NEXT_UPDATE,
-	fieldAt,
-	hexToBytes,
-	OCSP_NOCHECK_EXTENSION,
-	rewriteCertificateSubject,
-	sliceElement,
-	withRevokedEntryReasonCode,
-} from '#test/helpers';
+import { expectRejectedWith } from '#test/helpers/assertions';
+import { addRevokedEntryCertificateIssuers, withRevokedEntryReasonCode } from '#test/helpers/crl';
+import { childAt, constructedChildren, fieldAt, hexToBytes, sliceElement } from '#test/helpers/der';
+import { FAR_FUTURE_NEXT_UPDATE, OCSP_NOCHECK_EXTENSION } from '#test/helpers/revocation';
+import { rewriteCertificateSubject } from '#test/helpers/x509';
 
 async function loadPkitsCert(name: string) {
 	const der = await readFile(new URL(`./fixtures/pkits/certs/${name}.crt`, import.meta.url));

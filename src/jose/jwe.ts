@@ -2,15 +2,15 @@
 
 import { RSA_ALGORITHMS, validRsaPublicExponent } from '#micro509/internal/crypto/rsa';
 import { getCrypto, keyHashName } from '#micro509/internal/crypto/webcrypto';
-import { base64UrlDecode, base64UrlEncode } from '#micro509/internal/jose/base64url';
-import { snapshotJsonData } from '#micro509/internal/jose/json-data';
-import { RSA_JWA } from '#micro509/internal/jose/rsa';
-import type { JsonObject } from '#micro509/internal/jose/strict-json';
-import { isJsonArray, isJsonObject } from '#micro509/internal/jose/strict-json';
+import { base64UrlDecode, base64UrlEncode } from '#micro509/jose/codecs/base64url';
+import { snapshotJsonData } from '#micro509/jose/codecs/json-data';
+import type { JsonObject } from '#micro509/jose/codecs/strict-json';
+import { isJsonArray, isJsonObject } from '#micro509/jose/codecs/strict-json';
+import type { JoseLimits } from '#micro509/jose/compact';
+import { decodeJsonObject, resolveJoseLimits } from '#micro509/jose/compact';
 import type { JoseResult, JweErrorCode } from '#micro509/jose/errors';
 import { joseFailure } from '#micro509/jose/errors';
-import type { JoseLimits } from '#micro509/jose/jws';
-import { decodeJsonObject, resolveJoseLimits } from '#micro509/jose/jws';
+import { RSA_JWA } from '#micro509/jose/jwa';
 import { rethrowIfInvariant, successResult } from '#micro509/result/result';
 
 /** Implemented key-management algorithm; SHA-512 and MGF1-SHA-512 with empty OAEP label. */

@@ -265,7 +265,11 @@ export function renderBlocks(blocks: readonly Block[], dedent: number): readonly
 }
 
 export function renderBody(blocks: readonly Block[], dedent: number): readonly string[] {
-	return renderBlocks(blocks, dedent).flatMap((block, index) =>
+	return renderedLines(renderBlocks(blocks, dedent));
+}
+
+export function renderedLines(blocks: readonly RenderedBlock[]): readonly string[] {
+	return blocks.flatMap((block, index) =>
 		index === 0 ? block.text.split('\n') : ['', ...block.text.split('\n')],
 	);
 }

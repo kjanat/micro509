@@ -6,8 +6,10 @@
  * @module
  */
 
-import type { JsonObject } from '#micro509/internal/jose/strict-json';
-import { isJsonArray } from '#micro509/internal/jose/strict-json';
+import type { JsonObject } from '#micro509/jose/codecs/strict-json';
+import { isJsonArray } from '#micro509/jose/codecs/strict-json';
+import type { JoseLimits } from '#micro509/jose/compact';
+import { decodeJsonObject, resolveJoseLimits } from '#micro509/jose/compact';
 import type {
 	JoseErrorResult,
 	JoseResult,
@@ -15,24 +17,16 @@ import type {
 	VerifyJwtErrorCode,
 } from '#micro509/jose/errors';
 import { joseFailure } from '#micro509/jose/errors';
-import type {
-	JoseLimits,
-	JwsAlgorithm,
-	JwsHeader,
-	SignJwsInput,
-	Unchecked,
-	VerifyJwsOptions,
-} from '#micro509/jose/jws';
+import type { JwsHeader, SignJwsInput, Unchecked, VerifyJwsOptions } from '#micro509/jose/jws';
 import {
-	decodeJsonObject,
 	isUncheckedPolicy,
 	mediaTypeKey,
 	parseJwsWithLimits,
 	prepareVerify,
-	resolveJoseLimits,
 	signCompactJws,
 	verifyPrepared,
 } from '#micro509/jose/jws';
+import type { JwsAlgorithm } from '#micro509/jose/jws-profile';
 import { successResult, throwMicro509Error } from '#micro509/result/result';
 
 /** Largest clock tolerance {@linkcode JwtClaimsPolicy.clockToleranceSeconds} accepts. */

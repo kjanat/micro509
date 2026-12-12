@@ -36,15 +36,10 @@ import {
 	createSelfSignedCertificate,
 	parseCertificateDer,
 } from '#micro509/x509';
-import {
-	callUntyped,
-	expectRejectedErrorCode,
-	hexToBytes,
-	issueChain,
-	OCSP_NOCHECK_EXTENSION,
-	sliceElement,
-	withSignatureValue,
-} from '#test/helpers';
+import { callUntyped, expectRejectedErrorCode } from '#test/helpers/assertions';
+import { hexToBytes, sliceElement, withSignatureValue } from '#test/helpers/der';
+import { issueChain } from '#test/helpers/issuance';
+import { OCSP_NOCHECK_EXTENSION } from '#test/helpers/revocation';
 import { DSA_WITH_SHA1, DSA_WITH_SHA256, dsaSignatureVerifiers } from '#test/oracles/dsa';
 import type { ParameterKey } from '#test/oracles/parameter-signature';
 import {

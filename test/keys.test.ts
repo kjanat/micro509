@@ -60,9 +60,9 @@ import {
 	tlv,
 } from '#micro509/internal/asn1/der';
 import { md5 } from '#micro509/internal/crypto/hash';
-import { encodePbes2AlgorithmIdentifier, encryptPbes2 } from '#micro509/internal/crypto/pbes2';
+import { encodePbes2AlgorithmIdentifier, encryptPbes2 } from '#micro509/internal/password/pbes2';
 import { base64Encode } from '#micro509/internal/shared/base64';
-import { hexToBytes } from '#test/helpers';
+import { hexToBytes } from '#test/helpers/der';
 import * as legacyOaep from './fixtures/rsa-oaep-sha1.mjs';
 
 /** Minimal shape every `import*` Result satisfies, success or failure. */

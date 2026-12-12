@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isHistoricalTag } from '../packages/vitepress-versioned-docs/src/releases.mjs';
 
 /**
  * Return one canonical route for every built HTML file containing LiveCode
@@ -47,6 +48,6 @@ function canonicalRoute(route) {
 function versionForRoute(route) {
 	const first = route.split('/')[1];
 	if (first === 'next') return 'next';
-	if (first !== undefined && /^v\d+\.\d+\.\d+$/.test(first)) return first;
+	if (isHistoricalTag(first)) return first;
 	return '(latest)';
 }

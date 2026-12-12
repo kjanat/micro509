@@ -5,106 +5,142 @@
  * {@linkcode importPkcs8Pem}, or protect an exported key with
  * {@linkcode exportEncryptedPkcs8Pem}.
  *
+ * Supports RSA (PKCS#1v1.5, PSS, and OAEP), ECDSA (P-256, P-384, P-521), and Ed25519 keys.
+ * Generated and imported WebCrypto keys are extractable by default. To import a
+ * non-extractable private key, pass `{ extractable: false }` to
+ * {@linkcode importPrivateKeyPem} or {@linkcode importPrivateKeyPemOrThrow}.
+ *
+ * @example
+ * ```ts
+ * import { unwrap } from 'micro509';
+ * import { generateKeyPair, exportSpkiPem, importSpkiPem } from 'micro509/keys';
+ *
+ * // Generate and export
+ * const keys = await generateKeyPair({ kind: 'ecdsa', curve: 'P-256' });
+ * const publicPem = await exportSpkiPem(keys.publicKey);
+ *
+ * // Import — Result-returning; unwrap() throws on failure
+ * const publicKey = unwrap(await importSpkiPem(publicPem, { kind: 'ecdsa', curve: 'P-256' }));
+ * ```
+ *
  * @module micro509/keys
  */
 
+export type { EcNamedCurve } from '#micro509/internal/crypto/prime-ec';
+export type { KdfLimitOptions } from '#micro509/internal/password/budget';
 export type {
-	DecryptRsaOaepErrorCode,
-	DecryptRsaOaepFailure,
-	DecryptRsaOaepResult,
+	Pbes2EncryptionOptions,
+	Pbes2EncryptionScheme,
+	Pbes2Parameters,
+	Pbes2Prf,
+} from '#micro509/internal/password/pbes2';
+export { parsePbes2AlgorithmIdentifier } from '#micro509/internal/password/pbes2';
+export type {
 	EcKeyAlgorithmInput,
-	EcNamedCurve,
 	Ed25519KeyAlgorithmInput,
-	EncryptedPkcs8Options,
-	EncryptRsaOaepErrorCode,
-	EncryptRsaOaepFailure,
-	EncryptRsaOaepResult,
 	ImportEcKeyInput,
 	ImportEd25519KeyInput,
-	ImportEncryptedKeyErrorCode,
-	ImportEncryptedKeyFailure,
-	ImportEncryptedKeyOptions,
-	ImportEncryptedKeyResult,
+	ImportRsaKeyInput,
+	KeyAlgorithmInput,
+	PrivateKeyImportInput,
+	PublicKeyImportInput,
+	RsaHash,
+	RsaKeyAlgorithmInput,
+	RsaScheme,
+	RsaSignatureScheme,
+} from '#micro509/keys/algorithms';
+export { derivePublicKey } from '#micro509/keys/derive';
+export type { KeyPairMaterial } from '#micro509/keys/generate';
+export { exportBinaryBase64, generateKeyPair } from '#micro509/keys/generate';
+export type {
 	ImportKeyErrorCode,
 	ImportKeyErrorDetails,
 	ImportKeyFailure,
 	ImportKeyReason,
 	ImportKeyResult,
 	ImportKeyStage,
-	ImportRsaKeyInput,
-	KdfLimitOptions,
-	KeyAlgorithmInput,
-	KeyPairMaterial,
-	LegacyPemEncryptionOptions,
-	Pbes2EncryptionOptions,
-	Pbes2EncryptionScheme,
-	Pbes2Parameters,
-	Pbes2Prf,
-	PrivateKeyImportInput,
-	PrivateKeyPemImportOptions,
-	PublicKeyImportInput,
-	RsaHash,
-	RsaKeyAlgorithmInput,
+} from '#micro509/keys/import';
+export {
+	exportPrivateJwk,
+	exportPublicJwk,
+	importPrivateJwk,
+	importPrivateJwkOrThrow,
+	importPublicJwk,
+	importPublicJwkOrThrow,
+} from '#micro509/keys/jwk';
+export type {
+	DecryptRsaOaepErrorCode,
+	DecryptRsaOaepFailure,
+	DecryptRsaOaepResult,
+	EncryptRsaOaepErrorCode,
+	EncryptRsaOaepFailure,
+	EncryptRsaOaepResult,
 	RsaOaepOptions,
-	RsaScheme,
-	RsaSignatureScheme,
-} from '#micro509/keys/keys';
+} from '#micro509/keys/oaep';
 export {
 	decryptRsaOaep,
 	decryptRsaOaepOrThrow,
-	derivePublicKey,
 	encryptRsaOaep,
 	encryptRsaOaepOrThrow,
-	exportBinaryBase64,
-	exportEncryptedPkcs1Pem,
+} from '#micro509/keys/oaep';
+export type {
+	ImportEncryptedKeyErrorCode,
+	ImportEncryptedKeyFailure,
+	ImportEncryptedKeyOptions,
+	ImportEncryptedKeyResult,
+} from '#micro509/keys/private/encrypted';
+export type { EncryptedPkcs8Options } from '#micro509/keys/private/encrypted-pkcs8';
+export {
 	exportEncryptedPkcs8Der,
 	exportEncryptedPkcs8Pem,
-	exportEncryptedSec1Pem,
-	exportPkcs1Der,
-	exportPkcs1Pem,
-	exportPkcs8Der,
-	exportPkcs8Pem,
-	exportPrivateJwk,
-	exportPublicJwk,
-	exportSec1Der,
-	exportSec1Pem,
-	exportSpkiDer,
-	exportSpkiPem,
-	generateKeyPair,
-	importEncryptedPkcs1Pem,
-	importEncryptedPkcs1PemOrThrow,
 	importEncryptedPkcs8Der,
 	importEncryptedPkcs8DerOrThrow,
 	importEncryptedPkcs8Pem,
 	importEncryptedPkcs8PemOrThrow,
-	importEncryptedSec1Pem,
-	importEncryptedSec1PemOrThrow,
+	inspectEncryptedPkcs8Der,
+} from '#micro509/keys/private/encrypted-pkcs8';
+export type { PrivateKeyPemImportOptions } from '#micro509/keys/private/pem';
+export { importPrivateKeyPem, importPrivateKeyPemOrThrow } from '#micro509/keys/private/pem';
+export {
+	exportPkcs1Der,
+	exportPkcs1Pem,
 	importPkcs1Der,
 	importPkcs1DerOrThrow,
 	importPkcs1Pem,
 	importPkcs1PemOrThrow,
+} from '#micro509/keys/private/pkcs1';
+export {
+	exportPkcs8Der,
+	exportPkcs8Pem,
 	importPkcs8Base64,
 	importPkcs8Base64OrThrow,
 	importPkcs8Der,
 	importPkcs8DerOrThrow,
 	importPkcs8Pem,
 	importPkcs8PemOrThrow,
-	importPrivateJwk,
-	importPrivateJwkOrThrow,
-	importPrivateKeyPem,
-	importPrivateKeyPemOrThrow,
-	importPublicJwk,
-	importPublicJwkOrThrow,
+} from '#micro509/keys/private/pkcs8';
+export {
+	exportSec1Der,
+	exportSec1Pem,
 	importSec1Der,
 	importSec1DerOrThrow,
 	importSec1Pem,
 	importSec1PemOrThrow,
+} from '#micro509/keys/private/sec1';
+export type { LegacyPemEncryptionOptions } from '#micro509/keys/private/traditional-pem';
+export {
+	exportEncryptedPkcs1Pem,
+	exportEncryptedSec1Pem,
+	importEncryptedPkcs1Pem,
+	importEncryptedPkcs1PemOrThrow,
+	importEncryptedSec1Pem,
+	importEncryptedSec1PemOrThrow,
+} from '#micro509/keys/private/traditional-pem';
+export { exportSpkiDer, importSpkiDer, importSpkiDerOrThrow } from '#micro509/keys/spki';
+export {
+	exportSpkiPem,
 	importSpkiBase64,
 	importSpkiBase64OrThrow,
-	importSpkiDer,
-	importSpkiDerOrThrow,
 	importSpkiPem,
 	importSpkiPemOrThrow,
-	inspectEncryptedPkcs8Der,
-	parsePbes2AlgorithmIdentifier,
-} from '#micro509/keys/keys';
+} from '#micro509/keys/spki-text';

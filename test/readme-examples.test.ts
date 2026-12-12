@@ -4,15 +4,10 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type { Diagnostic } from '@kjanat/tsc-bridge';
 import { createTscBridge } from '@kjanat/tsc-bridge';
+import { tsFences } from '@micro509/vitepress-doc-examples/blocks';
 import { projectRoot } from '#test/helpers';
 
 const scratchDir = path.join(projectRoot, 'node_modules/.cache/readme-examples');
-
-function tsFences(markdown: string): readonly string[] {
-	return [...markdown.matchAll(/```ts\n([\s\S]*?)```/g)].flatMap((fence) =>
-		fence[1] === undefined ? [] : [fence[1]],
-	);
-}
 
 function rewriteBareImports(code: string): string {
 	return code.replaceAll(
@@ -21,7 +16,9 @@ function rewriteBareImports(code: string): string {
 	);
 }
 
-const fences = tsFences(readFileSync(path.join(projectRoot, 'README.md'), 'utf8'));
+const fences = tsFences(readFileSync(path.join(projectRoot, 'README.md'), 'utf8')).map(
+	({ code }) => code,
+);
 const targets = fences.map((_, index) => path.join(scratchDir, `readme-${index + 1}.ts`));
 
 async function checkFences(): Promise<readonly Diagnostic[]> {
