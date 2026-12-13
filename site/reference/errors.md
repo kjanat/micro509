@@ -157,7 +157,9 @@ Returned by `deriveArgon2` from `micro509/kdf`.
 | `malformed`       | The outer certificate or its embedded SCT list has invalid framing or encoding                    |
 | `unsupported`     | The outer certificate or alternate contains an encoding micro509 cannot decode or validate as DER |
 
-The extractor skips individual malformed or policy-forbidden alternates.
+After outer parsing and eligibility checks, the extractor validates the entire
+SCT list framing before processing candidates. Broken framing takes precedence
+over candidate errors. The extractor skips individual malformed or policy-forbidden alternates.
 A decoding limit or unsupported encoding aborts extraction even when processing
 an alternate that the policy would exclude. No partial results are returned. See
 [FOWL extraction](../guide/certificates.md#extract-fowl-alternate-certificates).

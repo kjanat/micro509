@@ -21,6 +21,7 @@ import {
 import { OIDS } from '#micro509/internal/asn1/oids';
 import { pemDecodeOrThrow } from '#micro509/pem';
 import { unwrap } from '#micro509/result';
+import { createCertificateRevocationList } from '#micro509/revocation';
 import { verifyCertificateChain } from '#micro509/verify';
 import {
 	createSelfSignedCertificate,
@@ -28,9 +29,10 @@ import {
 	encodeSubjectAltName,
 	parseCertificateDer,
 } from '#micro509/x509';
+import { extractFowlCandidates } from '#micro509/x509/fowl';
 import { fixturesDir } from '#test/helpers';
 import { callUntyped } from '#test/helpers/assertions';
-import { fieldAt, sliceElement } from '#test/helpers/der';
+import { fieldAt, hexToBytes, sliceElement } from '#test/helpers/der';
 
 const dir = `${fixturesDir}/fowl`;
 const vectors: readonly {
@@ -150,6 +152,30 @@ describe('FOWL extraction boundaries', () => {
 		}
 	});
 
+	it('checks trailing SCT framing before an earlier candidate can refuse decoding', () => {
+		const algorithm = sequence([objectIdentifier('2.999.1'), tlv(0x0e, Uint8Array.of(0x31))]);
+		const unsupported = item(sequence(fields(alternateInfo()).with(1, algorithm)));
+		const der = withList([unsupported], Uint8Array.of(0));
+		expect(extractAlternateCertificates(der)).toMatchObject({ code: 'malformed' });
+		expect(extractAlternateCertificates(der, { maxCandidates: 0 })).toMatchObject({
+			code: 'malformed',
+		});
+	});
+
+	it('requires the ordinary parser to accept known issuer extensions copied into the binding', () => {
+		const tbs = fields(minimal.tbsCertificateDer);
+		const sct = fields(fieldAt(minimal.tbsCertificateDer, 7).value);
+		// AKI issuer and serial must be present together.
+		const invalid = encodeExtension(
+			OIDS.authorityKeyIdentifier,
+			sequence([tlv(0x82, Uint8Array.of(1))]),
+		);
+		const updated = explicitContext(3, sequence([invalid, ...sct]));
+		const der = sequence([sequence(tbs.with(7, updated)), ...fields(minimal.der).slice(1)]);
+		expect(parseCertificateDer(der)).toMatchObject({ code: 'malformed' });
+		expect(extractAlternateCertificates(der)).toMatchObject({ code: 'malformed' });
+	});
+
 	it('enforces the attempt limit and the cumulative DER byte limit without truncating', () => {
 		const der = outer('multiple-alternates');
 		const total =
@@ -196,6 +222,25 @@ describe('FOWL extraction boundaries', () => {
 		expect(extractAlternateCertificates(der, { maxBytes: maxBytes - 1 })).toMatchObject({
 			code: 'limit_exceeded',
 		});
+
+		// The error code alone cannot distinguish refusal before assembly from refusal after it.
+		const assembled: Uint8Array[] = [];
+		const extract = (budget: number) =>
+			extractFowlCandidates(
+				der,
+				1,
+				budget,
+				new Set(FOWL_FORBIDDEN_ISSUER_EXTENSION_OIDS),
+				(parts) => {
+					const bytes = concatBytes(parts);
+					assembled.push(bytes);
+					return bytes;
+				},
+			);
+		expect(() => extract(maxBytes - 1)).toThrow();
+		expect(assembled).toHaveLength(0);
+		extract(maxBytes);
+		expect(assembled).toEqual([alternate.der]);
 	});
 
 	it('accepts unknown critical issuer extensions during extraction and applies optional local restrictions on both sides', () => {
@@ -324,12 +369,14 @@ describe('FOWL extraction boundaries', () => {
 			subject: { commonName: 'Alternate CA P-384' },
 			algorithm: { kind: 'ecdsa', curve: 'P-384' },
 			validity: { notBefore: minimal.notBefore, notAfter: minimal.notAfter },
-			extensions: { basicConstraints: { ca: true }, keyUsage: ['keyCertSign'] },
+			extensions: { basicConstraints: { ca: true }, keyUsage: ['keyCertSign', 'cRLSign'] },
 		});
 		expect(unwrap(extractAlternateCertificates(ca.certificate.der))).toEqual([]);
 		const signed = await signData(ca.keyPair.privateKey, expected.tbsCertificateDer);
 		const input = withList([item(alternateInfo([], signed.signature))]);
 		const policy = { roots: [ca.certificate.der], at: new Date('2026-01-01T00:00:00Z') };
+		const received = unwrap(parseCertificateDer(input));
+		const transportBinding = await crypto.subtle.digest('SHA-256', new Uint8Array(input));
 		const direct = await verifyCertificateChain({ ...policy, leaf: input });
 		expect(direct).toMatchObject({ ok: false, code: 'no_trusted_root' });
 		const [alternate] = unwrap(extractAlternateCertificates(input));
@@ -337,5 +384,49 @@ describe('FOWL extraction boundaries', () => {
 		const verified = unwrap(await verifyCertificateChain({ ...policy, leaf: alternate.der }));
 		expect(verified.leaf.der).toEqual(alternate.der);
 		expect(verified.leaf.der).not.toEqual(input);
+		expect(verified.leaf.issuer.values.commonName).toBe('Alternate CA P-384');
+		expect(received.issuer.values.commonName).toBe('Outer CA');
+		expect(verified.leaf.serialNumberHex).not.toBe(received.serialNumberHex);
+		expect(await crypto.subtle.digest('SHA-256', new Uint8Array(received.der))).toEqual(
+			transportBinding,
+		);
+		expect(await crypto.subtle.digest('SHA-256', new Uint8Array(verified.leaf.der))).not.toEqual(
+			transportBinding,
+		);
+
+		// Only the alternate issuer and serial govern the explicitly selected target.
+		async function checkRevocation(serialNumberHex: string) {
+			const thisUpdate = new Date('2025-12-31T12:00:00Z');
+			const crl = await createCertificateRevocationList({
+				issuer: { commonName: 'Alternate CA P-384' },
+				signerPrivateKey: ca.keyPair.privateKey,
+				issuerCertificate: ca.certificate.der,
+				crlNumber: 1,
+				thisUpdate,
+				nextUpdate: new Date('2026-01-02T00:00:00Z'),
+				revokedCertificates: [
+					{ serialNumber: hexToBytes(serialNumberHex), revocationDate: thisUpdate },
+				],
+			});
+			return verifyCertificateChain({
+				...policy,
+				leaf: verified.leaf.der,
+				revocation: { crls: [crl.der], policy: { mode: 'hard-fail' } },
+			});
+		}
+		expect(await checkRevocation(received.serialNumberHex)).toMatchObject({ ok: true });
+		expect(await checkRevocation(verified.leaf.serialNumberHex)).toMatchObject({
+			code: 'certificate_revoked',
+		});
+
+		// The outer serial does not become the alternate serial, but its binding is signed.
+		const changed = sequence(fields(received.tbsCertificateDer).with(1, integerFromNumber(42)));
+		const tampered = sequence([changed, ...fields(input).slice(1)]);
+		const [candidate] = unwrap(extractAlternateCertificates(tampered));
+		if (!candidate) throw new Error('Missing modified alternate');
+		expect(candidate.serialNumberHex).toBe(verified.leaf.serialNumberHex);
+		expect(await verifyCertificateChain({ ...policy, leaf: candidate.der })).toMatchObject({
+			code: 'signature_invalid',
+		});
 	});
 });
