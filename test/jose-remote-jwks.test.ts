@@ -646,6 +646,31 @@ describe('response bounds', () => {
 		expect(await verifyKid('a', honest)).toBe('ok');
 	});
 
+	for (const cleanup of ['reject', 'stall']) {
+		it(`preserves the declared byte limit when cleanup can ${cleanup}`, async () => {
+			let cancelled = false;
+			const resolver = createRemoteJwksKeyResolver({
+				url: 'https://issuer.example/jwks.json',
+				maxResponseBytes: 16,
+				timeoutMs: 200,
+				transport: async () =>
+					new Response(
+						new ReadableStream<Uint8Array>({
+							cancel() {
+								cancelled = true;
+								if (cleanup === 'reject') throw new Error('cleanup failed');
+								return new Promise<void>(() => {});
+							},
+						}),
+						{ headers: { 'content-length': '17' } },
+					),
+			});
+			const result = await resolver({ algorithm: 'RS256', header: { alg: 'RS256', members: {} } });
+			expect(result).toMatchObject({ code: 'jwks_malformed', details: { maxResponseBytes: 16 } });
+			expect(cancelled).toBe(true);
+		});
+	}
+
 	it('accepts a body exactly at the limit', async () => {
 		const path = freshPath();
 		const body = await jwksJson(await keyA());

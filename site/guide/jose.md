@@ -232,11 +232,16 @@ for the same public key material and algorithm share a pending import. A local
 resolver reuses successful imports for its lifetime. Replace it when the set changes.
 
 A remote refresh that starts while the previous set is fresh can carry pending
-and successful imports into the new set for unchanged keys. Removed keys stop
-resolving when the refresh completes. Expired snapshots supply no imports for
-a new refresh.
+and successful imports into the new set for unchanged keys. New selections after a
+refresh cannot use removed keys. A call that already selected a key keeps that
+selection even if the set rotates or expires during import. Expired snapshots
+supply no imports for a new refresh.
 
-Neither resolver retains a failed import, including `unsupported_algorithm` or
+The remote `timeoutMs` covers the fetch and response body. Pass an `AbortSignal`
+to stop waiting during import. Cancelling one caller leaves the shared import
+available to other callers.
+
+Neither resolver reuses a failed import, including `unsupported_algorithm` or
 `key_unsuitable`. The next matching request can retry the import. Retrying an
 import against a fresh set needs no fetch and leaves the refresh cooldown in place.
 

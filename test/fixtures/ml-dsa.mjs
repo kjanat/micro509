@@ -17,6 +17,8 @@ export function readMlDsaExamples(path = new URL('../../docs/rfc/rfc9964.txt', i
 	const lines = readFileSync(path, 'utf8').split('\n');
 	return ranges.map(([algorithm, first, last]) => ({
 		algorithm,
+		first,
+		last,
 		text: lines
 			.slice(first - 1, last)
 			.map((line) => line.trim())

@@ -6,15 +6,15 @@ import {
 	createRemoteJwksKeyResolver,
 	DEFAULT_JWKS_LIMITS,
 	parseJwks,
-	selectJwk,
 	signCompactJws,
 	validateJwks,
 	verifyCompactJws,
 	verifyJwt,
 } from '#micro509/jose';
 import { base64UrlEncode } from '#micro509/jose/codecs/base64url';
-import type { JwkImportCache } from '#micro509/jose/jwk-import';
-import { importCachedJwk, jwkEntryCacheKey, trackJwkImport } from '#micro509/jose/jwk-import';
+import { joseFailure } from '#micro509/jose/errors';
+import { importJwkEntry } from '#micro509/jose/jwk-import';
+import { remoteResolver } from '#micro509/jose/remote-jwks';
 import { unwrap } from '#micro509/result';
 
 const algorithm = 'ML-DSA-87';
@@ -105,31 +105,103 @@ describe('JWKS rotation with public AKP keys', () => {
 		expect(hits).toBe(3);
 	});
 
-	it('evicts a failed import from every snapshot sharing it and permits a successful retry', async () => {
-		const set = unwrap(validateJwks({ keys: [await publicEntry('a')] }));
-		const entry = unwrap(selectJwk(set, { algorithm }));
-		const key = jwkEntryCacheKey(entry, algorithm);
-		const first: JwkImportCache = new Map();
-		const refreshed: JwkImportCache = new Map();
-		// A real refusal with unchanged key material lets the cache exercise a typed failure.
-		const pending = importCachedJwk(first, { ...entry, use: 'enc' }, algorithm);
-		trackJwkImport(refreshed, key, pending);
-		expect(importCachedJwk(refreshed, entry, algorithm)).toBe(pending);
-		expect(await pending).toMatchObject({ code: 'key_unsuitable' });
-		expect(first.size).toBe(0);
-		expect(refreshed.size).toBe(0);
-		const retry = importCachedJwk(refreshed, entry, algorithm);
-		expect(unwrap(await retry).algorithm.name).toBe(algorithm);
-		expect(importCachedJwk(refreshed, entry, algorithm)).toBe(retry);
+	it('carries one pending import through refresh and retries failure without fetching', async () => {
+		const keep = await publicEntry('keep');
+		const started = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		let hits = 0;
+		let imports = 0;
+		let now = 0;
+		const resolver = remoteResolver(
+			{
+				url,
+				now: () => now,
+				cooldownMs: 10,
+				transport: async () => {
+					hits++;
+					return Response.json({ keys: [keep] });
+				},
+			},
+			async (entry, alg) => {
+				if (++imports === 1) {
+					started.resolve();
+					await release.promise;
+					return joseFailure('key_unsuitable', 'Temporary provider refusal');
+				}
+				return importJwkEntry(entry, alg);
+			},
+		);
+		const controller = new AbortController();
+		const cancelled = resolver({
+			algorithm,
+			kid: 'keep',
+			header: { alg: algorithm, members: {} },
+			signal: controller.signal,
+		});
+		await started.promise;
+		const original = resolve(resolver, 'keep');
+		now = 11;
+		expect(await resolve(resolver, 'missing')).toMatchObject({ code: 'key_not_found' });
+		const carried = resolve(resolver, 'keep');
+		controller.abort();
+		expect(await cancelled).toMatchObject({ code: 'aborted' });
+		expect(imports).toBe(1);
+		release.resolve();
+		for (const result of await Promise.all([original, carried])) {
+			expect(result).toMatchObject({ code: 'key_unsuitable' });
+		}
+		const retry = unwrap(await resolve(resolver, 'keep'));
+		expect(unwrap(await resolve(resolver, 'keep'))).toBe(retry);
+		expect(imports).toBe(2);
+		expect(hits).toBe(2);
 	});
 
-	it('evicts rejected promises as well as typed failures', async () => {
-		const cache: JwkImportCache = new Map();
-		const error = new Error('import rejected');
-		const pending = Promise.reject(error);
-		trackJwkImport(cache, 'key', pending);
-		expect(await pending.catch((cause: unknown) => cause)).toBe(error);
-		expect(cache.size).toBe(0);
+	it('honours an in-flight selection but checks refreshed metadata for new calls', async () => {
+		const entry = await publicEntry('key');
+		const started = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		let now = 0;
+		let imports = 0;
+		const resolver = remoteResolver(
+			{
+				url,
+				now: () => now,
+				cooldownMs: 10,
+				transport: async () =>
+					Response.json({ keys: [now === 0 ? entry : { ...entry, use: 'enc' }] }),
+			},
+			async (selected, alg) => {
+				imports++;
+				started.resolve();
+				await release.promise;
+				return importJwkEntry(selected, alg);
+			},
+		);
+		const original = resolve(resolver, 'key');
+		await started.promise;
+		now = 11;
+		expect(await resolve(resolver, 'missing')).toMatchObject({ code: 'key_not_found' });
+		expect(await resolve(resolver, 'key')).toMatchObject({ code: 'key_unsuitable' });
+		release.resolve();
+		expect((await original).ok).toBe(true);
+		expect(await resolve(resolver, 'key')).toMatchObject({ code: 'key_unsuitable' });
+		expect(imports).toBe(1);
+	});
+
+	it('retries a rejected provider promise', async () => {
+		const entry = await publicEntry('key');
+		let calls = 0;
+		const resolver = remoteResolver(
+			{ url, transport: async () => Response.json({ keys: [entry] }) },
+			async (selected, alg) => {
+				if (++calls === 1) throw new Error('import rejected');
+				return importJwkEntry(selected, alg);
+			},
+		);
+		expect(await resolve(resolver, 'key').catch((error: unknown) => error)).toEqual(
+			new Error('import rejected'),
+		);
+		expect((await resolve(resolver, 'key')).ok).toBe(true);
 	});
 });
 
