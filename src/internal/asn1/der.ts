@@ -559,6 +559,11 @@ export function readIdentifier(bytes: Uint8Array, offset: number): Identifier {
  * @param offset Byte position of the leading identifier octet. Defaults to 0.
  */
 export function readElement(bytes: Uint8Array, offset = 0): DerElement {
+	return decodeElement(bytes, offset, 'copy');
+}
+
+// Validation walks consume values synchronously. Only those walks may borrow the input.
+function decodeElement(bytes: Uint8Array, offset: number, mode: 'copy' | 'view'): DerElement {
 	if (bytes[offset] === undefined) {
 		throw new Error('Unexpected end of DER input');
 	}
@@ -585,7 +590,7 @@ export function readElement(bytes: Uint8Array, offset = 0): DerElement {
 		length,
 		start,
 		end,
-		value: bytes.slice(start, end),
+		value: mode === 'view' ? bytes.subarray(start, end) : bytes.slice(start, end),
 	};
 }
 
@@ -653,6 +658,7 @@ export function assertDerMaxDepth(
  * Walks the full DER tree rooted in {@linkcode bytes}, calling {@linkcode visit}
  * on each element before reading its children.
  *
+ * Values passed to the visitor are borrowed views. Do not retain or mutate them.
  * @throws if the tree is malformed or nests beyond {@linkcode maxDepth}.
  */
 export function walkDerTree(
@@ -664,7 +670,7 @@ export function walkDerTree(
 	if (!Number.isSafeInteger(maxDepth) || maxDepth < 1) {
 		throw new Error('DER max depth must be a positive safe integer');
 	}
-	const root = readElement(bytes, 0);
+	const root = decodeElement(bytes, 0, 'view');
 	if (root.end !== bytes.length) {
 		throw new Error('Trailing data after DER element');
 	}
@@ -723,7 +729,7 @@ function readDerChildOrOpaque(
 ): DerElement | undefined {
 	let child: DerElement;
 	try {
-		child = readElement(bytes, offset);
+		child = decodeElement(bytes, offset, 'view');
 	} catch (error) {
 		if (canTreatAsOpaqueLeaf(parent, offset, options)) return undefined;
 		throw error;

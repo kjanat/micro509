@@ -106,14 +106,22 @@ export function* embeddedSctEntries(valueDer: Uint8Array): Generator<Uint8Array>
 	if (inner.tag !== 0x04 || bytes.length <= 2 || view.getUint16(0) !== bytes.length - 2) {
 		throw new Error('Malformed embedded SCT list');
 	}
-	let offset = 2;
-	while (offset < bytes.length) {
+	// Validate the full uint16-sized vector before any candidate can fail. The first
+	// pass retains no entries, even for a list of many tiny unrelated SCTs.
+	function next(offset: number): number {
 		if (offset + 2 > bytes.length) throw new Error('Truncated SCT length');
 		const length = view.getUint16(offset);
-		offset += 2;
-		if (length === 0 || offset + length > bytes.length) throw new Error('Invalid SCT length');
-		yield bytes.subarray(offset, offset + length);
-		offset += length;
+		const end = offset + 2 + length;
+		if (length === 0 || end > bytes.length) throw new Error('Invalid SCT length');
+		return end;
+	}
+	let offset = 2;
+	while (offset < bytes.length) offset = next(offset);
+	offset = 2;
+	while (offset < bytes.length) {
+		const end = next(offset);
+		yield bytes.subarray(offset + 2, end);
+		offset = end;
 	}
 }
 

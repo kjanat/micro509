@@ -204,7 +204,9 @@ for (const cert of [outer, ...alternates]) {
 
 </LiveCode>
 
-The extractor accepts a parsed certificate or its DER bytes. It reads the final
+The extractor accepts a parsed certificate or its DER bytes. It reparses the
+received DER with the ordinary certificate parser. This includes known issuer
+extensions, even those only copied into the binding. It reads the final
 embedded SCT list, copies shared DER fields and appends a non-critical binding
 to the replaced outer fields. Results are **unverified** and follow SCT order.
 Ordinary parsing and `verifyCertificateChain` never select another certificate.
@@ -215,7 +217,9 @@ Apply issuer restrictions, identity checks, revocation checks and authorization
 to that target. An alternate issuer signature leaves the subject key unchanged.
 
 - A missing or non-final SCT list yields an empty array. Malformed outer DER
-  or broken SCT list framing returns `malformed`. The extractor skips individual
+  or broken SCT list framing returns `malformed`. For an eligible outer certificate,
+  framing is checked across the entire list before candidate limits or decoding.
+  The extractor skips individual
   malformed or forbidden entries. If decoding any entry hits an implementation
   limit or an unsupported encoding, the entire call fails with `limit_exceeded`
   or `unsupported`, even within the configured budgets.
@@ -225,7 +229,9 @@ to that target. An alternate issuer signature leaves the subject key unchanged.
   Unrecognized extensions remain available for independent validation.
 - `maxCandidates` defaults to 8 attempted draft entries, including malformed ones.
   `maxBytes` defaults to 1 MiB across the received DER and all reconstructed DER,
-  including rejected reconstructions. Exceeding either limit returns
+  including rejected reconstructions. This counts encoded sizes, not heap usage
+  or parser copies. The extractor checks the size before assembling each
+  alternate. Exceeding either limit returns
   `limit_exceeded` without partial results. Budget subsequent path searches
   across all candidates separately.
 

@@ -58,7 +58,7 @@ export const FOWL_FORBIDDEN_ISSUER_EXTENSION_OIDS: readonly string[] = Object.fr
 export interface ExtractAlternateCertificatesOptions {
 	/** Maximum matching SCTs to attempt, including malformed candidates. Default 8. */
 	readonly maxCandidates?: number;
-	/** Total DER bytes for the input and all reconstructed certificates, including rejected ones. Default 1 MiB. */
+	/** Encoded input and candidate sizes, including rejected reconstructions. Not a heap limit. Default 1 MiB. */
 	readonly maxBytes?: number;
 	/**
 	 * Replaces {@linkcode FOWL_FORBIDDEN_ISSUER_EXTENSION_OIDS}. Spread that list to
@@ -107,6 +107,8 @@ function outerFields(outer: ParsedCertificate, forbidden: ReadonlySet<string>) {
 	if (fields.length !== 8) return undefined;
 	const container = requireElement(fields[7], 'extensions');
 	const extensions = readRawExtensions(container.value);
+	const firstOffset = requireElement(extensions[0], 'first extension').offset;
+	const sctOffset = requireElement(extensions.at(-1), 'final SCT extension').offset;
 	const [version, serial, signature, issuer, validity, subject, spki] = fields.map((field) =>
 		raw(der, field),
 	);
@@ -128,6 +130,8 @@ function outerFields(outer: ParsedCertificate, forbidden: ReadonlySet<string>) {
 		minimumCommon: extensions.slice(0, -1).findLastIndex((ext) => forbidden.has(ext.oid)) + 1,
 		// The final SCT offset is also the split point when all other extensions are shared.
 		extensions,
+		firstOffset,
+		sctOffset,
 		extensionDer: container.value,
 		scts: final.valueDer,
 	};
@@ -161,8 +165,8 @@ function alternateParts(
 	if (added.some((ext) => forbidden.has(ext.oid))) return undefined;
 
 	// §§4.3, 5.1. Bind the replaced fields, excluding the SCT list itself.
-	const shared = outer.extensionDer.subarray(outer.extensions[0]?.offset, split);
-	const replaced = outer.extensionDer.subarray(split, outer.extensions.at(-1)?.offset);
+	const shared = outer.extensionDer.subarray(outer.firstOffset, split);
+	const replaced = outer.extensionDer.subarray(split, outer.sctOffset);
 	const binding = sequenceParts([
 		...outer.issuerFields,
 		raw(info, count),
@@ -182,11 +186,13 @@ function alternateParts(
 	return sequenceParts([...tbs, signatureAlgorithm, raw(info, signature)]);
 }
 
-function extract(
+/** Internal DER extraction with a single assembly step after budget admission. */
+export function extractFowlCandidates(
 	der: Uint8Array,
 	maxCandidates: number,
 	maxBytes: number,
 	forbidden: ReadonlySet<string>,
+	assemble: typeof concatBytes,
 ): ParsedCertificate[] {
 	let remaining = maxBytes - der.length;
 	if (remaining < 0) {
@@ -212,7 +218,7 @@ function extract(
 			if (remaining < 0) {
 				throwDecodeRefusal('limit_exceeded', 'FOWL extraction exceeds the byte limit');
 			}
-			candidates.push(parseCertificateDerOrThrow(concatBytes(parts)));
+			candidates.push(parseCertificateDerOrThrow(assemble(parts)));
 		} catch (error) {
 			// A malformed candidate has its own length. Continue at the next SCT, but
 			// never turn an implementation limit or unsupported decode into success.
@@ -227,8 +233,9 @@ function extract(
  * Reconstruct unverified alternate certificates from a DER or parsed outer certificate.
  * Experimental, pinned to [FOWL draft 03](https://www.ietf.org/archive/id/draft-davidben-lamps-turducken-certs-03.html#section-5).
  *
- * Only the received DER is authoritative. A missing or non-final SCT list yields no
- * candidates. Malformed list framing fails the call. An individually malformed or
+ * The received DER must pass ordinary certificate parsing, including known extensions.
+ * A missing or non-final SCT list yields no candidates. For an eligible outer certificate,
+ * malformed list framing takes precedence over candidate errors. An individually malformed or
  * policy-forbidden entry is skipped. Limits and unsupported encodings fail the
  * whole call without partial output, even when encountered in a forbidden entry.
  *
@@ -269,7 +276,9 @@ export function extractAlternateCertificates(
 		if (!(der instanceof Uint8Array)) {
 			return failureResult('malformed', 'Expected an outer certificate with DER bytes');
 		}
-		return successResult(extract(der, maxCandidates, maxBytes, forbidden));
+		return successResult(
+			extractFowlCandidates(der, maxCandidates, maxBytes, forbidden, concatBytes),
+		);
 	} catch (error) {
 		rethrowIfInvariant(error);
 		return decodeFailureResult(error, DECODE_REFUSAL_CODES, 'Malformed FOWL input');
