@@ -647,29 +647,82 @@ describe('response bounds', () => {
 	});
 
 	for (const cleanup of ['reject', 'stall']) {
-		it(`preserves the declared byte limit when cleanup can ${cleanup}`, async () => {
-			let cancelled = false;
+		for (const status of [200, 307, 503]) {
+			it(`preserves the HTTP ${status} decision when cleanup can ${cleanup}`, async () => {
+				let cancelled = false;
+				const response = new Response(
+					new ReadableStream<Uint8Array>({
+						cancel() {
+							cancelled = true;
+							if (cleanup === 'reject') throw new Error('cleanup failed');
+							return new Promise<void>(() => {});
+						},
+					}),
+					{ status, headers: { 'content-length': '17', location: '/next' } },
+				);
+				const resolver = createRemoteJwksKeyResolver({
+					url: 'https://issuer.example/jwks.json',
+					maxResponseBytes: status === 200 ? 16 : 65536,
+					timeoutMs: 200,
+					redirects: { maxRedirects: 1 },
+					transport: async (url) =>
+						url === 'https://issuer.example/next'
+							? jsonResponse(await jwksJson(await keyA()))
+							: response,
+				});
+				const result = await resolver({
+					algorithm: 'RS256',
+					kid: 'a',
+					header: { alg: 'RS256', kid: 'a', members: {} },
+				});
+				if (status === 200) {
+					expect(result).toMatchObject({
+						code: 'jwks_malformed',
+						details: { maxResponseBytes: 16 },
+					});
+				} else if (status === 307) {
+					expect(result.ok).toBe(true);
+				} else {
+					expect(result).toMatchObject({ code: 'jwks_unavailable', details: { status } });
+				}
+				expect(cancelled).toBe(true);
+			});
+		}
+	}
+
+	it('unlocks the reader after successful reads, streamed overflow and read errors', async () => {
+		const good = jsonResponse(await jwksJson(await keyA()));
+		const overflow = new Response(
+			new ReadableStream<Uint8Array>({
+				start(controller) {
+					controller.enqueue(new Uint8Array(4097));
+				},
+				cancel() {
+					return new Promise<void>(() => {});
+				},
+			}),
+		);
+		const broken = new Response(
+			new ReadableStream<Uint8Array>({
+				start(controller) {
+					controller.error(new Error('read failed'));
+				},
+			}),
+		);
+		for (const [response, code] of [
+			[good, 'ok'],
+			[overflow, 'jwks_malformed'],
+			[broken, 'jwks_unavailable'],
+		] as const) {
 			const resolver = createRemoteJwksKeyResolver({
 				url: 'https://issuer.example/jwks.json',
-				maxResponseBytes: 16,
-				timeoutMs: 200,
-				transport: async () =>
-					new Response(
-						new ReadableStream<Uint8Array>({
-							cancel() {
-								cancelled = true;
-								if (cleanup === 'reject') throw new Error('cleanup failed');
-								return new Promise<void>(() => {});
-							},
-						}),
-						{ headers: { 'content-length': '17' } },
-					),
+				maxResponseBytes: 4096,
+				transport: async () => response,
 			});
-			const result = await resolver({ algorithm: 'RS256', header: { alg: 'RS256', members: {} } });
-			expect(result).toMatchObject({ code: 'jwks_malformed', details: { maxResponseBytes: 16 } });
-			expect(cancelled).toBe(true);
-		});
-	}
+			expect(await verifyKid('a', resolver)).toBe(code);
+			expect(response.body?.locked).toBe(false);
+		}
+	});
 
 	it('accepts a body exactly at the limit', async () => {
 		const path = freshPath();
@@ -1189,22 +1242,20 @@ describe('superseded, hung and cancelled refreshes', () => {
 	it('stops reading a body stream that hangs and ignores the abort signal, and releases it', async () => {
 		let cancelled = false;
 		const started = Date.now();
+		const body = new ReadableStream<Uint8Array>({
+			pull: () => new Promise<void>(() => undefined),
+			cancel() {
+				cancelled = true;
+			},
+		});
 		const resolver = createRemoteJwksKeyResolver({
 			url: 'https://issuer.example/jwks.json',
 			timeoutMs: 100,
-			transport: async () =>
-				new Response(
-					new ReadableStream<Uint8Array>({
-						pull: () => new Promise<void>(() => undefined),
-						cancel() {
-							cancelled = true;
-						},
-					}),
-				),
+			transport: async () => new Response(body),
 		});
 		expect(await verifyKid('a', resolver)).toBe('jwks_unavailable');
 		expect(Date.now() - started).toBeLessThan(1500);
-		expect(await eventually(() => cancelled)).toBe(true);
+		expect(await eventually(() => cancelled && !body.locked)).toBe(true);
 	});
 
 	it('releases the body of a response that arrives after the request was cancelled', async () => {

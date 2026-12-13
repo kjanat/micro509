@@ -113,7 +113,7 @@ async function signExample(micro509, joseApi, algorithm, privateKey) {
  * @param {CryptoKey | Resolver} key
  * @param {CryptoKey | undefined} nativeKey
  */
-async function checkSigned(joseApi, algorithm, token, key, nativeKey) {
+export async function checkSigned(joseApi, algorithm, token, key, nativeKey) {
 	if (!token) return 'no-token';
 	const result = await joseApi.verifyJwt(token, {
 		algorithms: [algorithm],
@@ -121,14 +121,14 @@ async function checkSigned(joseApi, algorithm, token, key, nativeKey) {
 		tokenType: 'JWT',
 		claims: { issuer: 'smoke', audience: 'demo' },
 	});
-	if (result.ok) return 'ok';
-	if (
-		result.code === 'unsupported_algorithm' &&
-		(!nativeKey || (await nativeVerify(joseApi, algorithm, nativeKey, token)) === undefined)
-	) {
-		return result.code;
+	const valid = nativeKey && (await nativeVerify(joseApi, algorithm, nativeKey, token));
+	const verdict = result.ok ? 'ok' : result.code;
+	if (valid === false || verdict !== (valid ? 'ok' : 'unsupported_algorithm')) {
+		throw new Error(
+			`smoke: ${algorithm} round-trip failed: library=${verdict} native=${valid ?? 'unsupported'}`,
+		);
 	}
-	throw new Error(`smoke: ${algorithm} round-trip failed: ${result.code}`);
+	return verdict;
 }
 
 /**
