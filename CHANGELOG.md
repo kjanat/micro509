@@ -18,12 +18,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-13
+
+This release adds native ML-DSA signatures for JOSE, non-extractable private
+key imports from PEM and experimental FOWL certificate extraction.
+
 ### Added
 
-- `importPrivateKeyPem` and `importPrivateKeyPemOrThrow` take a third
-  `options` argument of the new type `PrivateKeyPemImportOptions`. With
-  `{ extractable: false }` they return a private key that
-  `crypto.subtle.exportKey` refuses.
+- `micro509/jose` supports ML-DSA-44, ML-DSA-65 and ML-DSA-87 for compact
+  JWS and JWTs ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964.html)).
+  Sign with a private `CryptoKey`. Local and remote JWKS resolvers accept
+  public `AKP` keys with a matching `alg`. If WebCrypto lacks support,
+  signing rejects with `unsupported_algorithm` and verification returns
+  that error code.
+- `importPrivateKeyPem` and `importPrivateKeyPemOrThrow` accept a third
+  argument, `PrivateKeyPemImportOptions`. Pass `{ extractable: false }` to
+  prevent export of the imported private key. The default remains `true`.
+- `extractAlternateCertificates` in `micro509/experimental` reconstructs
+  [FOWL draft-03](https://www.ietf.org/archive/id/draft-davidben-lamps-turducken-certs-03.html)
+  alternates from a certificate's embedded SCT list. The results are
+  **unverified**. Select and validate each target explicitly, and keep the
+  received DER for transport bindings. The default limits are eight attempts
+  and 1 MiB of encoded input and reconstructed certificates combined.
+
+### Changed
+
+- After algorithm and token type checks, a wrong-length ECDSA or ML-DSA
+  signature now returns `invalid_signature` before key resolution. This
+  avoids a remote JWKS refresh even for an unknown `kid`. RSA still needs
+  the resolved modulus to check the signature length.
+- JWKS resolvers share pending imports and retry failed imports on the
+  next lookup. A refresh of a still-fresh set can reuse imports for unchanged
+  public keys and algorithms. Calls already in progress keep their selection;
+  new selections check the refreshed metadata. Aborting a caller stops its
+  wait without cancelling the shared import.
+- Internal DER validation walks now read byte views instead of copying each
+  value. FOWL extraction checks the byte budget before assembling an alternate.
+
+### Fixed
+
+- A stalled or rejected response body cancellation no longer masks an HTTP
+  status, blocks a permitted redirect or delays an oversized JWKS response
+  error. Both declared and streamed overflows report `jwks_malformed` with
+  `details.maxResponseBytes`. The resolver releases the reader lock on exit.
+- Pending key imports no longer retain retired JWKS snapshots across refreshes.
 
 ## [0.19.2] - 2026-12-01
 
@@ -2266,7 +2304,8 @@ Initial prerelease. API may change before 1.0.
 - Zero runtime dependencies, WebCrypto-native, tree-shakeable subpath exports;
   runs on Node, Bun, Deno, browsers, and Cloudflare Workers.
 
-[Unreleased]: https://github.com/kjanat/micro509/compare/v0.19.2...HEAD
+[Unreleased]: https://github.com/kjanat/micro509/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/kjanat/micro509/compare/v0.19.2...v0.20.0
 [0.19.2]: https://github.com/kjanat/micro509/compare/v0.19.1...v0.19.2
 [0.19.1]: https://github.com/kjanat/micro509/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/kjanat/micro509/compare/v0.18.0...v0.19.0
