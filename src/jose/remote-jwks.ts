@@ -243,10 +243,10 @@ function freshnessMs(
 
 type BodyResult = JoseResult<Uint8Array, 'jwks_unavailable' | 'jwks_malformed'>;
 
-// Cleanup must neither delay nor replace a known size violation.
-function cancelBody(body: ReadableStream | ReadableStreamDefaultReader<Uint8Array>): void {
+// Cleanup must neither delay the next redirect nor replace a known result.
+function cancelBody(body: ReadableStream | ReadableStreamDefaultReader<Uint8Array> | null): void {
 	try {
-		void body.cancel().catch(() => undefined);
+		void body?.cancel().catch(() => undefined);
 	} catch {
 		// A custom transport may throw synchronously.
 	}
@@ -262,15 +262,15 @@ async function readBounded(
 	});
 	const declared = response.headers.get('content-length');
 	if (declared !== null && /^\d+$/.test(declared) && Number(declared) > maxBytes) {
-		if (response.body) cancelBody(response.body);
+		cancelBody(response.body);
 		return tooLarge;
 	}
 	if (response.body === null) return successResult(new Uint8Array(0));
 	const reader = response.body.getReader();
-	const release = (): void => {
+	const cancel = (): void => {
 		cancelBody(reader);
 	};
-	signal.addEventListener('abort', release, { once: true });
+	signal.addEventListener('abort', cancel, { once: true });
 	try {
 		const chunks: Uint8Array[] = [];
 		let total = 0;
@@ -280,7 +280,7 @@ async function readBounded(
 			if (done) break;
 			total += value.byteLength;
 			if (total > maxBytes) {
-				release();
+				cancel();
 				return tooLarge;
 			}
 			chunks.push(value);
@@ -293,7 +293,8 @@ async function readBounded(
 		}
 		return successResult(body);
 	} finally {
-		signal.removeEventListener('abort', release);
+		signal.removeEventListener('abort', cancel);
+		reader.releaseLock();
 	}
 }
 
@@ -336,7 +337,7 @@ async function readJwks(
 	signal: AbortSignal,
 ): Promise<JoseResult<Fetched, FetchFailureCode>> {
 	if (response.status !== 200) {
-		await response.body?.cancel();
+		cancelBody(response.body);
 		return unavailable('The JWKS endpoint did not answer 200', response.status);
 	}
 	const receivedAt = config.now();
@@ -369,16 +370,17 @@ async function fetchJwks(
 			signal,
 		});
 		if (signal.aborted) {
-			await response.body?.cancel();
+			cancelBody(response.body);
 			return unavailable('The JWKS request was cancelled');
 		}
 		if (response.type === 'opaqueredirect') {
+			cancelBody(response.body);
 			return unavailable('The runtime hides redirects, so they cannot be validated');
 		}
 		if (!REDIRECT_STATUSES.has(response.status)) {
 			return await readJwks(config, response, requestedAt, signal);
 		}
-		await response.body?.cancel();
+		cancelBody(response.body);
 		const hop = nextHop(config, url, response, redirects);
 		if (!hop.ok) return hop;
 		url = hop.value;
@@ -421,6 +423,8 @@ const TIMED_OUT: unique symbol = Symbol('micro509.jose.timedOut');
  *   use the replacement set. Use a new kid on rotation. A refresh of a still-fresh set can reuse
  *   pending and successful imports for unchanged public material and algorithm. The next selection
  *   retries a failed import. Aborting one caller stops its wait without cancelling the import.
+ *   Even after all callers leave, a stalled import remains shared. To retry before expiry,
+ *   replace the resolver under a bounded retry policy. This does not cancel provider work.
  * - The whole request, response body included, is bounded by `timeoutMs` and enforced even when
  *   the transport ignores the abort signal. Redirects, bytes and keys are bounded by `redirects`,
  *   `maxResponseBytes` and `maxKeys`. A body over the byte cap returns `jwks_malformed` with

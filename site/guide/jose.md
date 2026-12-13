@@ -239,7 +239,14 @@ supply no imports for a new refresh.
 
 The remote `timeoutMs` covers the fetch and response body. Pass an `AbortSignal`
 to stop waiting during import. Cancelling one caller leaves the shared import
-available to other callers.
+available to other callers. Even if every caller aborts, later lookups can
+join the same pending import, including after a refresh of a still-fresh set.
+
+If the provider stalls, use a per-call deadline such as `AbortSignal.timeout(5000)`.
+To retry independently, replace the shared resolver once for that source. This
+starts with an empty cache and, for a remote resolver, a new fetch on first use.
+Limit replacements and back off: WebCrypto cannot cancel the original import,
+so rebuilding on every timeout can accumulate stuck operations.
 
 Neither resolver reuses a failed import, including `unsupported_algorithm` or
 `key_unsuitable`. The next matching request can retry the import. Retrying an

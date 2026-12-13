@@ -156,6 +156,60 @@ describe('JWKS rotation with public AKP keys', () => {
 		expect(hits).toBe(2);
 	});
 
+	it('shares a stalled import after all callers leave until the resolver is replaced', async () => {
+		const entry = await publicEntry('keep');
+		const started = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		let now = 0;
+		let hits = 0;
+		let imports = 0;
+		const config = {
+			url,
+			now: () => now,
+			cooldownMs: 10,
+			transport: async () => {
+				hits++;
+				return Response.json({ keys: [entry] });
+			},
+		};
+		const provider: typeof importJwkEntry = async (selected, alg) => {
+			if (++imports === 1) {
+				started.resolve();
+				await release.promise;
+			}
+			return importJwkEntry(selected, alg);
+		};
+		const resolver = remoteResolver(config, provider);
+		const controller = new AbortController();
+		const wait = () =>
+			resolver({
+				algorithm,
+				kid: 'keep',
+				header: { alg: algorithm, kid: 'keep', members: {} },
+				signal: controller.signal,
+			});
+		const callers = [wait(), wait()];
+		await started.promise;
+		controller.abort();
+		for (const result of await Promise.all(callers))
+			expect(result).toMatchObject({ code: 'aborted' });
+
+		now = 11;
+		expect(await resolve(resolver, 'missing')).toMatchObject({ code: 'key_not_found' });
+		const rejoined = resolve(resolver, 'keep');
+		const replacement = remoteResolver(config, provider);
+		const fresh = unwrap(await resolve(replacement, 'keep'));
+		expect(hits).toBe(3);
+		expect(imports).toBe(2);
+
+		release.resolve();
+		const original = unwrap(await rejoined);
+		expect(original).not.toBe(fresh);
+		expect(unwrap(await resolve(resolver, 'keep'))).toBe(original);
+		expect(unwrap(await resolve(replacement, 'keep'))).toBe(fresh);
+		expect(imports).toBe(2);
+	});
+
 	it('honours an in-flight selection but checks refreshed metadata for new calls', async () => {
 		const entry = await publicEntry('key');
 		const started = Promise.withResolvers<void>();

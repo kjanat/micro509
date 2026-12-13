@@ -152,6 +152,8 @@ export function importCachedJwk(
  *
  * The resolver selects with {@linkcode selectJwk} on each call. Concurrent requests share
  * the pending import. Successful imports reuse the same `CryptoKey` for the resolver's lifetime.
+ * Aborting every caller still leaves the import pending. Replace the resolver to retry a
+ * stalled import; this cannot stop the underlying WebCrypto operation.
  * Every failed import can be retried by the next call. Keep one resolver per trusted source and
  * replace it when that snapshot changes so removed keys do not survive rotation.
  *
