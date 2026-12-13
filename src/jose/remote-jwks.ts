@@ -9,7 +9,7 @@
 import type { JoseErrorResult, JoseResult, KeyResolutionErrorCode } from '#micro509/jose/errors';
 import { joseFailure } from '#micro509/jose/errors';
 import type { JwkImportCache } from '#micro509/jose/jwk-import';
-import { importCachedJwk, jwkEntryCacheKey, trackJwkImport } from '#micro509/jose/jwk-import';
+import { importCachedJwk, importJwkEntry, jwkEntryCacheKey } from '#micro509/jose/jwk-import';
 import type { JwkSelector, Jwks } from '#micro509/jose/jwks';
 import { DEFAULT_JWKS_LIMITS, parseJwks, selectJwk } from '#micro509/jose/jwks';
 import type { JwsKeyRequest, JwsKeyResolver } from '#micro509/jose/jws';
@@ -243,6 +243,15 @@ function freshnessMs(
 
 type BodyResult = JoseResult<Uint8Array, 'jwks_unavailable' | 'jwks_malformed'>;
 
+// Cleanup must neither delay nor replace a known size violation.
+function cancelBody(body: ReadableStream | ReadableStreamDefaultReader<Uint8Array>): void {
+	try {
+		void body.cancel().catch(() => undefined);
+	} catch {
+		// A custom transport may throw synchronously.
+	}
+}
+
 async function readBounded(
 	response: Response,
 	maxBytes: number,
@@ -253,13 +262,13 @@ async function readBounded(
 	});
 	const declared = response.headers.get('content-length');
 	if (declared !== null && /^\d+$/.test(declared) && Number(declared) > maxBytes) {
-		await response.body?.cancel();
+		if (response.body) cancelBody(response.body);
 		return tooLarge;
 	}
 	if (response.body === null) return successResult(new Uint8Array(0));
 	const reader = response.body.getReader();
 	const release = (): void => {
-		reader.cancel().catch(() => undefined);
+		cancelBody(reader);
 	};
 	signal.addEventListener('abort', release, { once: true });
 	try {
@@ -383,7 +392,7 @@ function carryOver(fetched: Fetched, previous: Snapshot | undefined): Snapshot {
 		for (const algorithm of JWS_ALGORITHMS) {
 			const key = jwkEntryCacheKey(entry, algorithm);
 			const carried = previous?.imported.get(key);
-			if (carried !== undefined) trackJwkImport(imported, key, carried);
+			if (carried && carried.state.kind !== 'failed') imported.set(key, carried);
 		}
 	}
 	return { jwks: fetched.jwks, expiresAt: fetched.expiresAt, imported };
@@ -408,10 +417,10 @@ const TIMED_OUT: unique symbol = Symbol('micro509.jose.timedOut');
  *   Within that interval a token whose `kid` is absent gets `key_not_found`, and a token that
  *   needs a set that is no longer fresh gets `jwks_unavailable`. Concurrent verifications share
  *   a single request, and unknown `kid` values are never cached.
- * - A refresh replaces the whole set, so a rotated-out key stops verifying as soon as the new
- *   set is read. Rotation must therefore introduce a new `kid`. A refresh of a still-fresh set
- *   can reuse pending and successful imports for unchanged public material and algorithm.
- *   Failed imports are evicted from every snapshot and retried on the next selection.
+ * - Each call keeps its selection if the set expires or rotates during import. Later selections
+ *   use the replacement set. Use a new kid on rotation. A refresh of a still-fresh set can reuse
+ *   pending and successful imports for unchanged public material and algorithm. The next selection
+ *   retries a failed import. Aborting one caller stops its wait without cancelling the import.
  * - The whole request, response body included, is bounded by `timeoutMs` and enforced even when
  *   the transport ignores the abort signal. Redirects, bytes and keys are bounded by `redirects`,
  *   `maxResponseBytes` and `maxKeys`. A body over the byte cap returns `jwks_malformed` with
@@ -425,6 +434,14 @@ const TIMED_OUT: unique symbol = Symbol('micro509.jose.timedOut');
  * the transport; this module cannot see DNS answers, and browsers hide redirect targets.
  */
 export function createRemoteJwksKeyResolver(config: RemoteJwksConfig): JwsKeyResolver {
+	return remoteResolver(config, importJwkEntry);
+}
+
+/** Bind the resolver to its verification-key provider. */
+export function remoteResolver(
+	config: RemoteJwksConfig,
+	importKey: typeof importJwkEntry,
+): JwsKeyResolver {
 	const settings = resolveConfig(config);
 	let snapshot: Snapshot | undefined;
 	let refresh: Refresh | undefined;
@@ -561,8 +578,7 @@ export function createRemoteJwksKeyResolver(config: RemoteJwksConfig): JwsKeyRes
 			}
 		}
 		if (!selected.ok) return selected;
-		const key = await importCachedJwk(source.imported, selected.value, selector.algorithm);
-		return signal?.aborted === true ? joseFailure('aborted', 'Key resolution was cancelled') : key;
+		return importCachedJwk(source.imported, selected.value, selector.algorithm, signal, importKey);
 	}
 
 	return async (request: JwsKeyRequest) => {
@@ -571,7 +587,7 @@ export function createRemoteJwksKeyResolver(config: RemoteJwksConfig): JwsKeyRes
 		}
 		const current = await currentSnapshot(request.signal);
 		if (!current.ok) return current;
-		return await select(
+		return select(
 			current.value,
 			{ algorithm: request.algorithm, ...(request.kid === undefined ? {} : { kid: request.kid }) },
 			request.signal,

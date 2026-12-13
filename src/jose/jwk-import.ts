@@ -1,7 +1,7 @@
 /** Import admitted verification keys and retain successful imports per JWK snapshot. @module */
 
 import { getCrypto } from '#micro509/internal/crypto/webcrypto';
-import type { JoseResult } from '#micro509/jose/errors';
+import type { JoseErrorResult, JoseResult } from '#micro509/jose/errors';
 import { joseFailure } from '#micro509/jose/errors';
 import type { Jwks, SupportedJwkEntry } from '#micro509/jose/jwks';
 import { selectJwk, unsuitableReason } from '#micro509/jose/jwks';
@@ -84,22 +84,49 @@ export function jwkEntryCacheKey(entry: SupportedJwkEntry, algorithm: JwsAlgorit
 		: `${algorithm}.ec.${entry.crv}.${entry.x}.${entry.y}`;
 }
 
-/** Per-snapshot imports keyed by public material and the requested algorithm. */
-export type JwkImportCache = Map<string, ReturnType<typeof importJwkEntry>>;
+type ImportResult = Awaited<ReturnType<typeof importJwkEntry>>;
+type Waiter = (result: ImportResult | Promise<ImportResult>) => void;
 
-/** Every snapshot sharing a pending import must evict it if that import fails. */
-export function trackJwkImport(
-	cache: JwkImportCache,
-	key: string,
-	pending: ReturnType<typeof importJwkEntry>,
-): void {
-	cache.set(key, pending);
-	function forget(): void {
-		if (cache.get(key) === pending) cache.delete(key);
+interface SharedImport {
+	state:
+		| { readonly kind: 'pending'; readonly waiters: Set<Waiter> }
+		| { readonly kind: 'ready'; readonly result: ImportResult }
+		| { readonly kind: 'failed' };
+}
+
+/** Snapshots share records. The provider promise never holds a reference to a snapshot. */
+export type JwkImportCache = Map<string, SharedImport>;
+
+function shareImport(pending: Promise<ImportResult>, waiters: Set<Waiter>): SharedImport {
+	const record: SharedImport = { state: { kind: 'pending', waiters } };
+	function settle(result?: ImportResult): void {
+		record.state = result?.ok ? { kind: 'ready', result } : { kind: 'failed' };
+		// On rejection, forward the original rejection to the current callers only.
+		for (const finish of waiters) finish(result ?? pending);
+		waiters.clear();
 	}
-	void pending.then((result) => {
-		if (!result.ok) forget();
-	}, forget);
+	void pending.then(settle, () => settle());
+	return record;
+}
+
+const cancelled = () => joseFailure('aborted', 'Key resolution was cancelled');
+type Resolution = ImportResult | JoseErrorResult<'aborted'>;
+
+// A race against the provider promise would retain each cancelled waiter until it settles.
+function waitForImport(waiters: Set<Waiter>, signal?: AbortSignal): Promise<Resolution> {
+	return new Promise((resolve) => {
+		const abort = (): void => {
+			waiters.delete(finish);
+			resolve(cancelled());
+		};
+		const finish: Waiter = (result) => {
+			signal?.removeEventListener('abort', abort);
+			resolve(result);
+		};
+		waiters.add(finish);
+		signal?.addEventListener('abort', abort, { once: true });
+		if (signal?.aborted) abort();
+	});
 }
 
 /** Share work only after selection has checked the current entry's metadata. */
@@ -107,13 +134,17 @@ export function importCachedJwk(
 	cache: JwkImportCache,
 	entry: SupportedJwkEntry,
 	algorithm: JwsAlgorithm,
-): ReturnType<typeof importJwkEntry> {
+	signal?: AbortSignal,
+	importKey: typeof importJwkEntry = importJwkEntry,
+): Promise<Resolution> {
+	if (signal?.aborted) return Promise.resolve(cancelled());
 	const key = jwkEntryCacheKey(entry, algorithm);
-	const cached = cache.get(key);
-	if (cached !== undefined) return cached;
-	const pending = importJwkEntry(entry, algorithm);
-	trackJwkImport(cache, key, pending);
-	return pending;
+	const state = cache.get(key)?.state;
+	if (state?.kind === 'ready') return Promise.resolve(state.result);
+	if (state?.kind === 'pending') return waitForImport(state.waiters, signal);
+	const waiters = new Set<Waiter>();
+	cache.set(key, shareImport(importKey(entry, algorithm), waiters));
+	return waitForImport(waiters, signal);
 }
 
 /**
@@ -128,12 +159,12 @@ export function importCachedJwk(
  */
 export function createJwksKeyResolver(jwks: Jwks): JwsKeyResolver {
 	const imported: JwkImportCache = new Map();
-	return async (request) => {
+	return (request) => {
 		const selected = selectJwk(jwks, {
 			algorithm: request.algorithm,
 			...(request.kid === undefined ? {} : { kid: request.kid }),
 		});
-		if (!selected.ok) return selected;
-		return await importCachedJwk(imported, selected.value, request.algorithm);
+		if (!selected.ok) return Promise.resolve(selected);
+		return importCachedJwk(imported, selected.value, request.algorithm, request.signal);
 	};
 }

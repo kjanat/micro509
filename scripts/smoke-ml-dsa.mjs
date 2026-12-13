@@ -40,23 +40,16 @@ async function nativeVerify(joseApi, algorithm, publicKey, jws) {
 
 /**
  * Compare the public API with WebCrypto so an unexpected unsupported result fails CI.
- * @param {typeof import('#micro509/jose')} joseApi
  * @param {Algorithm} algorithm
  * @param {JsonWebKey} publicJwk
  * @param {Resolver} key
- * @param {string} jws
  */
-async function verifyExample(joseApi, algorithm, publicJwk, key, jws) {
+async function probeImport(algorithm, publicJwk, key) {
 	const publicKey = await native(() =>
 		crypto.subtle.importKey('jwk', publicJwk, algorithm, false, ['verify']),
 	);
 	const request = { algorithm, header: { alg: algorithm, members: {} } };
 	const imported = await key(request);
-	const verified = await joseApi.verifyCompactJws(jws, {
-		algorithms: [algorithm],
-		key,
-		tokenType: { absent: true },
-	});
 	const publicImport = imported.ok ? 'ok' : imported.code;
 	if (publicImport !== (publicKey ? 'ok' : 'unsupported_algorithm')) {
 		throw new Error(`smoke: unexpected ${algorithm} import result: ${publicImport}`);
@@ -64,12 +57,28 @@ async function verifyExample(joseApi, algorithm, publicJwk, key, jws) {
 	if (!imported.ok && (await key(request)) === imported) {
 		throw new Error(`smoke: cached failed ${algorithm} import`);
 	}
+	return { publicKey, publicImport };
+}
+
+/**
+ * @param {typeof import('#micro509/jose')} joseApi
+ * @param {Algorithm} algorithm
+ * @param {CryptoKey | undefined} publicKey
+ * @param {Resolver} key
+ * @param {string} jws
+ */
+async function verifyExample(joseApi, algorithm, publicKey, key, jws) {
+	const verified = await joseApi.verifyCompactJws(jws, {
+		algorithms: [algorithm],
+		key,
+		tokenType: { absent: true },
+	});
 	const valid = publicKey && (await nativeVerify(joseApi, algorithm, publicKey, jws));
 	const verifyCompactJws = verified.ok ? 'ok' : verified.code;
 	if (valid === false || verifyCompactJws !== (valid ? 'ok' : 'unsupported_algorithm')) {
 		throw new Error(`smoke: unexpected ${algorithm} verification result: ${verifyCompactJws}`);
 	}
-	return { publicImport, verifyCompactJws };
+	return verifyCompactJws;
 }
 
 /**
@@ -77,9 +86,8 @@ async function verifyExample(joseApi, algorithm, publicJwk, key, jws) {
  * @param {typeof import('#micro509/jose')} joseApi
  * @param {Algorithm} algorithm
  * @param {CryptoKey} privateKey
- * @param {Array<CryptoKey | Resolver>} keys
  */
-async function signAndCheck(micro509, joseApi, algorithm, privateKey, keys) {
+async function signExample(micro509, joseApi, algorithm, privateKey) {
 	let token;
 	try {
 		token = await joseApi.signJwt({
@@ -92,52 +100,90 @@ async function signAndCheck(micro509, joseApi, algorithm, privateKey, keys) {
 		if (await native(() => crypto.subtle.sign(algorithm, privateKey, new Uint8Array([1])))) {
 			throw error;
 		}
-		return { sign: error.code, verify: 'no-token' };
+		return undefined;
 	}
-	for (const key of keys) {
-		const result = await joseApi.verifyJwt(token, {
-			algorithms: [algorithm],
-			key,
-			tokenType: 'JWT',
-			claims: { issuer: 'smoke', audience: 'demo' },
-		});
-		if (result.ok) continue;
-		if (
-			result.code === 'unsupported_algorithm' &&
-			typeof key !== 'function' &&
-			keys.length === 1 &&
-			(await nativeVerify(joseApi, algorithm, key, token)) === undefined
-		) {
-			return { sign: 'ok', verify: result.code };
-		}
-		throw new Error(`smoke: ${algorithm} round-trip failed: ${result.code}`);
-	}
-	return { sign: 'ok', verify: keys.length > 0 ? 'ok' : 'no-public-key' };
+	return token;
 }
 
 /**
- * Check generation and export separately from the published fixture paths.
+ * Check every path against the same key used by that operation.
+ * @param {typeof import('#micro509/jose')} joseApi
+ * @param {Algorithm} algorithm
+ * @param {string | undefined} token
+ * @param {CryptoKey | Resolver} key
+ * @param {CryptoKey | undefined} nativeKey
+ */
+async function checkSigned(joseApi, algorithm, token, key, nativeKey) {
+	if (!token) return 'no-token';
+	const result = await joseApi.verifyJwt(token, {
+		algorithms: [algorithm],
+		key,
+		tokenType: 'JWT',
+		claims: { issuer: 'smoke', audience: 'demo' },
+	});
+	if (result.ok) return 'ok';
+	if (
+		result.code === 'unsupported_algorithm' &&
+		(!nativeKey || (await nativeVerify(joseApi, algorithm, nativeKey, token)) === undefined)
+	) {
+		return result.code;
+	}
+	throw new Error(`smoke: ${algorithm} round-trip failed: ${result.code}`);
+}
+
+/**
  * @param {typeof import('#micro509')} micro509
  * @param {typeof import('#micro509/jose')} joseApi
  * @param {Algorithm} algorithm
  * @param {(entry: JsonWebKey) => Resolver} resolver
- * @param {boolean} canVerifyJwks
  */
-async function checkGeneratedPair(micro509, joseApi, algorithm, resolver, canVerifyJwks) {
+async function checkGeneratedPair(micro509, joseApi, algorithm, resolver) {
 	const generated = await native(() =>
 		crypto.subtle.generateKey(algorithm, false, ['sign', 'verify']),
 	);
 	if (!generated) {
-		return 'generateKey=unsupported export=no-public-key generatedSign=no-private-key directVerify=no-token';
+		return 'generateKey=unsupported export=no-public-key generatedSign=no-private-key directVerify=no-token generatedImport=no-jwk generatedVerify=no-jwk';
 	}
 	if (!('publicKey' in generated)) throw new Error(`smoke: expected a ${algorithm} pair`);
 	const { privateKey, publicKey } = generated;
+	const token = await signExample(micro509, joseApi, algorithm, privateKey);
+	const direct = await checkSigned(joseApi, algorithm, token, publicKey, publicKey);
 	const exported = await native(() => crypto.subtle.exportKey('jwk', publicKey));
-	/** @type {Array<CryptoKey | Resolver>} */
-	const keys = [publicKey];
-	if (canVerifyJwks && exported) keys.push(resolver(exported));
-	const { sign, verify } = await signAndCheck(micro509, joseApi, algorithm, privateKey, keys);
-	return `generateKey=ok export=${exported ? 'ok' : 'unsupported'} generatedSign=${sign} directVerify=${verify}`;
+	let generatedImport = 'no-jwk';
+	let generatedVerify = 'no-jwk';
+	if (exported) {
+		const key = resolver(exported);
+		const probe = await probeImport(algorithm, exported, key);
+		generatedImport = probe.publicImport;
+		generatedVerify = await checkSigned(joseApi, algorithm, token, key, probe.publicKey);
+	}
+	return [
+		'generateKey=ok',
+		`export=${exported ? 'ok' : 'unsupported'}`,
+		`generatedSign=${token ? 'ok' : 'unsupported_algorithm'}`,
+		`directVerify=${direct}`,
+		`generatedImport=${generatedImport}`,
+		`generatedVerify=${generatedVerify}`,
+	].join(' ');
+}
+
+/** @param {MlDsaExamples[number]} example */
+function parseExample({ algorithm, text, first, last }) {
+	try {
+		/** @type {{ jwk: JsonWebKey & { pub: string, priv: string }, jws: string }} */
+		const { jwk, jws } = JSON.parse(text);
+		if (
+			jwk.alg !== algorithm ||
+			typeof jwk.priv !== 'string' ||
+			typeof jwk.pub !== 'string' ||
+			typeof jws !== 'string'
+		) {
+			throw new Error('Expected a matching JWK and JWS');
+		}
+		return { jwk, jws };
+	} catch (cause) {
+		throw new Error(`smoke: bad ${algorithm} fixture (RFC 9964 lines ${first}–${last})`, { cause });
+	}
 }
 
 /**
@@ -146,40 +192,40 @@ async function checkGeneratedPair(micro509, joseApi, algorithm, resolver, canVer
  * @param {MlDsaExamples} examples
  */
 export async function runMlDsaSmoke(micro509, joseApi, examples) {
+	const required = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'];
+	if (
+		examples.length !== required.length ||
+		!required.every((alg) => examples.some(({ algorithm }) => algorithm === alg))
+	) {
+		throw new Error(`smoke: expected exactly one fixture for each of ${required.join(', ')}`);
+	}
 	const reports = [];
 	/** @param {JsonWebKey} entry */
 	const resolver = (entry) =>
 		joseApi.createJwksKeyResolver(micro509.unwrap(joseApi.validateJwks({ keys: [entry] })));
-	for (const { algorithm, text } of examples) {
-		/** @type {{ jwk: JsonWebKey & { pub: string, priv: string }, jws: string }} */
-		const { jwk, jws } = JSON.parse(text);
+	for (const example of examples) {
+		const { algorithm } = example;
+		const { jwk, jws } = parseExample(example);
 		const { priv, ...publicJwk } = jwk;
-		if (jwk.alg !== algorithm || typeof priv !== 'string') {
-			throw new Error(`smoke: bad ${algorithm} fixture`);
-		}
 		const key = resolver(publicJwk);
-		const { publicImport, verifyCompactJws } = await verifyExample(
-			joseApi,
-			algorithm,
-			publicJwk,
-			key,
-			jws,
-		);
-		const canVerify = verifyCompactJws === 'ok';
+		const { publicImport, publicKey } = await probeImport(algorithm, publicJwk, key);
+		const verified = await verifyExample(joseApi, algorithm, publicKey, key, jws);
 		const signingKey = await native(() =>
 			crypto.subtle.importKey('jwk', jwk, algorithm, false, ['sign']),
 		);
-		const { sign } = signingKey
-			? await signAndCheck(micro509, joseApi, algorithm, signingKey, canVerify ? [key] : [])
-			: { sign: 'no-private-key' };
-		const generated = await checkGeneratedPair(micro509, joseApi, algorithm, resolver, canVerify);
+		const token = signingKey
+			? await signExample(micro509, joseApi, algorithm, signingKey)
+			: undefined;
+		const fixtureVerify = await checkSigned(joseApi, algorithm, token, key, publicKey);
+		const generated = await checkGeneratedPair(micro509, joseApi, algorithm, resolver);
 		reports.push(
 			[
 				algorithm,
 				`publicImport=${publicImport}`,
-				`verifyCompactJws=${verifyCompactJws}`,
+				`verifyCompactJws=${verified}`,
 				`privateImport=${signingKey ? 'ok' : 'unsupported'}`,
-				`sign=${sign}`,
+				`sign=${signingKey ? (token ? 'ok' : 'unsupported_algorithm') : 'no-private-key'}`,
+				`fixtureVerify=${fixtureVerify}`,
 				generated,
 			].join(' '),
 		);
