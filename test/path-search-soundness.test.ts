@@ -9,8 +9,8 @@ import {
 	unwrap,
 	verifyCertificateChain,
 } from '#micro509';
-import { canonicalDnKey, compareDistinguishedNames } from '#micro509/internal/shared/dn';
-import type { ParsedCertificate } from '#micro509/x509/parse';
+import type { ParsedCertificate } from '#micro509/x509/certificate/model';
+import { canonicalDnKey, compareDistinguishedNames } from '#micro509/x509/names/compare';
 
 const VALIDITY = {
 	notBefore: new Date('2020-01-01T00:00:00Z'),

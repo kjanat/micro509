@@ -16,12 +16,11 @@ import {
 	encodeCrlDistributionPoints,
 	encodeExtension,
 } from '#micro509/x509';
+import { flattenedText, rfcDir } from '#test/helpers';
 import {
 	appendCertificateExtensions,
 	createSelfSignedCertificateWithRawExtensions,
-	flattenedText,
-	rfcDir,
-} from '#test/helpers';
+} from '#test/helpers/x509';
 
 const rfc9608 = await flattenedText(`${rfcDir}/rfc9608.txt`);
 

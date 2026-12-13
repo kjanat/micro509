@@ -14,8 +14,8 @@ import { compareCertificate } from '#test/fuzz/compare';
 import { dumpFailure } from '#test/fuzz/failure';
 import { makeRng } from '#test/fuzz/prng';
 import { drawCase, importInputFor } from '#test/fuzz/spec';
-import { differentialEnabled, openSslAvailable } from '#test/helpers';
 import { runOpenSsl, withTempDir } from '#test/oracles/openssl';
+import { differentialEnabled, openSslAvailable } from '#test/oracles/openssl-availability';
 import { generateCertificate, readCertFields } from '#test/oracles/openssl-gen';
 
 /** Env override, falling back only when the variable is missing or non-numeric (0 is honored). */

@@ -1,7 +1,7 @@
 /**
  * VitePress plugin: the runnable examples in the docs are code, so compile them.
  *
- * Every fenced block the `block` pattern matches is extracted into a standalone
+ * Every fenced block the `block` extractor selects is extracted into a standalone
  * module under `outDir`, given a tsconfig that maps the library's bare specifier
  * onto its sources, and put through the TypeScript compiler bridge and `biome`. An example that no longer
  * compiles against the code it demonstrates is API drift, and it is caught here
@@ -32,8 +32,8 @@ export interface DocExamplesOptions {
 	readonly pages: readonly string[];
 	/** Where the extracted modules are written; wiped on each run. */
 	readonly outDir: string;
-	/** Captures one example's source in its first group. */
-	readonly block: RegExp;
+	/** A source extractor or a pattern capturing each example in its first group. */
+	readonly block: RegExp | ((markdown: string) => readonly string[]);
 	/** Bare specifiers an example may import, mapped onto source files. */
 	readonly paths: Readonly<Record<string, readonly string[]>>;
 }
@@ -61,15 +61,17 @@ function extract(options: DocExamplesOptions): readonly Example[] {
 	for (const page of options.pages) {
 		const text = fs.readFileSync(page, 'utf8');
 		const slug = path.relative(options.root, page).replace(/\.md$/, '').replaceAll(/[/\\]/g, '__');
-		let index = 0;
-		for (const match of text.matchAll(options.block)) {
+		const sources =
+			options.block instanceof RegExp
+				? [...text.matchAll(options.block)].map((match) => match[1] ?? '')
+				: options.block(text);
+		for (const [index, source] of sources.entries()) {
 			examples.push({
 				page,
 				index,
-				source: match[1] ?? '',
+				source,
 				file: path.join(options.outDir, `${slug}-${index}.ts`),
 			});
-			index += 1;
 		}
 	}
 	return examples;

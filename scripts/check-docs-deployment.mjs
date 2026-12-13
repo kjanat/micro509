@@ -2,30 +2,24 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+// The deploy job runs from a bare checkout, without installing the workspace.
+import {
+	deploymentRoute,
+	isCatalogEnvelope,
+} from '../packages/vitepress-versioned-docs/src/catalog.mjs';
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** @param {unknown} catalog @returns {string[]} */
 export function publishedBases(catalog) {
-	if (
-		typeof catalog !== 'object' ||
-		catalog === null ||
-		!('schemaVersion' in catalog) ||
-		catalog.schemaVersion !== 3 ||
-		!('versions' in catalog) ||
-		!Array.isArray(catalog.versions)
-	) {
+	if (!isCatalogEnvelope(catalog))
 		throw new Error('Production docs require a versioned publication catalog');
-	}
 	const bases = [];
 	let latestTag;
 	for (const entry of catalog.versions) {
-		if (typeof entry !== 'object' || entry === null || typeof entry.base !== 'string')
-			throw new Error('Invalid docs catalog entry');
-		if (entry.channel === 'latest' && entry.base === '/' && /^v\d+\.\d+\.\d+$/.test(entry.tag))
-			latestTag = entry.tag;
-		if (!/^\/(?:next\/|v\d+\.\d+\.\d+\/)?$/.test(entry.base))
-			throw new Error('Invalid docs catalog base');
-		bases.push(entry.base);
+		const route = deploymentRoute(entry);
+		latestTag = route.latestTag ?? latestTag;
+		bases.push(route.base);
 	}
 	if (latestTag === undefined || !bases.includes('/next/') || !bases.includes(`/${latestTag}/`)) {
 		throw new Error('Production docs require latest, next, and the latest release archive');

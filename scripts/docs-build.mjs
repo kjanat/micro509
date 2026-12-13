@@ -15,13 +15,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as tar from 'tar';
+import { isStableTag, selectReleases } from '../packages/vitepress-versioned-docs/src/releases.mjs';
 import { assembleDocs } from './docs-publish.mjs';
+
+export { stableVersions } from '../packages/vitepress-versioned-docs/src/releases.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sourceCache = path.join(root, 'node_modules/.cache/docs-sources');
 const SOURCE_REPOSITORY = 'https://github.com/kjanat/micro509.git';
 const REQUIRED_PATHS = ['src', 'package.json', 'jsr.json', 'site/guide', 'site/reference'];
-const VERSION = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 const SOURCE_PATHS = [
 	'src',
 	'package.json',
@@ -32,34 +34,8 @@ const SOURCE_PATHS = [
 ];
 
 /** @typedef {{ channel: 'next' | 'bootstrap', output: string } | { channel: 'release' | 'repair', output: string, version: string, repair?: true }} BuildOptions */
-/** @typedef {{ channel: 'next' | 'archive' | 'latest', version?: string, sourceRoot?: string, output: string, publishTree: string, repair?: boolean }} TargetOptions */
+/** @typedef {{ channel: import('../packages/vitepress-versioned-docs/src/releases.mjs').PublishedChannel, version?: string, sourceRoot?: string, output: string, publishTree: string, repair?: boolean }} TargetOptions */
 /** @typedef {{ channel?: string, output?: string, version?: string, repair?: boolean }} RawOptions */
-
-/** @param {string} version @returns {number[] | undefined} */
-function versionParts(version) {
-	const match = version.match(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
-	return match === null ? undefined : match.slice(1).map(Number);
-}
-
-/** @param {unknown} packument @returns {string[]} */
-export function stableVersions(packument) {
-	if (
-		typeof packument !== 'object' ||
-		packument === null ||
-		!('versions' in packument) ||
-		typeof packument.versions !== 'object' ||
-		packument.versions === null ||
-		Array.isArray(packument.versions)
-	)
-		throw new Error('npm packument has no versions map');
-	return Object.keys(packument.versions)
-		.filter((version) => versionParts(version) !== undefined)
-		.sort((left, right) => {
-			const a = versionParts(left) ?? [];
-			const b = versionParts(right) ?? [];
-			return (b[0] ?? 0) - (a[0] ?? 0) || (b[1] ?? 0) - (a[1] ?? 0) || (b[2] ?? 0) - (a[2] ?? 0);
-		});
-}
 
 /** @param {string[]} args @returns {BuildOptions} */
 export function parseArgs(args) {
@@ -104,8 +80,7 @@ function validateArgs(options) {
 		return { channel, output };
 	}
 	const version = options.version;
-	if (version === undefined || !VERSION.test(version))
-		throw new Error(`a stable --version is required for ${channel}`);
+	if (!isStableTag(version)) throw new Error(`a stable --version is required for ${channel}`);
 	if (channel === 'release' && options.repair)
 		throw new Error('--repair is only valid with --channel repair');
 	return channel === 'repair'
@@ -126,21 +101,6 @@ async function fetchPublishedVersions() {
 	return response.json();
 }
 
-/** @param {unknown} packument @returns {string | undefined} */
-function latestVersion(packument) {
-	if (
-		typeof packument !== 'object' ||
-		packument === null ||
-		!('dist-tags' in packument) ||
-		typeof packument['dist-tags'] !== 'object' ||
-		packument['dist-tags'] === null ||
-		!('latest' in packument['dist-tags'])
-	)
-		return undefined;
-	const latest = packument['dist-tags'].latest;
-	return typeof latest === 'string' ? latest : undefined;
-}
-
 /** @param {string[]} args */
 function git(args) {
 	const result = spawnSync('git', args, { cwd: root, stdio: 'inherit', timeout: 60_000 });
@@ -150,7 +110,7 @@ function git(args) {
 
 /** @param {string} version */
 function validateSourceVersion(version) {
-	if (!VERSION.test(version)) throw new Error(`invalid source version: ${version}`);
+	if (!isStableTag(version)) throw new Error(`invalid source version: ${version}`);
 }
 
 /** @param {string} version @returns {Promise<string>} */
@@ -301,32 +261,15 @@ async function run(options) {
 			return;
 		}
 
-		const packument = await fetchPublishedVersions();
-		const releases = stableVersions(packument);
-		const latest = latestVersion(packument);
-		if (latest === undefined || !releases.includes(latest))
-			throw new Error('npm latest dist-tag is not a stable published version');
+		const releases = selectReleases(await fetchPublishedVersions(), 'bootstrap');
 		await buildAt('next', { channel: 'next' });
-		for (const version of releases) {
-			if (version === latest) continue;
-			const sourceRoot = await fetchSource(`v${version}`);
-			await buildAt(`archive-${version}`, {
-				channel: 'archive',
-				version: `v${version}`,
-				sourceRoot,
-			});
+		for (const { channel, version } of releases) {
+			const tag = `v${version}`;
+			const sourceRoot = await fetchSource(tag);
+			const archive = channel === 'latest' ? 'latest-archive' : `archive-${version}`;
+			await buildAt(archive, { channel: 'archive', version: tag, sourceRoot });
+			if (channel === 'latest') await buildAt('latest', { channel, version: tag, sourceRoot });
 		}
-		const latestSource = await fetchSource(`v${latest}`);
-		await buildAt('latest-archive', {
-			channel: 'archive',
-			version: `v${latest}`,
-			sourceRoot: latestSource,
-		});
-		await buildAt('latest', {
-			channel: 'latest',
-			version: `v${latest}`,
-			sourceRoot: latestSource,
-		});
 	} finally {
 		await rm(temporary, { recursive: true, force: true });
 	}

@@ -9,8 +9,10 @@
  * @module micro509/jose
  */
 
-export type { JsonObject, JsonValue } from '#micro509/internal/jose/strict-json';
-export { base64UrlDecode, base64UrlEncode } from '#micro509/jose/base64url';
+export { base64UrlDecode, base64UrlEncode } from '#micro509/jose/codecs/base64url';
+export type { JsonObject, JsonValue } from '#micro509/jose/codecs/strict-json';
+export type { JoseLimits } from '#micro509/jose/compact';
+export { DEFAULT_JOSE_LIMITS } from '#micro509/jose/compact';
 export type {
 	JoseErrorCode,
 	JoseErrorDetails,
@@ -34,6 +36,7 @@ export type {
 	JweHeader,
 } from '#micro509/jose/jwe';
 export { decryptCompactJwe, encryptCompactJwe } from '#micro509/jose/jwe';
+export { createJwksKeyResolver, importJwkEntry } from '#micro509/jose/jwk-import';
 export type {
 	AkpJwkEntry,
 	EcJwkEntry,
@@ -48,22 +51,12 @@ export type {
 	SupportedJwkEntry,
 	UnsupportedJwkEntry,
 } from '#micro509/jose/jwks';
-export {
-	createJwksKeyResolver,
-	DEFAULT_JWKS_LIMITS,
-	importJwkEntry,
-	parseJwks,
-	selectJwk,
-	validateJwks,
-} from '#micro509/jose/jwks';
+export { DEFAULT_JWKS_LIMITS, parseJwks, selectJwk, validateJwks } from '#micro509/jose/jwks';
 export type {
-	JoseLimits,
-	JwsAlgorithm,
 	JwsHeader,
 	JwsHeaderInput,
 	JwsKeyRequest,
 	JwsKeyResolver,
-	MlDsaAlgorithm,
 	SignJoseErrorCode,
 	SignJwsInput,
 	TokenTypePolicy,
@@ -72,15 +65,13 @@ export type {
 	VerifiedJws,
 	VerifyJwsOptions,
 } from '#micro509/jose/jws';
+export { parseCompactJws, signCompactJws, verifyCompactJws } from '#micro509/jose/jws';
+export type { JwsAlgorithm, MlDsaAlgorithm } from '#micro509/jose/jws-profile';
 export {
-	DEFAULT_JOSE_LIMITS,
 	JWS_ALGORITHMS,
 	MIN_JWS_RSA_MODULUS_BITS,
 	MIN_RS256_MODULUS_BITS,
-	parseCompactJws,
-	signCompactJws,
-	verifyCompactJws,
-} from '#micro509/jose/jws';
+} from '#micro509/jose/jws-profile';
 export type {
 	FutureIssuedAtPolicy,
 	JwtClaimsPolicy,

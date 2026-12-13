@@ -24,8 +24,10 @@ import {
 	getSignatureAlgorithm,
 	signBytes,
 } from '#micro509/internal/crypto/signing';
-import { buildSubjectKeyIdentifier, encodeExtension } from '#micro509/x509/extensions';
-import { childAt, constructedChildren, rfcDir, sliceElement } from '#test/helpers';
+import { encodeExtension } from '#micro509/x509/extensions';
+import { buildSubjectKeyIdentifier } from '#micro509/x509/extensions/key-identifiers';
+import { rfcDir } from '#test/helpers';
+import { childAt, constructedChildren, sliceElement } from '#test/helpers/der';
 
 const rfc5280Lines = (await Bun.file(`${rfcDir}/rfc5280.txt`).text()).split('\n');
 

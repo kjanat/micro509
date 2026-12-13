@@ -7,7 +7,7 @@
 
 import { canonicalizeOid, toArrayBuffer } from '#micro509/internal/asn1/asn1';
 import { DECODE_LIMIT_CODES, rethrowDecodeRefusal } from '#micro509/internal/asn1/decode-refusal';
-import { readElement, readSequenceChildren } from '#micro509/internal/asn1/der';
+import { readElement } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
 import { sha2SignatureByOid } from '#micro509/internal/crypto/digests';
 import {
@@ -23,8 +23,7 @@ import { RSA_ALGORITHMS } from '#micro509/internal/crypto/rsa';
 import { parseRsaPssParameters } from '#micro509/internal/crypto/rsa-pss';
 import { ED25519 } from '#micro509/internal/crypto/safe-curves';
 import { getCrypto, keyHashName } from '#micro509/internal/crypto/webcrypto';
-import type { PublicKeyImportInput, RsaHash, RsaSignatureScheme } from '#micro509/keys/keys';
-import { importSpkiDerOrThrow } from '#micro509/keys/keys';
+import type { PublicKeyImportInput, RsaHash, RsaSignatureScheme } from '#micro509/keys/algorithms';
 
 export {
 	alternateEcdsaSignatureEncoding,
@@ -110,6 +109,20 @@ export function resolveSignatureVerifiers(
 	return resolved;
 }
 
+/**
+ * `oid` in its canonical spelling, so dispatch and the caller verifier lookup
+ * compare OIDs canonically. A string that is no OID stays as given, and
+ * dispatch refuses it.
+ */
+export function canonicalSignatureOid(oid: string): string {
+	try {
+		return canonicalizeOid(oid);
+	} catch (error) {
+		rethrowDecodeRefusal(error, DECODE_LIMIT_CODES);
+		return oid;
+	}
+}
+
 function canonicalVerifierOid(oid: string): string {
 	if (!/^\d+(?:\.\d+)+$/.test(oid)) {
 		throw new RangeError(`signatureVerifiers key is not an OID: ${oid}`);
@@ -147,22 +160,6 @@ export function explicitParameters(parametersDer: Uint8Array | undefined): Uint8
 	return parametersDer.length === 2 && parametersDer[0] === 0x05 && parametersDer[1] === 0x00
 		? undefined
 		: parametersDer;
-}
-
-/** The AlgorithmIdentifier parameters of a SubjectPublicKeyInfo; a malformed one has none. */
-export function spkiAlgorithmParametersDer(spkiDer: Uint8Array): Uint8Array | undefined {
-	try {
-		const [algorithm] = readSequenceChildren(spkiDer);
-		if (algorithm === undefined) return undefined;
-		const algorithmDer = spkiDer.subarray(algorithm.start - algorithm.headerLength, algorithm.end);
-		const [, parameters] = readSequenceChildren(algorithmDer);
-		return parameters === undefined
-			? undefined
-			: algorithmDer.subarray(parameters.start - parameters.headerLength, parameters.end);
-	} catch (error) {
-		rethrowDecodeRefusal(error, DECODE_LIMIT_CODES);
-		return undefined;
-	}
 }
 
 /** Resolved WebCrypto parameters needed to verify a signature. */
@@ -351,89 +348,8 @@ export function curveBytes(parametersOid: string | undefined): number | undefine
 	return curve === undefined ? undefined : ecdsaSignatureBytes(curve);
 }
 
-/**
- * Verifies a signature against the signer's SPKI and the signed bytes. Returns
- * a typed {@linkcode VerifySignedDataResult} for unsupported algorithms and
- * runtime verification failures.
- *
- * Tries both DER and raw ECDSA encodings when the first attempt fails.
- *
- * @throws `limit_exceeded` on algorithm parameters or a public key that exceed
- * a micro509 decoding limit.
- */
-export async function verifySignedDataDetailed(
-	signatureAlgorithmOid: string,
-	signatureAlgorithmParametersDer: Uint8Array | undefined,
-	publicKeyAlgorithmOid: string,
-	publicKeyParametersOid: string | undefined,
-	subjectPublicKeyInfoDer: Uint8Array,
-	signature: Uint8Array,
-	signatureUnusedBits: number,
-	signedData: Uint8Array,
-	caller: CallerVerification = NO_CALLER_VERIFICATION,
-): Promise<VerifySignedDataResult> {
-	const config = getVerifySignatureConfigResult(
-		signatureAlgorithmOid,
-		signatureAlgorithmParametersDer,
-		publicKeyAlgorithmOid,
-		publicKeyParametersOid,
-	);
-	if (!config.ok) {
-		const verifier = caller.verifiers.get(signatureAlgorithmOid);
-		if (verifier === undefined) {
-			return config;
-		}
-		const signerParametersDer =
-			caller.workingParameters === undefined
-				? explicitParameters(spkiAlgorithmParametersDer(subjectPublicKeyInfoDer))
-				: caller.workingParameters.parametersDer;
-		return await runCallerVerifier(verifier, {
-			signatureAlgorithm: {
-				oid: signatureAlgorithmOid,
-				...(signatureAlgorithmParametersDer === undefined
-					? {}
-					: { parametersDer: new Uint8Array(signatureAlgorithmParametersDer) }),
-			},
-			signerSpkiDer: new Uint8Array(subjectPublicKeyInfoDer),
-			...(signerParametersDer === undefined
-				? {}
-				: { signerPublicKeyParametersDer: new Uint8Array(signerParametersDer) }),
-			signature: new Uint8Array(signature),
-			signatureUnusedBits,
-			data: new Uint8Array(signedData),
-		});
-	}
-	if (signatureUnusedBits !== 0) {
-		return { ok: true, valid: false };
-	}
-	try {
-		const key = await importSpkiDerOrThrow(subjectPublicKeyInfoDer, config.value.importAlgorithm);
-		return await verifyWithConfiguredKey(key, config.value, signature, signedData, 'auto');
-	} catch (error) {
-		rethrowDecodeRefusal(error, DECODE_LIMIT_CODES);
-		return verificationError(
-			error instanceof Error ? error.message : 'signature verification failed',
-		);
-	}
-}
-
-async function runCallerVerifier(
-	verifier: SignatureVerifier,
-	input: SignatureVerifierInput,
-): Promise<VerifySignedDataResult> {
-	try {
-		return { ok: true, valid: (await verifier(input)) === true };
-	} catch (error) {
-		return verificationError(
-			error instanceof Error
-				? `signature verifier failed: ${error.message}`
-				: 'signature verifier failed',
-		);
-	}
-}
-
 /** Execute verification for imported SPKI and caller-owned keys with the same configuration. */
-async function verifyWithConfiguredKey(
+export async function verifyWithConfiguredKey(
 	key: CryptoKey,
 	config: VerifySignatureConfig,
 	signature: Uint8Array,
@@ -594,7 +510,7 @@ function unsupported(algorithm: string, reason: string): VerifySignatureConfigFa
 	};
 }
 
-function verificationError(reason: string): VerifySignedDataFailure {
+export function verificationError(reason: string): VerifySignedDataFailure {
 	return {
 		ok: false,
 		code: 'verification_error',

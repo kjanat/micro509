@@ -28,12 +28,8 @@ import {
 	tlv,
 } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
-import {
-	childrenOf,
-	decodeObjectIdentifier,
-	FAR_FUTURE_NEXT_UPDATE,
-	hexToBytes,
-} from '#test/helpers';
+import { childrenOf, decodeObjectIdentifier, hexToBytes } from '#test/helpers/der';
+import { FAR_FUTURE_NEXT_UPDATE } from '#test/helpers/revocation';
 
 interface CorpusCase {
 	readonly name: string;

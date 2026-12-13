@@ -9,7 +9,8 @@ import {
 	signCompactJws,
 	verifyCompactJws,
 } from '#micro509/jose';
-import { callUntyped, joseTestKeys, rsaJwkEntry } from '#test/helpers';
+import { callUntyped } from '#test/helpers/assertions';
+import { joseTestKeys, rsaJwkEntry } from '#test/helpers/jose';
 
 const [primary, secondary] = await joseTestKeys();
 const payload = new TextEncoder().encode('{}');

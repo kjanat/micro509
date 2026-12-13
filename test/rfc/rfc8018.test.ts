@@ -10,13 +10,13 @@ import {
 	tlv,
 } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
+import { createKdfBudget } from '#micro509/internal/password/budget';
 import {
-	createKdfBudget,
 	decryptPbes2,
 	encodePbes2AlgorithmIdentifier,
 	encryptPbes2,
 	parsePbes2AlgorithmIdentifier,
-} from '#micro509/internal/crypto/pbes2';
+} from '#micro509/internal/password/pbes2';
 import { flattenedText, projectRoot, rfcDir } from '#test/helpers';
 
 const readLines = async (file: string): Promise<readonly string[]> =>

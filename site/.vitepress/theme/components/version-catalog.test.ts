@@ -66,6 +66,14 @@ describe('version catalog', () => {
 		expect(parseCatalog(invalidBase)).toBeUndefined();
 	});
 
+	test('ignores origins from the catalog and rejects malformed section inventories', () => {
+		const item = { ...catalog.versions[0], origin: 'https://elsewhere.test' };
+		const entries = parseCatalog({ ...catalog, versions: [item] });
+		expect(entries?.[0]?.origin).toBeUndefined();
+		const malformed = { ...item, sections: { guide: [{ slug: 42 }] } };
+		expect(parseCatalog({ ...catalog, versions: [malformed] })).toBeUndefined();
+	});
+
 	test('shows a local preview separately from the production root and next', () => {
 		const entries = parseCatalog(catalog);
 		if (entries === undefined) throw new Error('catalog parse failed');

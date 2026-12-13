@@ -54,12 +54,22 @@ const PEM_LABEL_PATTERN = /^(?:[!-,.-~](?:[- ]?[!-,.-~])*)?$/;
  * @param der Raw DER-encoded content.
  */
 export function pemEncode(label: string, der: Uint8Array): string {
+	return `${formatPemBlock(label, der)}\n`;
+}
+
+/** Frame a single block without a trailing newline. Traditional PEM adds header lines. */
+export function formatPemBlock(
+	label: string,
+	der: Uint8Array,
+	headers: readonly string[] = [],
+): string {
 	if (!isPemLabel(label)) {
 		throw new Error('Invalid PEM label');
 	}
 	const body = base64Encode(der);
 	const lines = body.match(/.{1,64}/g) ?? [];
-	return `-----BEGIN ${label}-----\n${lines.join('\n')}\n-----END ${label}-----\n`;
+	const preamble = headers.length === 0 ? '' : `${headers.join('\n')}\n\n`;
+	return `-----BEGIN ${label}-----\n${preamble}${lines.join('\n')}\n-----END ${label}-----`;
 }
 
 /** Machine-readable failure reason for the PEM decoders. */

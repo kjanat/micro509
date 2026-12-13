@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
-import { base64UrlDecode, base64UrlEncode } from '#micro509/internal/jose/base64url';
-import type { StrictJsonLimits } from '#micro509/internal/jose/strict-json';
-import { parseStrictJson } from '#micro509/internal/jose/strict-json';
+import { base64UrlDecode, base64UrlEncode } from '#micro509/jose/codecs/base64url';
+import type { StrictJsonLimits } from '#micro509/jose/codecs/strict-json';
+import { parseStrictJson } from '#micro509/jose/codecs/strict-json';
 
 const limits: StrictJsonLimits = { maxDepth: 8, maxNodes: 64 };
 

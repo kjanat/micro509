@@ -15,7 +15,7 @@ import {
 } from '#micro509/jose';
 import { generateKeyPair, importPkcs8Pem, importSpkiPem } from '#micro509/keys';
 import { unwrap } from '#micro509/result';
-import { callUntyped } from '#test/helpers';
+import { callUntyped } from '#test/helpers/assertions';
 
 const independent = await joseGenerate('RSA-OAEP-512', { extractable: true });
 // DER rsaEncryption does not encode OAEP hash; bind SHA-512 explicitly on import.

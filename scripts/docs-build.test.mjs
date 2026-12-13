@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { selectReleases } from '../packages/vitepress-versioned-docs/src/releases.mjs';
 import { extractSourceTag, parseArgs, stableVersions } from './docs-build.mjs';
 
 test('parses explicit single-target build modes', () => {
@@ -49,6 +50,24 @@ test('bootstrap release selection filters prereleases and sorts stable versions 
 		['1.0.0', '0.10.0', '0.9.9'],
 	);
 	assert.throws(() => stableVersions({}));
+});
+
+test('bootstrap publishes the pinned stable root last, history shows the newest release first', () => {
+	const versions = { '1.2.3': {}, '1.3.0': {}, '1.4.0-rc.1': {} };
+	const published = { versions, 'dist-tags': { latest: '1.2.3' } };
+	assert.deepEqual(selectReleases(published, 'bootstrap'), [
+		{ version: '1.3.0', channel: 'archive' },
+		{ version: '1.2.3', channel: 'latest' },
+	]);
+	assert.deepEqual(selectReleases(published, 'history'), [
+		{ version: '1.3.0', channel: 'latest' },
+		{ version: '1.2.3', channel: 'archive' },
+	]);
+	assert.throws(() => selectReleases({ versions }, 'bootstrap'), /latest dist-tag/);
+	assert.throws(
+		() => selectReleases({ versions, 'dist-tags': { latest: '1.4.0-rc.1' } }, 'bootstrap'),
+		/latest dist-tag/,
+	);
 });
 
 /** @param {string} directory @param {string[]} args */

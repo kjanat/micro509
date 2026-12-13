@@ -5,6 +5,7 @@
  * @module micro509/kdf
  */
 
+export { deriveArgon2 } from '#micro509/kdf/argon2';
 export type {
 	Argon2Algorithm,
 	Argon2Backend,
@@ -14,5 +15,4 @@ export type {
 	Argon2Options,
 	Argon2Result,
 	Argon2Version,
-} from '#micro509/kdf/argon2';
-export { deriveArgon2 } from '#micro509/kdf/argon2';
+} from '#micro509/kdf/model';

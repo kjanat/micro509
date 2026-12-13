@@ -25,16 +25,17 @@ import type {
 	Plugin,
 	SiteConfig,
 } from 'vitepress';
+import type { VersionEntry } from './catalog.mjs';
+import { SCHEMA_VERSION } from './catalog.mjs';
+import type { DocsChannel, DocsTarget } from './releases.mjs';
+import { isReleaseChannel, selectReleases, targetTagOf, versionPrefix } from './releases.mjs';
+
+export type { DocsChannel } from './releases.mjs';
 
 /** Where the versions come from, and where their pieces are put. */
 export interface VersionedDocsOptions {
 	/** Render only the checked-out tree for an incremental publish. */
-	readonly target?: {
-		readonly channel: 'next' | 'latest' | 'archive' | 'preview';
-		readonly version?: string;
-		/** Extracted source tree for an immutable historical target. */
-		readonly sourceRoot?: string;
-	};
+	readonly target?: DocsTarget;
 	/** Working tree of the project being documented — the `/next/` channel. */
 	readonly repoRoot: string;
 	/** Directory VitePress globs for pages, relative to its `srcDir`. */
@@ -92,8 +93,6 @@ export interface VersionedDocsOptions {
 	readonly fileGuardrail: number;
 }
 
-export type DocsChannel = 'latest' | 'next' | 'archive' | 'preview';
-
 /** A page a version ships, as it titles itself. */
 export interface DocsPage {
 	/** File stem: `keys` for `guide/keys.md`, `index` for a section landing. */
@@ -139,17 +138,11 @@ interface Packument {
 
 /** A published release: its tag, and its sources. */
 interface DocsRelease {
+	readonly channel: 'latest' | 'archive';
 	readonly tag: string;
-	readonly version: readonly [number, number, number];
 	readonly sourceUrl: string;
 	readonly url: string;
 	readonly published: string | null;
-}
-
-function parseStableVersion(version: string): readonly [number, number, number] | undefined {
-	const match = version.match(/^(\d+)\.(\d+)\.(\d+)$/);
-	if (!match) return undefined;
-	return [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 
 /** Published stable releases, newest first. Throws on a failed fetch. */
@@ -164,25 +157,16 @@ async function fetchReleases(options: VersionedDocsOptions): Promise<readonly Do
 	}
 
 	const packument: Packument = await response.json();
-	return Object.keys(packument.versions)
-		.flatMap((published): DocsRelease[] => {
-			const version = parseStableVersion(published);
-			if (version === undefined) return [];
-			const tag = options.releases.tag(published);
-			return [
-				{
-					tag,
-					version,
-					sourceUrl: options.releases.source(tag),
-					url: options.releases.url(tag),
-					published: packument.time?.[published] ?? null,
-				},
-			];
-		})
-		.sort(
-			(a, b) =>
-				b.version[0] - a.version[0] || b.version[1] - a.version[1] || b.version[2] - a.version[2],
-		);
+	return selectReleases(packument, 'history').map(({ version, channel }) => {
+		const tag = options.releases.tag(version);
+		return {
+			channel,
+			tag,
+			sourceUrl: options.releases.source(tag),
+			url: options.releases.url(tag),
+			published: packument.time?.[version] ?? null,
+		};
+	});
 }
 
 /** Download a gzipped tarball and unpack it into `into`. */
@@ -213,7 +197,7 @@ async function unpack(
 	await fsp.rm(blob, { force: true });
 }
 
-/** `src` matches `src` and `src/x509/parse.ts`, but not `srcery`. */
+/** `src` matches `src` and `src/x509/certificate/read.ts`, but not `srcery`. */
 function under(paths: readonly string[], entry: string): boolean {
 	return paths.some((wanted) => entry === wanted || entry.startsWith(`${wanted}/`));
 }
@@ -316,39 +300,16 @@ async function resolveVersions(options: VersionedDocsOptions): Promise<readonly 
 	return resolveAllVersions(options);
 }
 
-function targetTagOf(
-	target: NonNullable<VersionedDocsOptions['target']>,
-	packageVersion: string,
-): string {
-	const releaseTarget = target.channel === 'latest' || target.channel === 'archive';
-	if (target.sourceRoot !== undefined && !releaseTarget)
-		throw new Error('[versions] sourceRoot is only valid for release targets');
-	const expected = `v${packageVersion}`;
-	const tag = target.version ?? (releaseTarget ? expected : undefined);
-	if (!releaseTarget && tag !== undefined)
-		throw new Error(`[versions] target ${target.channel} does not accept a version`);
-	if (
-		tag !== undefined &&
-		!/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/.test(tag)
-	)
-		throw new Error(`[versions] invalid target version: ${tag}`);
-	if (releaseTarget && tag !== expected)
-		throw new Error(
-			`[versions] target version ${tag} does not match package version ${packageVersion}`,
-		);
-	return tag ?? '';
-}
-
 async function resolveTargetVersion(
 	options: VersionedDocsOptions,
-	target: NonNullable<VersionedDocsOptions['target']>,
+	target: DocsTarget,
 ): Promise<readonly DocsVersion[]> {
 	const sourceRoot = target.sourceRoot ?? options.repoRoot;
 	const packageVersion = packageVersionOf(sourceRoot);
-	const releaseTarget = target.channel === 'latest' || target.channel === 'archive';
-	const tag = targetTagOf(target, packageVersion) || options.devLabel;
+	const releaseTarget = isReleaseChannel(target.channel);
+	const tag = targetTagOf(target, packageVersion, options.devLabel);
 	const channel = target.channel;
-	const { pageRoot, srcRoot } = await targetPageRoot(options, target, sourceRoot, channel, tag);
+	const { pageRoot, srcRoot } = await targetPageRoot(options, target, sourceRoot, tag);
 	const release = releaseTarget ? { url: options.releases.url(tag), published: null } : undefined;
 	return [
 		{
@@ -360,7 +321,7 @@ async function resolveTargetVersion(
 				? { labelUrl: options.devLabelUrl }
 				: {}),
 			channel,
-			prefix: target.channel === 'next' ? 'next/' : target.channel === 'archive' ? `${tag}/` : '',
+			prefix: versionPrefix(channel, tag),
 			srcRoot,
 			exports: exportsOf(sourceRoot),
 			sections: sectionsOf(pageRoot, options.versionsDir),
@@ -371,9 +332,8 @@ async function resolveTargetVersion(
 
 async function targetPageRoot(
 	options: VersionedDocsOptions,
-	target: NonNullable<VersionedDocsOptions['target']>,
+	target: DocsTarget,
 	sourceRoot: string,
-	channel: DocsChannel,
 	tag: string,
 ): Promise<{ readonly pageRoot: string; readonly srcRoot: string }> {
 	const sourceSiteRoot = path.join(sourceRoot, options.siteRoot);
@@ -381,7 +341,7 @@ async function targetPageRoot(
 		options.generateApi({ root: sourceRoot, outDir: path.join(sourceSiteRoot, 'api') });
 		return { pageRoot: sourceSiteRoot, srcRoot: options.siteRoot };
 	}
-	const key = channel === 'latest' ? 'latest' : tag;
+	const key = target.channel === 'latest' ? 'latest' : tag;
 	const pageRoot = path.join(options.versionsDir, key);
 	await materializePages(sourceRoot, pageRoot, options);
 	options.generateApi({ root: sourceRoot, outDir: path.join(pageRoot, 'api') });
@@ -426,7 +386,7 @@ async function resolveAllVersions(options: VersionedDocsOptions): Promise<readon
 						packageVersion: treePackageVersion,
 						label: 'next',
 						channel: 'next',
-						prefix: 'next/',
+						prefix: versionPrefix('next', options.devLabel),
 						srcRoot: options.siteRoot,
 						exports: exportsOf(options.repoRoot),
 						sections: treeSections,
@@ -436,9 +396,9 @@ async function resolveAllVersions(options: VersionedDocsOptions): Promise<readon
 	await fsp.rm(options.versionsDir, { recursive: true, force: true });
 	const versionsRoot = path.relative(options.repoRoot, options.versionsDir);
 
-	for (const [index, release] of releases.entries()) {
-		const isLatest = index === 0;
-		const key = isLatest ? 'latest' : release.tag;
+	for (const release of releases) {
+		const { channel } = release;
+		const key = channel === 'latest' ? 'latest' : release.tag;
 		const pageRoot = path.join(options.versionsDir, key);
 
 		const tree = await ensureTagTree(release, options);
@@ -449,8 +409,8 @@ async function resolveAllVersions(options: VersionedDocsOptions): Promise<readon
 			tag: release.tag,
 			packageVersion: packageVersionOf(tree),
 			label: release.tag,
-			channel: isLatest ? 'latest' : 'archive',
-			prefix: isLatest ? '' : `${release.tag}/`,
+			channel,
+			prefix: versionPrefix(channel, release.tag),
 			srcRoot: path.posix.join(versionsRoot, key),
 			exports: exportsOf(tree),
 			sections: sectionsOf(pageRoot, options.versionsDir),
@@ -580,16 +540,18 @@ async function emitVersionIndex(
 	const outDir = siteConfig.outDir;
 
 	const index = {
-		schemaVersion: 3,
-		versions: versions.map((version) => ({
-			label: version.label,
-			tag: version.tag,
-			channel: version.channel,
-			base: version.prefix === '' ? '/' : `/${version.prefix}`,
-			releasedAt: version.release?.published ?? null,
-			releaseUrl: version.release?.url ?? null,
-			sections: version.sections,
-		})),
+		schemaVersion: SCHEMA_VERSION,
+		versions: versions.map(
+			(version): VersionEntry => ({
+				label: version.label,
+				tag: version.tag,
+				channel: version.channel,
+				base: `/${version.prefix}`,
+				releasedAt: version.release?.published ?? null,
+				releaseUrl: version.release?.url ?? null,
+				sections: version.sections,
+			}),
+		),
 	};
 	await fsp.writeFile(path.join(outDir, 'versions.json'), `${JSON.stringify(index, null, '\t')}\n`);
 

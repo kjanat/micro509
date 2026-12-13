@@ -10,7 +10,7 @@ import {
 } from '#micro509';
 import { concatBytes, ia5String, objectIdentifier, tlv } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
-import { issueChain } from '#test/helpers';
+import { issueChain } from '#test/helpers/issuance';
 
 describe('identity boundary', () => {
 	it('matches DNS SANs through the dedicated identity API', async () => {

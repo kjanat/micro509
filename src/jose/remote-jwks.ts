@@ -8,17 +8,12 @@
 
 import type { JoseErrorResult, JoseResult, KeyResolutionErrorCode } from '#micro509/jose/errors';
 import { joseFailure } from '#micro509/jose/errors';
-import type { JwkImportCache, JwkSelector, Jwks } from '#micro509/jose/jwks';
-import {
-	DEFAULT_JWKS_LIMITS,
-	importCachedJwk,
-	jwkEntryCacheKey,
-	parseJwks,
-	selectJwk,
-	trackJwkImport,
-} from '#micro509/jose/jwks';
+import type { JwkImportCache } from '#micro509/jose/jwk-import';
+import { importCachedJwk, jwkEntryCacheKey, trackJwkImport } from '#micro509/jose/jwk-import';
+import type { JwkSelector, Jwks } from '#micro509/jose/jwks';
+import { DEFAULT_JWKS_LIMITS, parseJwks, selectJwk } from '#micro509/jose/jwks';
 import type { JwsKeyRequest, JwsKeyResolver } from '#micro509/jose/jws';
-import { JWS_ALGORITHMS } from '#micro509/jose/jws';
+import { JWS_ALGORITHMS } from '#micro509/jose/jws-profile';
 import { successResult, throwMicro509Error } from '#micro509/result/result';
 
 /** The request {@linkcode JwksTransport} must issue. */

@@ -1,7 +1,7 @@
 /**
  * VitePress markdown rule: relative links to repository files point at the repo.
  *
- * A page linking `../src/x509/parse.ts` means the source file, not a docs page —
+ * A page linking `../src/x509/certificate/read.ts` means the source file, not a docs page —
  * VitePress would call it a dead link. Rewrite it to a blob URL on the ref being
  * built, so it resolves to the code as it stood.
  *

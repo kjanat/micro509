@@ -3,9 +3,11 @@ import { entrypointsOf } from '@micro509/doc-render';
 import { apiDocsPlugin, generateApiDocs } from '@micro509/vitepress-api-docs';
 import type { DocExamplesOptions } from '@micro509/vitepress-doc-examples';
 import { docExamplesPlugin } from '@micro509/vitepress-doc-examples';
+import { checkedSources } from '@micro509/vitepress-doc-examples/blocks';
 import { githubLinks } from '@micro509/vitepress-github-links';
 import type { SidebarOrder } from '@micro509/vitepress-versioned-docs';
 import { versionedDocs } from '@micro509/vitepress-versioned-docs';
+import { docsChannel, isReleaseChannel } from '@micro509/vitepress-versioned-docs/releases';
 import markdownItTaskLists from 'markdown-it-task-lists';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -29,20 +31,7 @@ const repoRoot = path.resolve(import.meta.dirname, '../..');
 const siteRoot = 'site';
 const isDev = process.argv.includes('dev');
 
-/** Ordinary builds render one tree. Historical rebuilds are explicit. */
-function docsChannel(): 'preview' | 'next' | 'latest' | 'archive' | 'all' {
-	const channel = process.env.DOCS_CHANNEL ?? 'preview';
-	if (
-		channel === 'preview' ||
-		channel === 'next' ||
-		channel === 'latest' ||
-		channel === 'archive' ||
-		channel === 'all'
-	)
-		return channel;
-	throw new Error(`Unknown DOCS_CHANNEL: ${channel}`);
-}
-const channel = docsChannel();
+const channel = docsChannel(process.env.DOCS_CHANNEL);
 const targetVersion = process.env.DOCS_VERSION;
 const sourceRoot = process.env.DOCS_SOURCE_ROOT;
 const developmentBase = channel === 'next' ? '/next/' : '/';
@@ -236,7 +225,7 @@ const examples: DocExamplesOptions = {
 	],
 	outDir: path.join(import.meta.dirname, 'cache/examples'),
 	/** Compile runnable examples and explicitly marked copyable recipes. */
-	block: /(?:<LiveCode[^>]*>|<!-- typecheck -->)\s*\n\n```ts\n([\s\S]*?)```/g,
+	block: checkedSources,
 	paths: {
 		[repo.name]: [path.join(repoRoot, 'dist/index.d.ts')],
 		[`${repo.name}/*`]: [path.join(repoRoot, 'dist/*.d.ts')],
@@ -425,7 +414,7 @@ export default defineConfig<DocsThemeConfig>({
 	transformHtml: (html, _id, context) => docs.html(html, context.page),
 	buildEnd: async (config) => {
 		await docs.buildEnd(config);
-		if (channel === 'archive' || channel === 'latest') return;
+		if (isReleaseChannel(channel)) return;
 		await bundleLibrary({
 			config: false,
 			entry: Object.fromEntries(

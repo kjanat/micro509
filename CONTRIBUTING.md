@@ -13,13 +13,21 @@ Before changing behavior, read:
 - `docs/PKIX-SCOPE.md`
 - `src/index.ts` if you are changing the public API surface
 
-Then read the files for the area you are touching:
+## Finding the right module
 
-- certificates and CSRs: `src/x509/certificate.ts`, `src/x509/csr.ts`, `src/x509/parse.ts`
-- chain validation: `src/verify/verify.ts`, `src/internal/verify/verify-path.ts`, `src/verify/identity.ts`
-- revocation: `src/revocation/crl.ts`, `src/revocation/ocsp.ts`, `src/revocation/revocation.ts`
-- keys and signing: `src/keys/keys.ts`, `src/internal/crypto/signing.ts`, `src/internal/crypto/sig-verify.ts`, `src/internal/crypto/pbes2.ts`
-- extensions and names: `src/x509/extensions.ts`, `src/internal/x509/extension-registry.ts`, `src/x509/name.ts`, `src/internal/verify/name-constraints-engine.ts`
+The top-level `src/*.ts` files select the public API. Changes to behavior go in
+the owning domain. Import the specific operation or model when crossing domains.
+
+| Area                     | Start here                                                                                                                                                                               |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Certificates and CSRs    | `src/x509/certificate/` and `src/x509/csr/` each contain a model, reader and issuer. `src/x509/source.ts` normalizes inputs.                                                             |
+| Extensions and names     | `src/x509/extensions.ts` reads the envelope. `src/x509/extensions/` owns payloads, registration and builder profiles. `src/x509/names/` owns name codecs and comparison.                 |
+| Verification             | `src/verify/workflow.ts` composes path, identity and optional revocation checks. `src/verify/path.ts` validates paths independently.                                                     |
+| Revocation               | `src/revocation/chain.ts` and `certificate.ts` coordinate `evidence/`, `crl/` and `ocsp/`. Delegated signer checks use the path operation directly.                                      |
+| Keys and signatures      | `src/keys/` handles formats and WebCrypto imports. `src/crypto/verify.ts` combines SPKI import with verification. `src/internal/crypto/` owns primitive facts and key-backed operations. |
+| Containers and passwords | `src/pkcs/cms/` and `src/pkcs/pkcs12/` own container rules. `src/internal/password/` shares PBES2, PBKDF2 and work budgeting with key import.                                            |
+| JOSE and SSH             | `src/jose/jwa.ts` binds RSA identifiers. `src/jose/jws-profile.ts` selects JWS algorithms. `src/ssh/` separates wire formats from JWK conversion.                                        |
+| Tests                    | `test/helpers.ts` provides paths and file utilities. `test/helpers/` contains domain fixtures and `test/oracles/` owns external processes.                                               |
 
 For documentation builds and deployment, see
 [docs/DOCS-DEPLOYMENT.md](docs/DOCS-DEPLOYMENT.md).
@@ -65,7 +73,7 @@ bun test test/differential.test.ts
 - ESM-only
 - WebCrypto-first
 - zero runtime dependencies
-- prefer domain-first layout: organize code into domain folders like `src/x509/`, `src/verify/`, `src/revocation/` rather than a flat structure; keep implementation details in `src/internal/` subdirectories
+- keep private domain modules with their callers and reserve `src/internal/` for shared primitives
 - tabs, LF, single quotes
 - use `.ts` extensions on relative imports; `#micro509/*` subpath imports are extensionless
 - no `any`
@@ -93,7 +101,7 @@ If you change support boundaries, update both docs and tests in the same change.
 - keep parse tolerance separate from validation policy
 - if you add or change an algorithm, review both `src/internal/crypto/signing.ts` and `src/internal/crypto/sig-verify.ts`
 - if you add or change a public API, review `src/index.ts`
-- if you change extension parsing, review `src/x509/parse.ts`, `src/x509/extensions.ts`, and `src/internal/x509/extension-registry.ts`
+- if you change extension parsing, review `src/x509/extensions.ts`, `src/x509/extensions/read.ts`, and `src/x509/extensions/registry.ts`
 - keep user-facing docs about using the package, not about internal build machinery
 
 ## Test expectations

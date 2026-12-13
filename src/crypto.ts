@@ -24,6 +24,6 @@ export {
 	ecdsaSignatureDerToRaw,
 	ecdsaSignatureRawToDer,
 	signData,
-	verifySignature,
 	verifySignatureWithKey,
 } from '#micro509/crypto/crypto';
+export { verifySignature } from '#micro509/crypto/verify';

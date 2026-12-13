@@ -22,21 +22,21 @@ import type { DerElement } from '#micro509/internal/asn1/der';
 import {
 	byteLength,
 	concatBytes,
-	optionalBytesEqual,
 	readSequenceChildren,
 	sequenceParts,
 	tlvParts,
 } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
+import { optionalBytesEqual } from '#micro509/internal/shared/bytes';
 import type { DecodeFailureCode, ErrorResult, Micro509Error } from '#micro509/result/result';
 import { failureResult, rethrowIfInvariant, successResult } from '#micro509/result/result';
+import type { ParsedCertificate } from '#micro509/x509/certificate/model';
+import { parseCertificateDerOrThrow } from '#micro509/x509/certificate/read';
 import {
 	embeddedSctEntries,
 	encodeExtensionParts,
 	readRawExtensions,
 } from '#micro509/x509/extensions';
-import type { ParsedCertificate } from '#micro509/x509/parse';
-import { parseCertificateDerOrThrow } from '#micro509/x509/parse';
 
 // Draft §4.2.1. This value identifies this wire format, not arbitrary SCTs.
 const ALTERNATE_ISSUER_INFO = 0x3ea8;

@@ -32,24 +32,22 @@ import {
 	utf8String,
 } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
-import { ALL_DISTRIBUTION_POINT_REASONS } from '#micro509/revocation/crl';
+import { ALL_DISTRIBUTION_POINT_REASONS } from '#micro509/revocation/crl/scope';
 import { encodeSubjectAltName } from '#micro509/x509';
+import { expectRejectedErrorCode, expectRejectedWith } from '#test/helpers/assertions';
 import {
 	addRevokedEntryCertificateIssuers,
-	childrenOf,
-	createCertificateWithRawExtensions,
-	decodeObjectIdentifier,
 	encodeUncheckedCrlDistributionPoints,
-	expectRejectedErrorCode,
-	expectRejectedWith,
-	FAR_FUTURE_NEXT_UPDATE,
-	hexToBytes,
-	reissueSelfSignedCertificateWithName,
-	sliceElement,
 	withCrlIssuer,
 	withoutCrlNextUpdate,
 	withRevokedEntryReasonCode,
-} from '#test/helpers';
+} from '#test/helpers/crl';
+import { childrenOf, decodeObjectIdentifier, hexToBytes, sliceElement } from '#test/helpers/der';
+import { FAR_FUTURE_NEXT_UPDATE } from '#test/helpers/revocation';
+import {
+	createCertificateWithRawExtensions,
+	reissueSelfSignedCertificateWithName,
+} from '#test/helpers/x509';
 
 describe('crl', () => {
 	it('creates, parses, and verifies CRLs', async () => {

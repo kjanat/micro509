@@ -23,6 +23,7 @@
 		"#jsr": "./jsr.json",
 		"#smoke": "./scripts/smoke-core.mjs",
 		"#test/helpers": "./test/helpers.ts",
+		"#test/helpers/*": "./test/helpers/*.ts",
 		"#test/fuzz/*": "./test/fuzz/*.ts",
 		"#test/oracles/*": "./test/oracles/*.ts",
 		"#test/pkits/*": "./test/fixtures/pkits/*.ts"

@@ -1,9 +1,30 @@
 import { expect, test } from 'bun:test';
+import { checkedSources, liveCodeBlocks } from '@micro509/vitepress-doc-examples/blocks';
 import { repairExamples, stripTypes } from './live-code.ts';
 
 function liveCode(source: string): string {
 	return `<LiveCode>\n\n\`\`\`ts\n${source}\n\`\`\`\n\n</LiveCode>\n`;
 }
+
+test('only runnable fences execute and marked recipes retain their source order', () => {
+	const fixed = liveCode('const x = 1;').replace(
+		'<LiveCode>',
+		'<LiveCode data-output="deterministic">',
+	);
+	const recipe = '<!-- typecheck -->\n\n```ts\nconst y = 2;\n```\n';
+	const ordinary = '```ts\nconst z = 3;\n```\n';
+	const markdown = `☃😀\n${fixed}${recipe}${ordinary}${liveCode('const t = Date.now();')}`;
+	const blocks = liveCodeBlocks(markdown);
+	expect(blocks.map((block) => block.deterministic)).toEqual([true, false]);
+	for (const { start, code } of blocks) {
+		expect(markdown.slice(start, start + code.length)).toBe(code);
+	}
+	expect(checkedSources(markdown)).toEqual([
+		'const x = 1;\n',
+		'const y = 2;\n',
+		'const t = Date.now();\n',
+	]);
+});
 
 test('site transpilation produces executable ES modules and keeps Unicode', async () => {
 	const javascript = stripTypes("export const greeting: string = '☃😀';");

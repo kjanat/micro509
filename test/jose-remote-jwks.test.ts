@@ -6,7 +6,8 @@ import type {
 	VerifiedJws,
 } from '#micro509/jose';
 import { createRemoteJwksKeyResolver, signCompactJws, verifyCompactJws } from '#micro509/jose';
-import { expectBuildErrorCode, joseTestKeys, rsaJwkEntry, signRawRs256Token } from '#test/helpers';
+import { expectBuildErrorCode } from '#test/helpers/assertions';
+import { joseTestKeys, rsaJwkEntry, signRawRs256Token } from '#test/helpers/jose';
 
 const [primary, secondary] = await joseTestKeys();
 const payload = new TextEncoder().encode('{}');

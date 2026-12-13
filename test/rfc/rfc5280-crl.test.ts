@@ -18,16 +18,10 @@ import {
 } from '#micro509';
 import { integer, objectIdentifier, sequence, tlv } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
-import {
-	childAt,
-	constructedChildren,
-	expectRejectedErrorCode,
-	expectRejectedWith,
-	hexToBytes,
-	rfcDir,
-	withCrlExtension,
-	withoutCrlNextUpdate,
-} from '#test/helpers';
+import { rfcDir } from '#test/helpers';
+import { expectRejectedErrorCode, expectRejectedWith } from '#test/helpers/assertions';
+import { withCrlExtension, withoutCrlNextUpdate } from '#test/helpers/crl';
+import { childAt, constructedChildren, hexToBytes } from '#test/helpers/der';
 
 const rfc5280Lines = (await Bun.file(`${rfcDir}/rfc5280.txt`).text()).split('\n');
 

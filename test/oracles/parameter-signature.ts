@@ -8,7 +8,7 @@ import {
 	readSequenceChildren,
 	sequence,
 } from '#micro509/internal/asn1/der';
-import { sliceElement } from '#test/helpers';
+import { sliceElement } from '#test/helpers/der';
 
 /**
  * A test-only signature algorithm whose value depends on the key parameters the

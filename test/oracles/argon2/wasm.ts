@@ -1,4 +1,4 @@
-import type { Argon2Input, Argon2Result } from '#micro509/kdf/argon2';
+import type { Argon2Input, Argon2Result } from '#micro509/kdf/model';
 import { moduleFor } from '#test/oracles/argon2/argon2-module';
 
 // Reuse already-wiped memories without keeping them alive. Concurrent calls

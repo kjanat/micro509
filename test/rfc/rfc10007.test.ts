@@ -7,7 +7,9 @@ import {
 	validateCertificateRevocationList,
 } from '#micro509';
 import { readSequenceChildren, sequence } from '#micro509/internal/asn1/der';
-import { FAR_FUTURE_NEXT_UPDATE, flattenedText, rfcDir, sliceElement } from '#test/helpers';
+import { flattenedText, rfcDir } from '#test/helpers';
+import { sliceElement } from '#test/helpers/der';
+import { FAR_FUTURE_NEXT_UPDATE } from '#test/helpers/revocation';
 
 const rfc10007 = (await flattenedText(`${rfcDir}/rfc10007.txt`)).replaceAll(' | ', ' ');
 

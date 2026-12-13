@@ -1,6 +1,6 @@
 import { expect, it } from 'bun:test';
 import { createJwksKeyResolver, parseJwks, signJwt, validateJwks, verifyJwt } from '#micro509/jose';
-import { joseTestKeys, rsaJwkEntry } from '#test/helpers';
+import { joseTestKeys, rsaJwkEntry } from '#test/helpers/jose';
 
 it('uses a detached object snapshot in a real resolver', async () => {
 	const [pair] = await joseTestKeys();

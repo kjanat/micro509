@@ -15,10 +15,10 @@ import {
 	subjectAltNameLabel,
 	subjectAltNameToString,
 } from '#micro509';
-import { encodePbes2AlgorithmIdentifier } from '#micro509/internal/crypto/pbes2';
 import { encodeRsaPssParameters, rsaPssParametersForHash } from '#micro509/internal/crypto/rsa-pss';
-import { encodeCrlDistributionPoints } from '#micro509/x509/extensions';
-import { FAR_FUTURE_NEXT_UPDATE } from '#test/helpers';
+import { encodePbes2AlgorithmIdentifier } from '#micro509/internal/password/pbes2';
+import { encodeCrlDistributionPoints } from '#micro509/x509/extensions/distribution-points';
+import { FAR_FUTURE_NEXT_UPDATE } from '#test/helpers/revocation';
 
 interface RuntimeGuardCase {
 	readonly name: string;

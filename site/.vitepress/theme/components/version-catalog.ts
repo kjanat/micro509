@@ -1,98 +1,51 @@
+import type { CatalogSections, DocsChannel } from '@micro509/vitepress-versioned-docs/catalog';
+import {
+	isCatalogEnvelope,
+	isNavigationEntry,
+	releaseKey,
+	versionKey,
+} from '@micro509/vitepress-versioned-docs/catalog';
+
+export { versionKey } from '@micro509/vitepress-versioned-docs/catalog';
+
 export interface VersionEntry {
 	readonly label: string;
 	readonly prefix: string;
 	/** Set for versions hosted outside this app, such as production links in a PR preview. */
 	readonly origin?: string;
 	readonly labelUrl?: string;
-	readonly channel?: 'latest' | 'next' | 'archive' | 'preview';
+	readonly channel?: DocsChannel;
 	readonly tag?: string;
-	readonly sections?: Readonly<Record<string, readonly { readonly slug: string }[]>>;
+	readonly sections?: CatalogSections;
 }
 
-const RELEASE_TAG = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/;
-const PREVIEW_TAG = /^[A-Za-z0-9][A-Za-z0-9._#-]*$/;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
+function navigationSections(sections: CatalogSections): CatalogSections {
+	return Object.fromEntries(
+		Object.entries(sections).map(([section, pages]) => [
+			section,
+			pages.map(({ slug }) => ({ slug })),
+		]),
+	);
 }
 
-function isChannel(value: unknown): value is NonNullable<VersionEntry['channel']> {
-	return value === 'latest' || value === 'next' || value === 'archive' || value === 'preview';
-}
-
-function validBase(
-	channel: NonNullable<VersionEntry['channel']>,
-	tag: string,
-	base: string,
-): boolean {
-	switch (channel) {
-		case 'latest':
-			return base === '/' && RELEASE_TAG.test(tag);
-		case 'next':
-			return base === '/next/' && PREVIEW_TAG.test(tag);
-		case 'archive':
-			return base === `/${tag}/` && RELEASE_TAG.test(tag);
-		case 'preview':
-			return base === '/' && (PREVIEW_TAG.test(tag) || /^#[1-9]\d*$/.test(tag));
-	}
-}
-
-function parseSections(value: unknown): VersionEntry['sections'] | false {
-	if (value === undefined) return undefined;
-	if (!isRecord(value)) return false;
-	const sections: Record<string, readonly { readonly slug: string }[]> = {};
-	for (const [section, pages] of Object.entries(value)) {
-		if (!Array.isArray(pages)) return false;
-		const slugs: { readonly slug: string }[] = [];
-		for (const page of pages) {
-			if (!isRecord(page) || typeof page.slug !== 'string') return false;
-			slugs.push({ slug: page.slug });
-		}
-		sections[section] = slugs;
-	}
-	return sections;
-}
-
-function parseVersion(value: unknown): VersionEntry | undefined {
-	if (!isRecord(value)) return undefined;
-	const { label, tag, channel, base, releaseUrl } = value;
-	if (
-		typeof label !== 'string' ||
-		typeof tag !== 'string' ||
-		!isChannel(channel) ||
-		typeof base !== 'string' ||
-		!(releaseUrl === null || typeof releaseUrl === 'string') ||
-		!validBase(channel, tag, base)
-	)
-		return undefined;
-	const sections = parseSections(value.sections);
-	if (sections === false) return undefined;
-	return {
-		label,
-		prefix: base.slice(1),
-		channel,
-		tag,
-		...(releaseUrl === null ? {} : { labelUrl: releaseUrl }),
-		...(sections === undefined ? {} : { sections }),
-	};
-}
-
+/** Only trust the caller for the origin and keep the page slugs needed for navigation. */
 export function parseCatalog(value: unknown, origin?: string): readonly VersionEntry[] | undefined {
-	if (!isRecord(value) || value.schemaVersion !== 3 || !Array.isArray(value.versions)) {
-		return undefined;
-	}
+	if (!isCatalogEnvelope(value)) return undefined;
 	const entries: VersionEntry[] = [];
 	for (const item of value.versions) {
-		const entry = parseVersion(item);
-		if (entry === undefined) return undefined;
-		entries.push(origin === undefined ? entry : { ...entry, origin });
+		if (!isNavigationEntry(item)) return undefined;
+		const { label, tag, channel, base, releaseUrl, sections } = item;
+		entries.push({
+			label,
+			prefix: base.slice(1),
+			channel,
+			tag,
+			...(origin === undefined ? {} : { origin }),
+			...(releaseUrl === null ? {} : { labelUrl: releaseUrl }),
+			...(sections === undefined ? {} : { sections: navigationSections(sections) }),
+		});
 	}
 	return entries;
-}
-
-/** A preview and production can both serve `/` on different origins. */
-export function versionKey(entry: VersionEntry): string {
-	return `${entry.origin ?? ''}|${entry.channel === 'preview' ? 'preview|' : ''}${entry.prefix}`;
 }
 
 /** External destinations never determine which local documentation page is being read. */
@@ -104,13 +57,6 @@ export function versionForPath(
 		.filter((entry) => entry.origin === undefined)
 		.sort((a, b) => b.prefix.length - a.prefix.length)
 		.find((entry) => path.startsWith(`/${entry.prefix}`));
-}
-
-/** `/` and `/vX.Y.Z/` serve one release; the catalog publishes both bases. */
-function releaseKey(entry: VersionEntry): string | undefined {
-	if (entry.tag === undefined || (entry.channel !== 'latest' && entry.channel !== 'archive'))
-		return undefined;
-	return `${entry.origin ?? ''}|${entry.tag}`;
 }
 
 /** This build, the unreleased tree, the latest release, then the archives. */

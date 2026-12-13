@@ -39,25 +39,24 @@ import {
 import { OIDS } from '#micro509/internal/asn1/oids';
 import { encodeRsaPssParameters, rsaPssParametersForHash } from '#micro509/internal/crypto/rsa-pss';
 import { encodeKeyUsage, encodeName, encodeSubjectAltName } from '#micro509/x509';
+import { parseSubjectAltNames } from '#micro509/x509/extensions/alternative-names';
+import { parseNameConstraints } from '#micro509/x509/extensions/constraints';
+import { parseAuthorityKeyIdentifier } from '#micro509/x509/extensions/key-identifiers';
+import { parseExtendedKeyUsage } from '#micro509/x509/extensions/key-usage';
+import { expectRejectedErrorCode } from '#test/helpers/assertions';
+import { childrenOf, sliceElement } from '#test/helpers/der';
 import {
-	parseAuthorityKeyIdentifier,
-	parseExtendedKeyUsage,
-	parseNameConstraints,
-	parseSubjectAltNames,
-} from '#micro509/x509/parse';
-import {
-	appendCertificateExtensions,
-	childrenOf,
-	createCsrWithRawExtensions,
-	createSelfSignedCertificateWithRawExtensions,
-	expectRejectedErrorCode,
 	importRsaPrivateKeyWithScheme,
 	replaceCertificateSignatureAlgorithm,
 	rewriteCertificateSignatureAsRsaPss,
-	rewriteCertificateSubject,
 	rewriteCsrSignatureAsRsaPss,
-	sliceElement,
-} from '#test/helpers';
+} from '#test/helpers/rsa-pss';
+import {
+	appendCertificateExtensions,
+	createCsrWithRawExtensions,
+	createSelfSignedCertificateWithRawExtensions,
+	rewriteCertificateSubject,
+} from '#test/helpers/x509';
 
 interface MalformedCustomExtensionCase {
 	readonly commonName: string;
@@ -2719,6 +2718,17 @@ describe('parse: coverage — error paths', () => {
 		expect(() => parseAuthorityKeyIdentifier(sequence([explicitContext(1, sequence([]))]))).toThrow(
 			'authorityKeyIdentifier authorityCertIssuer must contain GeneralName entries',
 		);
+	});
+
+	it('requires a minimally encoded nonnegative authority certificate serial', () => {
+		const issuer = tlv(0xa1, tlv(0x82, new TextEncoder().encode('issuer.example')));
+		const parse = (...serial: number[]) =>
+			parseAuthorityKeyIdentifier(sequence([issuer, tlv(0x82, Uint8Array.from(serial))]));
+
+		expect(() => parse()).toThrow('must not be empty');
+		expect(() => parse(0x80)).toThrow('must be non-negative');
+		expect(() => parse(0, 0x7f)).toThrow('must use minimal encoding');
+		expect(parse(0, 0x80)).toBeUndefined();
 	});
 
 	it('parseAuthorityKeyIdentifier rejects duplicate or incomplete issuer/serial fields', () => {

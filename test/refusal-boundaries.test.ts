@@ -35,14 +35,11 @@ import {
 	tlv,
 } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
-import {
-	appendCertificateExtensions,
-	FAR_FUTURE_NEXT_UPDATE,
-	issueChain,
-	replaceCsrSignatureAlgorithm,
-	rewriteCertificateSubject,
-	sliceElement,
-} from '#test/helpers';
+import { sliceElement } from '#test/helpers/der';
+import { issueChain } from '#test/helpers/issuance';
+import { FAR_FUTURE_NEXT_UPDATE } from '#test/helpers/revocation';
+import { replaceCsrSignatureAlgorithm } from '#test/helpers/rsa-pss';
+import { appendCertificateExtensions, rewriteCertificateSubject } from '#test/helpers/x509';
 
 const teletexSubject = sequence([
 	setOf([sequence([objectIdentifier(OIDS.commonName), tlv(0x14, Uint8Array.of(0xc1, 0x41))])]),

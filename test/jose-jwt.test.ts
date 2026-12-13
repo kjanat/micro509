@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'bun:test';
 import { signData } from '#micro509/crypto';
-import { base64UrlEncode } from '#micro509/internal/jose/base64url';
 import type { JwtClaimsPolicy, VerifyJwtOptions } from '#micro509/jose';
 import {
 	createJwksKeyResolver,
@@ -10,13 +9,9 @@ import {
 	signJwt,
 	verifyJwt,
 } from '#micro509/jose';
-import {
-	base64UrlOfText,
-	callUntyped,
-	expectRejectedErrorCode,
-	joseTestKeys,
-	signRawRs256Token,
-} from '#test/helpers';
+import { base64UrlEncode } from '#micro509/jose/codecs/base64url';
+import { callUntyped, expectRejectedErrorCode } from '#test/helpers/assertions';
+import { base64UrlOfText, joseTestKeys, signRawRs256Token } from '#test/helpers/jose';
 
 import { forgeExponentOneJwt } from './fixtures/jose-exponent-one.mjs';
 

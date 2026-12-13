@@ -15,7 +15,7 @@ import { OIDS } from '#micro509/internal/asn1/oids';
 import {
 	createSelfSignedCertificateWithRawExtensions,
 	legacyMailboxNameConstraints,
-} from '#test/helpers';
+} from '#test/helpers/x509';
 
 type TestDnStringEncoding = 'printable' | 'utf8' | 'teletex';
 type DirectoryNameAttribute = {

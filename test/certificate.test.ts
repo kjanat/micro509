@@ -17,16 +17,14 @@ import { readElement, sequence } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
 import { encodeRsaPssParameters, rsaPssParametersForHash } from '#micro509/internal/crypto/rsa-pss';
 import { encodeName, encodeSubjectAltName } from '#micro509/x509';
+import { expectRejectedErrorCode } from '#test/helpers/assertions';
+import { encodeUncheckedCrlDistributionPoints } from '#test/helpers/crl';
+import { childrenOf, decodeObjectIdentifier, hasExtensionOid } from '#test/helpers/der';
 import {
-	childrenOf,
 	createCertificateWithRawExtensions,
 	createCsrWithRawExtensions,
 	createSelfSignedCertificateWithRawExtensions,
-	decodeObjectIdentifier,
-	encodeUncheckedCrlDistributionPoints,
-	expectRejectedErrorCode,
-	hasExtensionOid,
-} from '#test/helpers';
+} from '#test/helpers/x509';
 
 function expectThrownErrorCode(fn: () => unknown, code: string): void {
 	try {

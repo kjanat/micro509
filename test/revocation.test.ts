@@ -14,14 +14,13 @@ import {
 } from '#micro509';
 import {
 	addRevokedEntryCertificateIssuers,
-	createCertificateWithRawExtensions,
-	FAR_FUTURE_NEXT_UPDATE,
-	hexToBytes,
-	issueChain,
-	OCSP_NOCHECK_EXTENSION,
 	withoutCrlNextUpdate,
 	withRevokedEntryReasonCode,
-} from '#test/helpers';
+} from '#test/helpers/crl';
+import { hexToBytes } from '#test/helpers/der';
+import { issueChain } from '#test/helpers/issuance';
+import { FAR_FUTURE_NEXT_UPDATE, OCSP_NOCHECK_EXTENSION } from '#test/helpers/revocation';
+import { createCertificateWithRawExtensions } from '#test/helpers/x509';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

@@ -20,8 +20,8 @@ and structured `details`.
 `Result` versus throw follows where the input originates:
 
 - Untrusted runtime input returns `Result<T, Micro509Error>` with a stable error
-  code. This covers parse (`src/x509/parse.ts`), verify, key import
-  (`src/keys/keys.ts`), SSH key files (`src/ssh/ssh.ts`), PEM/PKCS boundaries, and revocation.
+  code. This covers parse (`src/x509/certificate/read.ts`), verify, key import
+  (`src/keys/`), SSH key files (`src/ssh/`), PEM/PKCS boundaries, and revocation.
 - Builder construction input is developer-supplied. `createCertificate`,
   `createSelfSignedCertificate`, and the `encode*` extension helpers return their
   material directly and throw on invalid config (empty `keyUsage`, duplicate
@@ -64,6 +64,7 @@ micro509/
 │   ├── x509/          # cert + CSR + extension + parse APIs
 │   ├── verify/        # chain validation + policy + identity checks
 │   ├── revocation/    # CRL/OCSP lifecycles
+│   ├── kdf/           # Argon2 inputs, dispatch and portable implementation
 │   ├── keys/          # key import/export and generation
 │   ├── crypto/        # detached sign/verify + ECDSA signature encoding
 │   ├── der/           # public DER encode/decode surface (micro509/der)
@@ -76,9 +77,8 @@ micro509/
 │   └── internal/      # implementation-only modules
 │       ├── asn1/
 │       ├── crypto/
-│       ├── shared/
-│       ├── verify/
-│       └── x509/
+│       ├── password/
+│       └── shared/
 ├── test/              # feature suites, helpers, oracle adapters, PKITS fixtures
 ├── docs/              # scope statements, harness docs, vendored RFC text
 ├── site/              # VitePress docs site + generated API pages
@@ -99,18 +99,18 @@ micro509/
 | Public API surface                | `src/index.ts`                                                                      | root barrel for `micro509`                                    |
 | Domain entrypoints                | `src/x509.ts`, `src/verify.ts`, `src/revocation.ts`, `src/keys.ts`, `src/crypto.ts` | domain-specific high-level entry surfaces                     |
 | Package entry routing             | `package.json`                                                                      | `exports`, `imports`, scripts                                 |
-| Chain validation                  | `src/verify/verify.ts`                                                              | candidate path building, policy composition                   |
-| Certificate/CSR parsing           | `src/x509/parse.ts`                                                                 | DER/PEM parse boundary + extension decoding                   |
-| Revocation                        | `src/revocation/crl.ts`, `src/revocation/ocsp.ts`                                   | CRL + OCSP creation, parse, validate, verify                  |
+| Chain validation                  | `src/verify/workflow.ts`, `src/verify/path.ts`                                      | candidate path building, policy composition                   |
+| Certificate/CSR parsing           | `src/x509/certificate/read.ts`, `src/x509/csr/read.ts`                              | DER/PEM parse boundary + extension decoding                   |
+| Revocation                        | `src/revocation/crl/`, `src/revocation/ocsp/`, `src/revocation/chain.ts`            | CRL + OCSP creation, parse, validate, verify                  |
 | JOSE (JWE/JWS/JWT/JWKS)           | `src/jose.ts`, `src/jose/`, `src/jose/jwe.ts`                                       | `jws.ts` tokens, `jwt.ts` claims, `jwks.ts`, `remote-jwks.ts` |
-| Key import/export                 | `src/keys/keys.ts`                                                                  | PKCS#1/8, SEC1, SPKI, JWK flows                               |
+| Key import/export                 | `src/keys/`                                                                         | PKCS#1/8, SEC1, SPKI, JWK flows                               |
 | DER codec surface                 | `src/der/der.ts`                                                                    | public DER encode/decode (`micro509/der`)                     |
-| Extension model/builders          | `src/x509/extensions.ts`                                                            | typed extension schema and encoder helpers                    |
-| Test helpers and internals probes | `test/helpers.ts`, `test/internals.test.ts`                                         | shared DER helpers, internal probing through imports          |
+| Extension model/builders          | `src/x509/extensions/`                                                              | typed extension schema and encoder helpers                    |
+| Test helpers and internals probes | `test/helpers/`, `test/internals.test.ts`                                           | shared DER helpers, internal probing through imports          |
 | Standards scope                   | `docs/PKIX-SCOPE.md`                                                                | claim boundaries                                              |
 | Docs site                         | `site/.vitepress/config.ts`, `site/guide/`, `site/api/`                             | VitePress config, authored guides, generated API              |
 | Reusable CI actions               | `.github/actions/`                                                                  | shared setup + release version validation                     |
-| SSH keys                          | `src/ssh/ssh.ts`, `src/ssh/wire.ts`                                                 | optional `micro509/ssh`; builds on JWK key APIs               |
+| SSH keys                          | `src/ssh/public-line.ts`, `src/ssh/private-key.ts`, `src/ssh/wire.ts`               | optional `micro509/ssh`; builds on JWK key APIs               |
 
 ## CONVENTIONS
 

@@ -21,13 +21,9 @@ import {
 } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
 import { encodeBasicConstraints, encodeExtension } from '#micro509/x509';
-import {
-	childrenOf,
-	decodeObjectIdentifier,
-	FAR_FUTURE_NEXT_UPDATE,
-	rfcDir,
-	sliceElement,
-} from '#test/helpers';
+import { rfcDir } from '#test/helpers';
+import { childrenOf, decodeObjectIdentifier, sliceElement } from '#test/helpers/der';
+import { FAR_FUTURE_NEXT_UPDATE } from '#test/helpers/revocation';
 
 const rfc5280Lines = (await Bun.file(`${rfcDir}/rfc5280.txt`).text()).split('\n');
 
