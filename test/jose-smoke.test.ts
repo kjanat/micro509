@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
+import { generateKeyPair } from 'jose';
 import * as micro509 from '#micro509';
 import * as jose from '#micro509/jose';
-import { generateKeyPair } from 'jose';
 import { checkSigned, runMlDsaSmoke } from '../scripts/smoke-ml-dsa.mjs';
 import { readMlDsaExamples } from './fixtures/ml-dsa.mjs';
 
