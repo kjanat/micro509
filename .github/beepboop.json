@@ -31,7 +31,7 @@
         "versionLands": "via-version-pr",
         "versionPrMerge": "squash"
       },
-      "promote": {
+      "release": {
         "publishWhen": "version-pr-merged",
         "workflow": {
           "file": "publish.yml",
