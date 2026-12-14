@@ -1,10 +1,12 @@
 /**
- * Canonical detached-signature crypto surface.
- * Owns raw sign/verify primitives and ECDSA signature encoding conversion.
+ * Byte digests, secure randomness, message authentication, detached signatures
+ * and ECDSA signature encoding conversion.
  *
  * @module micro509/crypto
  */
 
+export type { RandomBytesErrorCode } from '#micro509/crypto/bytes';
+export { randomBytes, sha256 } from '#micro509/crypto/bytes';
 export type {
 	SignatureProfileInput,
 	SignatureVerifier,
@@ -26,4 +28,6 @@ export {
 	signData,
 	verifySignatureWithKey,
 } from '#micro509/crypto/crypto';
+export type { HmacSha256ErrorCode, HmacSha256Result } from '#micro509/crypto/hmac';
+export { importHmacSha256Key, signHmacSha256, verifyHmacSha256 } from '#micro509/crypto/hmac';
 export { verifySignature } from '#micro509/crypto/verify';

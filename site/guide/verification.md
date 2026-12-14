@@ -534,6 +534,71 @@ signature: …${body.slice(-44)}`);
 
 </LiveCode>
 
+## Hash bytes and generate OAuth values
+
+`sha256` hashes just the supplied byte view and returns 32 bytes. For PKCE
+S256, hash the ASCII **verifier string**, not the original random bytes.
+Generate state and verifier independently. Each `randomBytes` call accepts an
+integer from 1 through 65,536 and fails if secure randomness is unavailable.
+
+<LiveCode data-output="deterministic">
+
+```ts
+import { randomBytes, sha256 } from 'micro509/crypto';
+import { base64UrlEncode } from 'micro509/jose';
+
+const state = base64UrlEncode(randomBytes(32));
+const verifier = base64UrlEncode(randomBytes(32));
+const challenge = async (value: string) =>
+  base64UrlEncode(await sha256(new TextEncoder().encode(value)));
+const codeChallenge = await challenge(verifier);
+console.log(state.length, verifier.length, codeChallenge.length); // 43 43 43
+
+// RFC 7636 Appendix B
+const example = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+console.log(await challenge(example)); // E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+```
+
+</LiveCode>
+
+Keep the verifier for the token exchange. See
+[RFC 7636 §4.1](https://www.rfc-editor.org/rfc/rfc7636.html#section-4.1)
+and the [Appendix B example](https://www.rfc-editor.org/rfc/rfc7636.html#appendix-B).
+
+## Authenticate webhook bytes
+
+Import the shared secret once and reuse the non-extractable key. Verify
+the original body bytes **before** parsing JSON. The application handles
+the header format. This example uses
+[GitHub's webhook fixture](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries#testing-the-webhook-payload-validation).
+
+<LiveCode data-output="deterministic">
+
+```ts
+import { importHmacSha256Key, verifyHmacSha256 } from 'micro509/crypto';
+import { hexToBytes } from 'micro509/der';
+import { unwrap } from 'micro509/result';
+
+const utf8 = new TextEncoder();
+const key = unwrap(
+  await importHmacSha256Key(utf8.encode("It's a Secret to Everybody")),
+);
+const body = utf8.encode('Hello, World!');
+const header =
+  'sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17';
+if (!/^sha256=[0-9a-f]{64}$/.test(header)) throw new Error('Invalid header');
+const result = await verifyHmacSha256(key, body, hexToBytes(header.slice(7)));
+if (!result.ok) throw new Error(result.code);
+console.log('Authenticated');
+```
+
+</LiveCode>
+
+Only success authenticates the message. An incorrect or truncated tag gives
+`tag_mismatch`; `key_unsuitable` and `provider_failure` indicate configuration
+or runtime problems. To generate a tag, use `unwrap(await signHmacSha256(key, body))`
+from `micro509/crypto` with the same key. The result is 32 raw bytes.
+
 ## Detached signatures
 
 `micro509/crypto` signs and verifies raw bytes when there is no X.509 or
