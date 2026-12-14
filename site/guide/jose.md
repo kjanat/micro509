@@ -296,6 +296,21 @@ policies when an application deliberately delegates those checks. The examples
 use explicit expected values. `tokenType: { absent: true }` requires the `typ`
 header to be absent.
 
+### Check an optional token type
+
+If an issuer permits omission but requires the literal `JWT` when present,
+pass `tokenType: { ifPresent: 'JWT', match: 'exact' }` to `verifyJwt` or
+`verifyCompactJws`. This rejects `jwt` and `application/JWT`. Use
+`match: 'media'` to accept both with the usual
+[RFC 7515 §4.1.9](https://www.rfc-editor.org/rfc/rfc7515.html#section-4.1.9)
+media-type comparison. Choose the comparison explicitly. A mismatch returns
+`token_type_mismatch` before key resolution. A non-string `typ` returns
+`invalid_header`, even when omission is allowed.
+
+Keep a required type such as `tokenType: 'at+jwt'` when the protocol uses
+explicit typing to distinguish token profiles
+([RFC 8725 §3.11](https://www.rfc-editor.org/rfc/rfc8725.html#section-3.11)).
+
 ## Sign and verify raw JWS data
 
 Use compact JWS for a signed byte payload. This separate API verifies the signature

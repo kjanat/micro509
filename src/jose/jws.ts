@@ -102,9 +102,15 @@ export interface Unchecked {
  *
  * A string requires that media type, compared case-insensitively with an omitted `application/`
  * prefix restored. `{ absent: true }` requires the header to be missing. `{ unchecked: true }`
- * accepts any value.
+ * skips the comparison. When omission is allowed, use `{ ifPresent: 'JWT', match: 'exact' }`
+ * for a case-sensitive literal or `match: 'media'` for the same normalization as a string.
+ * A present non-string header is always invalid.
  */
-export type TokenTypePolicy = string | { readonly absent: true } | Unchecked;
+export type TokenTypePolicy =
+	| string
+	| { readonly absent: true }
+	| { readonly ifPresent: string; readonly match: 'exact' | 'media' }
+	| Unchecked;
 
 /** Options for {@linkcode verifyCompactJws}. */
 export interface VerifyJwsOptions {
@@ -319,7 +325,8 @@ export function mediaTypeKey(value: string): string {
 
 /** A token type policy reduced to the one form verification compares against. */
 export type TypeRule =
-	| { readonly kind: 'media'; readonly key: string }
+	| { readonly kind: 'media'; readonly key: string; readonly optional: boolean }
+	| { readonly kind: 'optional-exact'; readonly value: string }
 	| { readonly kind: 'absent' }
 	| { readonly kind: 'unchecked' };
 
@@ -337,7 +344,19 @@ function soleTrueMember(value: unknown): string | undefined {
 }
 
 function normalizeTokenType(policy: unknown): TypeRule | undefined {
-	if (typeof policy === 'string') return { kind: 'media', key: mediaTypeKey(policy) };
+	if (typeof policy === 'string')
+		return { kind: 'media', key: mediaTypeKey(policy), optional: false };
+	if (typeof policy === 'object' && policy !== null && !Array.isArray(policy)) {
+		const names = Object.keys(policy);
+		if (names.length === 2 && names.includes('ifPresent') && names.includes('match')) {
+			const value: unknown = Reflect.get(policy, 'ifPresent');
+			const match: unknown = Reflect.get(policy, 'match');
+			if (typeof value !== 'string' || value.trim() === '') return undefined;
+			if (match === 'exact') return { kind: 'optional-exact', value };
+			if (match === 'media') return { kind: 'media', key: mediaTypeKey(value), optional: true };
+			return undefined;
+		}
+	}
 	const member = soleTrueMember(policy);
 	if (member === 'absent') return { kind: 'absent' };
 	if (member === 'unchecked') return { kind: 'unchecked' };
@@ -347,7 +366,9 @@ function normalizeTokenType(policy: unknown): TypeRule | undefined {
 function matchesTokenType(header: JwsHeader, rule: TypeRule): boolean {
 	switch (rule.kind) {
 		case 'media':
-			return header.typ !== undefined && mediaTypeKey(header.typ) === rule.key;
+			return header.typ === undefined ? rule.optional : mediaTypeKey(header.typ) === rule.key;
+		case 'optional-exact':
+			return header.typ === undefined || header.typ === rule.value;
 		case 'unchecked':
 			return true;
 		case 'absent':
