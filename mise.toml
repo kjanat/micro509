@@ -1,0 +1,27 @@
+min_version = "2026.12.7"
+
+[settings]  # tombi: format.rules.table-keys-order = "ascending"
+experimental                         = true
+idiomatic_version_file_disable_files = ["node:package.json"]
+idiomatic_version_file_enable_tools  = ["bun", "node"]
+lockfile                             = false
+
+[tool_alias]
+runner = "github:kjanat/runner"
+
+[tools]
+deno   = "2.9"
+jq     = "1"
+runner = "0.28"
+
+[deps.bun]
+run = "bun install --frozen-lockfile"
+
+[tasks.build]
+description = "Build the library and its type declarations"
+run         = "bun run build"
+
+[tasks.check]
+depends     = ["build"]
+description = "Run the workspace checks"
+run         = "bun run check"

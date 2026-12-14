@@ -23,12 +23,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { ref: "${{ inputs.source-sha }}", persist-credentials: false }
       - parallel:
-          - uses: &TS $/.github/actions/setup
-            id: setup
-            with: { install-bun: true, install-node: true, install-deno: true }
+          - uses: &TS kjanat/mise-action@v6
           - uses: &SSL $/.github/actions/setup-openssl
-      - name: Build (runs attw + publint + unused-export checks)
-        run: runner install -f build
+      - name: Install and build (runs attw + publint + unused-export checks)
+        run: runner install --no-tools -f build
       - run: run typecheck
       - name: Argon2 TypeScript and WASM oracle parity
         run: run test:argon2:oracle
@@ -65,9 +63,7 @@ jobs:
     steps:
       - *checkout
       - uses: *TS
-        id: setup
-        with: { install-bun: true, install-node: true, install-deno: true }
-      - run: runner install -f site:build
+      - run: runner install --no-tools -f site:build
         env: { GITHUB_TOKEN: "${{ github.token }}" }
       - name: Version switcher distinguishes preview and production destinations
         run: bun test ./site/.vitepress/theme/components/version-catalog.test.ts
@@ -85,13 +81,12 @@ jobs:
     steps:
       - *checkout
       - uses: *TS
-        id: setup
-        with: { install-bun: true, install-node: true, install-deno: true }
-      - run: runner install -sf bd playwright:chromium smoke
+      - run: runner install --no-tools -sf bd playwright:chromium smoke
       - name: Setup Node without native Argon2
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version: "22", package-manager-cache: false }
+        run: mise install node@22
       - name: Argon2 fallback after native KeyFormat rejection
+        # Runner reloads mise tool paths, so select Node 22 in mise as well.
+        env: { MISE_NODE_VERSION: "22" }
         run: run test:coverage:portable
       - name: Upload portable fallback coverage to Codecov
         if: *OG
@@ -112,6 +107,6 @@ jobs:
     steps:
       - *checkout
       - parallel:
-          - { uses: *TS, id: setup, with: { install-bun: "true" } }
+          - uses: *TS
           - { uses: *SSL }
-      - run: runner install -f test:differential
+      - run: runner install --no-tools -f test:differential

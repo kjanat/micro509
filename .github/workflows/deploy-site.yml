@@ -41,13 +41,17 @@ jobs:
         run: |
           echo "::error::Run manual documentation deployments from master. Select an archive with the version input."
           exit 1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: &checkout actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: ${{ inputs.channel != '' && github.ref || inputs.version != '' && format('refs/tags/{0}', inputs.version) || github.sha }}
-      - uses: $/.github/actions/setup
-        id: setup
-        with: { install-bun: true, install-deno: true }
+          ref: ${{ inputs.channel != '' && github.ref || github.sha }}
+      - uses: kjanat/mise-action@v6
+      # Use the current toolchain even when building an older release tag.
+      - uses: *checkout
+        if: inputs.channel == '' && inputs.version != ''
+        with:
+          persist-credentials: false
+          ref: refs/tags/${{ inputs.version }}
       - name: Install build dependencies
         run: bun install --frozen-lockfile
       - name: Restore published snapshots
