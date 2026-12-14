@@ -13,6 +13,11 @@ import { parseTraditionalPemOrThrow, splitPemTextBlocksOrThrow } from '#micro509
 /** Options for {@linkcode importPrivateKeyPemOrThrow} and {@linkcode importPrivateKeyPem}. */
 export interface PrivateKeyPemImportOptions {
 	/**
+	 * Positive safe integer bounding the original string in UTF-16 code units, including
+	 * surrounding text. Checked before scanning. Omit to impose no input length limit.
+	 */
+	readonly maxInputChars?: number;
+	/**
 	 * Whether `crypto.subtle.exportKey` may export the returned private key. Defaults to `true`.
 	 * A non-extractable key still signs or decrypts. {@linkcode derivePublicKey} and the export
 	 * functions refuse it.
@@ -36,6 +41,13 @@ export async function importPrivateKeyPemOrThrow(
 	algorithm?: PrivateKeyImportInput,
 	options?: PrivateKeyPemImportOptions,
 ): Promise<CryptoKey> {
+	const limit = options?.maxInputChars;
+	if (limit !== undefined) {
+		if (!Number.isSafeInteger(limit) || limit < 1)
+			throwImportFailure(undefined, 'pem', 'invalid_input_limit');
+		if (pem.length > limit)
+			throwImportFailure(undefined, 'pem', 'input_too_large', 'limit_exceeded');
+	}
 	const extractable = options?.extractable ?? true;
 	assertRuntimeImportKind(algorithm, true);
 	const blocks = importStage(undefined, 'pem', 'invalid_armor', () =>

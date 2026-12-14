@@ -334,10 +334,10 @@ cannot settle the status as `good`.
 
 ### ImportKeyErrorCode
 
-| Code             | Meaning                                                                                                                                                 |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `limit_exceeded` | A micro509 limit: an OBJECT IDENTIFIER sub-identifier encoded in more than 64 octets, a tag number of 2^53 or more, or DER nested deeper than 64 levels |
-| `malformed`      | Key material fails to parse or match the request                                                                                                        |
+| Code             | Meaning                                                                                  |
+| ---------------- | ---------------------------------------------------------------------------------------- |
+| `limit_exceeded` | The input exceeds `maxInputChars` or a DER decoding limit (OID arc, tag number or depth) |
+| `malformed`      | Invalid `maxInputChars`, or key material fails to parse or match the request             |
 
 ### ImportEncryptedKeyErrorCode
 
