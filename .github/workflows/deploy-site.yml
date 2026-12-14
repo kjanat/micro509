@@ -41,16 +41,17 @@ jobs:
         run: |
           echo "::error::Run manual documentation deployments from master. Select an archive with the version input."
           exit 1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: &checkout actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: ${{ inputs.channel != '' && github.ref || inputs.version != '' && format('refs/tags/{0}', inputs.version) || github.sha }}
+          ref: ${{ inputs.channel != '' && github.ref || github.sha }}
       - uses: kjanat/mise-action@v6
-        if: hashFiles('mise.toml') != ''
-      # Archived documentation can be rebuilt from tags that predate mise.toml.
-      - uses: kjanat/micro509/.github/actions/setup@9e85486fe15ae2e77dbe0e581b1f285d92b10007
-        if: hashFiles('mise.toml') == ''
-        with: { install-bun: true, install-deno: true }
+      # Use the current toolchain even when building an older release tag.
+      - uses: *checkout
+        if: inputs.channel == '' && inputs.version != ''
+        with:
+          persist-credentials: false
+          ref: refs/tags/${{ inputs.version }}
       - name: Install build dependencies
         run: bun install --frozen-lockfile
       - name: Restore published snapshots
