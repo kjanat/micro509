@@ -11,8 +11,8 @@ runner = "github:kjanat/runner"
 
 [tools]
 deno   = "2.9"
-jq     = "1.8.2"
-runner = "0.28.0"
+jq     = "1"
+runner = "0.28"
 
 [deps.bun]
 run = "bun install --frozen-lockfile"
