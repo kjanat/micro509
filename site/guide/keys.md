@@ -51,6 +51,14 @@ used below. It accepts **exactly one PEM block**: two keys, or a certificate plu
 key, return `malformed` with `details.reason: 'multiple_blocks'`. Surrounding
 non-PEM text follows the ordinary PEM scanner; key selection never uses that text.
 
+To bound the work before scanning, use
+`importPrivateKeyPem(pem, undefined, { maxInputChars: 8192 })`. The limit
+counts UTF-16 code units (`pem.length`), including surrounding text and line
+breaks. Exactly 8192 units fit. Omit the option for no input length cap.
+Both import forms report `limit_exceeded` with reason `input_too_large` even
+for malformed oversized input. A limit that is not a positive safe integer
+instead gives `malformed` with reason `invalid_input_limit` at the PEM stage.
+
 An explicit algorithm asserts the family/curve and chooses RSA padding and hash.
 With no descriptor, RSA defaults to PKCS#1v1.5/SHA-256; SEC1 needs an embedded curve.
 Encrypted PKCS#8 or traditional `Proc-Type` PEM returns `encrypted_key`; use the

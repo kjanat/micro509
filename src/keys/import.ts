@@ -13,7 +13,8 @@ import {
 /**
  * Machine-readable failure reason for the `import*` key functions.
  *
- * `limit_exceeded` is an implementation limit: an OBJECT IDENTIFIER
+ * `limit_exceeded` covers the configured PEM input limit or a DER limit:
+ * an OBJECT IDENTIFIER
  * sub-identifier encoded in more than 64 octets, a tag number of 2^53 or more,
  * or DER nested deeper than 64 levels.
  */
@@ -27,6 +28,8 @@ export type ImportKeyReason =
 	| 'unsupported_container'
 	| 'multiple_blocks'
 	| 'encrypted_key'
+	| 'invalid_input_limit'
+	| 'input_too_large'
 	| 'invalid_armor'
 	| 'invalid_base64'
 	| 'invalid_asn1'
@@ -58,7 +61,7 @@ export interface ImportKeyFailure extends Micro509Error<ImportKeyErrorCode, Impo
  * On failure, `code` is `'malformed'` for structurally invalid input,
  * algorithm mismatches and backend refusal. `details` provides a stable stage/reason
  * through the Result and `*OrThrow`/`unwrap` forms, without backend messages. `'limit_exceeded'` is
- * for an implementation limit.
+ * for a configured input limit or an implementation limit.
  */
 export type ImportKeyResult<T> =
 	| { readonly ok: true; readonly value: T }
@@ -78,6 +81,8 @@ const IMPORT_REASONS: readonly ImportKeyReason[] = [
 	'unsupported_container',
 	'multiple_blocks',
 	'encrypted_key',
+	'invalid_input_limit',
+	'input_too_large',
 	'invalid_armor',
 	'invalid_base64',
 	'invalid_asn1',

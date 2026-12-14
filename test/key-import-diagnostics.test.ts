@@ -60,6 +60,41 @@ async function assertPkcs8ExportDenied(key: CryptoKey): Promise<void> {
 	expect(error).toHaveProperty('name', 'InvalidAccessError');
 }
 
+it('bounds the original private PEM before scanning, including metadata and whitespace', async () => {
+	for (const key of [await exportPkcs1Pem(rsa.privateKey), await rsa.exportPkcs8Pem()]) {
+		const pem = `🔑\n${key} `;
+		const options = { maxInputChars: pem.length, extractable: false };
+		expect(unwrap(await importPrivateKeyPem(pem, undefined, options)).extractable).toBe(false);
+		expect((await importPrivateKeyPemOrThrow(pem, undefined, options)).extractable).toBe(false);
+		expect(await importPrivateKeyPem(pem + ' ', undefined, options)).toMatchObject({
+			code: 'limit_exceeded',
+			details: { stage: 'pem', reason: 'input_too_large' },
+		});
+	}
+});
+
+it('reports a size refusal before malformed armor and distinguishes invalid limits', async () => {
+	const pem = '-----BEGIN PRIVATE KEY-----\nprivate-marker';
+	for (const [maxInputChars, code, reason] of [
+		[pem.length - 1, 'limit_exceeded', 'input_too_large'],
+		...[0, -1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1].map(
+			(limit) => [limit, 'malformed', 'invalid_input_limit'] as const,
+		),
+	] as const) {
+		const options = { maxInputChars };
+		const result = await importPrivateKeyPem(pem, undefined, options);
+		expect(result).toMatchObject({ ok: false, code, details: { stage: 'pem', reason } });
+		expect(JSON.stringify(result)).not.toContain('private-marker');
+		const error = await importPrivateKeyPemOrThrow(pem, undefined, options).catch(
+			(cause: unknown) => cause,
+		);
+		if (!isResultError(error)) throw new Error('Expected a typed key import failure');
+		expect(error.error).toMatchObject({ code, details: { stage: 'pem', reason } });
+		expect(error.message).not.toContain('private-marker');
+	}
+	expect(await importPrivateKeyPem(pem)).toMatchObject({ code: 'malformed' });
+});
+
 it('dispatches single private-key labels using existing importers, inference and explicit descriptors', async () => {
 	expect(rootImport).toBe(importPrivateKeyPem);
 	const cases = [
