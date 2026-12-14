@@ -18,6 +18,23 @@ Unions may gain members in minor releases; treat them as non-exhaustive and keep
 `default` branch. Renaming or removing a code only happens in a major release.
 :::
 
+## micro509/crypto
+
+### HmacSha256ErrorCode
+
+| Code               | Meaning                                                      |
+| ------------------ | ------------------------------------------------------------ |
+| `key_unsuitable`   | Empty secret, wrong key type or hash, or missing usage       |
+| `provider_failure` | WebCrypto could not perform the operation                    |
+| `tag_mismatch`     | The tag is not 32 bytes or does not authenticate the message |
+
+### RandomBytesErrorCode
+
+| Code                 | Meaning                                                      |
+| -------------------- | ------------------------------------------------------------ |
+| `invalid_length`     | The requested length is not an integer from 1 through 65,536 |
+| `random_unavailable` | WebCrypto could not supply secure random bytes               |
+
 ## micro509/kdf
 
 ### Argon2ErrorCode
