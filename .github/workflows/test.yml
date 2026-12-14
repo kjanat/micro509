@@ -23,21 +23,20 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { ref: "${{ inputs.source-sha }}", persist-credentials: false }
       - parallel:
-          - uses: &TS $/.github/actions/setup
-            id: setup
-            with: { install-bun: true, install-node: true, install-deno: true }
+          - uses: &TS kjanat/mise-action@v6
           - uses: &SSL $/.github/actions/setup-openssl
+      - run: mise deps
       - name: Build (runs attw + publint + unused-export checks)
-        run: runner install -f build
-      - run: run typecheck
+        run: bun run build
+      - run: bun run typecheck
       - name: Argon2 TypeScript and WASM oracle parity
-        run: run test:argon2:oracle
+        run: bun run test:argon2:oracle
       - name: Deno lint + type-check + doc-lint (full source tree)
-        run: run -p check:deno lint:deno docs:lint
-      - run: run test:coverage
+        run: bun run --parallel check:deno lint:deno docs:lint
+      - run: bun run test:coverage
         env: { DIFFERENTIAL_OPENSSL: "1" }
       - name: Native WebCrypto coverage (Node)
-        run: run test:coverage:native
+        run: bun run test:coverage:native
       - name: Upload coverage to Codecov
         if: &OG github.repository == 'kjanat/micro509'
         uses: &codecov codecov/codecov-action@a99c28d3f0da835de33ff2feb2e15691c7b9641f # v7
@@ -65,17 +64,16 @@ jobs:
     steps:
       - *checkout
       - uses: *TS
-        id: setup
-        with: { install-bun: true, install-node: true, install-deno: true }
-      - run: runner install -f site:build
+      - run: mise deps
+      - run: bun run site:build
         env: { GITHUB_TOKEN: "${{ github.token }}" }
       - name: Version switcher distinguishes preview and production destinations
         run: bun test ./site/.vitepress/theme/components/version-catalog.test.ts
       - name: Every version's examples import the library that version documents
-        run: run site:import-maps
-      - run: run playwright:chromium
+        run: bun run site:import-maps
+      - run: bun run playwright:chromium
       - name: Examples run in a browser, with a content blocker simulated
-        run: run site:live-examples
+        run: bun run site:live-examples
 
   runtime-smoke:
     name: Workerd + browser smoke
@@ -85,14 +83,14 @@ jobs:
     steps:
       - *checkout
       - uses: *TS
-        id: setup
-        with: { install-bun: true, install-node: true, install-deno: true }
-      - run: runner install -sf bd playwright:chromium smoke
+      - run: mise deps
+      - run: bun run playwright:chromium
+      - run: bun run smoke
       - name: Setup Node without native Argon2
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: "22", package-manager-cache: false }
       - name: Argon2 fallback after native KeyFormat rejection
-        run: run test:coverage:portable
+        run: bun run test:coverage:portable
       - name: Upload portable fallback coverage to Codecov
         if: *OG
         uses: *codecov
@@ -112,6 +110,7 @@ jobs:
     steps:
       - *checkout
       - parallel:
-          - { uses: *TS, id: setup, with: { install-bun: "true" } }
+          - uses: *TS
           - { uses: *SSL }
-      - run: runner install -f test:differential
+      - run: mise deps
+      - run: bun run test:differential

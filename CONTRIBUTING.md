@@ -39,13 +39,14 @@ With mise:
 ```sh
 mise trust
 mise install
-mise run setup
+mise deps
 mise run check
 ```
 
 Mise reads Node.js from `.node-version` (the same file CI uses) and Bun from
-`package.json`. Deno and the JavaScript tools are installed from `bun.lock`, not
-separately by mise. Without mise, install Node.js, Bun, and jq yourself and run
+`package.json`, and provides Deno and jq for direct use. The workspace keeps
+its own Deno dependency for environments that do not use mise. Without mise,
+install Node.js, Bun, and jq yourself and run
 `bun install --frozen-lockfile`.
 
 `mise run check` builds the library first so the workspace type checks can
