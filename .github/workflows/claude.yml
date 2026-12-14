@@ -26,15 +26,18 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ github.event.repository.default_branch }}
-      - { uses: $/.github/actions/setup, id: setup, with: { install-bun: "true", install-node: "true" } }
+      - uses: kjanat/mise-action@v6
+      - name: Locate Bun for Claude Code
+        id: bun
+        run: echo "path=$(mise which bun)" >> "$GITHUB_OUTPUT"
       - name: Install dependencies and build
-        run: runner install -f build
+        run: runner install --no-tools -f build
 
       - name: Run Claude Code
         id: claude
         uses: anthropics/claude-code-action@93f0fe1f6f57c1c6047dddacd7d728ecec7f28a7 # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          path_to_bun_executable: ${{ steps.setup.outputs.bun-path }}
+          path_to_bun_executable: ${{ steps.bun.outputs.path }}
           settings: ${{ vars.CLAUDE_SETTINGS }}
           additional_permissions: "actions: read"

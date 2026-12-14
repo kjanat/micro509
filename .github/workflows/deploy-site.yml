@@ -45,8 +45,11 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.channel != '' && github.ref || inputs.version != '' && format('refs/tags/{0}', inputs.version) || github.sha }}
-      - uses: $/.github/actions/setup
-        id: setup
+      - uses: kjanat/mise-action@v6
+        if: hashFiles('mise.toml') != ''
+      # Archived documentation can be rebuilt from tags that predate mise.toml.
+      - uses: kjanat/micro509/.github/actions/setup@9e85486fe15ae2e77dbe0e581b1f285d92b10007
+        if: hashFiles('mise.toml') == ''
         with: { install-bun: true, install-deno: true }
       - name: Install build dependencies
         run: bun install --frozen-lockfile

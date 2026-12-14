@@ -11,9 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
-      - uses: $/.github/actions/setup
-        with: { install-bun: "true" }
-      - uses: kjanat/runner@26ceb1f678c11e79d1846b7aa5f8d61af7ecdf65 # master
+      - uses: kjanat/mise-action@v6
       # Custom catalog updates bypass Renovate's Bun lockfile updater.
       - name: Refresh Bun lockfile for Renovate
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'renovate[bot]' && github.event.pull_request.head.repo.full_name == github.repository

@@ -86,11 +86,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { ref: "${{ needs.validate.outputs.source-sha }}", persist-credentials: false }
-      - uses: $/.github/actions/setup
-        id: setup
-        with: { install-bun: "true" }
+      - uses: kjanat/mise-action@v6
       - name: Install dependencies and build (tsdown regenerates jsr.json)
-        run: runner install -f build
+        run: runner install --no-tools -f build
       - id: publish
         shell: pwsh
         env: { OUTPUTS: "${{ toJSON(needs.validate.outputs) }}" }
@@ -125,13 +123,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { ref: "${{ needs.validate.outputs.source-sha }}", persist-credentials: false }
-      - uses: $/.github/actions/setup
-        id: setup
-        with: { install-bun: true, install-node: true, update-npm: true, node-registry-url: https://registry.npmjs.org }
-      - run: runner install -f build
+      - uses: kjanat/mise-action@v6
+      - run: runner install --no-tools -f build
       - id: publish
         shell: pwsh
-        env: { OUTPUTS: "${{ toJSON(needs.validate.outputs) }}" }
+        env:
+          OUTPUTS: "${{ toJSON(needs.validate.outputs) }}"
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org
         run: |
           $outputs = ConvertFrom-Json $env:OUTPUTS
           $pkg = Get-Content package.json | ConvertFrom-Json
