@@ -4,6 +4,19 @@
     "main": {
       "packages": ["pkg:npm/micro509", "pkg:jsr/%40kjanat/micro509"],
       "versionScope": "one-for-stream",
+      "versionFiles": [
+        { "path": "CHANGELOG.md", "format": "keep-a-changelog" },
+        {
+          "path": "examples/browser/index.html",
+          "format": "text",
+          "pattern": "https://esm\\.run/micro509@(?<version>[0-9A-Za-z.+-]+)"
+        },
+        {
+          "path": "examples/browser/README.md",
+          "format": "text",
+          "pattern": "https://esm\\.run/micro509@(?<version>[0-9A-Za-z.+-]+)"
+        }
+      ],
       "mustPublish": ["pkg:jsr/%40kjanat/micro509", "pkg:npm/micro509"],
       "prepare": {
         "strategy": "managed",

@@ -2,11 +2,9 @@
 
 <!--
 Release checklist — every box, every release:
-- [ ] Start the release with `beepboop release <bump>` or the Start release workflow; Beepboop opens the version PR that bumps package.json AND jsr.json
-- [ ] On the version PR, move [Unreleased] entries under a new `## [X.Y.Z] - YYYY-MM-DD` header + intro line
-- [ ] Bump the version in examples/browser/index.html's import map. examples/vite/package.json uses `latest`
-- [ ] Run `bun install` after the example bump so bun.lock matches; CI installs with a frozen lockfile
-- [ ] Link definitions at the BOTTOM of this file: add [X.Y.Z] compare link, repoint [Unreleased]
+- [ ] Add an intro and release notes under [Unreleased] on master. Beepboop requires a nonempty section.
+- [ ] Start the release with `beepboop release <bump>` or the Start release workflow
+- [ ] Check the version PR: package.json, jsr.json, the browser import map and README, the dated changelog section and compare links
 - [ ] Merge the version PR; Beepboop pushes the signed vX.Y.Z tag, which starts the Publish workflow
 - [ ] Verify npm, JSR, the GitHub release and the documentation deployment
 -->
@@ -17,6 +15,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.21.0] - 2026-12-14
+
+This release adds WebCrypto helpers for byte arrays, optional JOSE token
+type checks and a size limit for private key PEM imports.
+
+### Added
+
+- `micro509/crypto` exports `sha256`, `randomBytes` (1 to 65,536 bytes),
+  `importHmacSha256Key`, `signHmacSha256` and `verifyHmacSha256`. Verification
+  requires the full 32-byte tag and distinguishes `tag_mismatch` from key
+  and provider errors.
+- `verifyCompactJws` and `verifyJwt` accept
+  `tokenType: { ifPresent: 'JWT', match: 'exact' }` to allow a missing
+  `typ` but require the literal `JWT` when present. Use `match: 'media'` to
+  ignore case and allow the `application/` prefix.
+- `importPrivateKeyPem` and `importPrivateKeyPemOrThrow` accept
+  `maxInputChars` in the third argument. The limit counts UTF-16 code
+  units in the entire input, including surrounding text. Oversized input
+  fails with `limit_exceeded` before the PEM scanner runs.
 
 ## [0.20.0] - 2026-12-13
 
@@ -2304,7 +2322,8 @@ Initial prerelease. API may change before 1.0.
 - Zero runtime dependencies, WebCrypto-native, tree-shakeable subpath exports;
   runs on Node, Bun, Deno, browsers, and Cloudflare Workers.
 
-[Unreleased]: https://github.com/kjanat/micro509/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/kjanat/micro509/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/kjanat/micro509/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/kjanat/micro509/compare/v0.19.2...v0.20.0
 [0.19.2]: https://github.com/kjanat/micro509/compare/v0.19.1...v0.19.2
 [0.19.1]: https://github.com/kjanat/micro509/compare/v0.19.0...v0.19.1
