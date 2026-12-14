@@ -34,9 +34,23 @@ For documentation builds and deployment, see
 
 ## Setup
 
-- use Bun for installs and local checks
-- use a runtime with WebCrypto globals available
-- install deps with `bun install`
+With mise:
+
+```sh
+mise trust
+mise install
+mise run setup
+mise run check
+```
+
+Mise reads Node.js from `.node-version` (the same file CI uses) and Bun from
+`package.json`. Deno and the JavaScript tools are installed from `bun.lock`, not
+separately by mise. Without mise, install Node.js, Bun, and jq yourself and run
+`bun install --frozen-lockfile`.
+
+`mise run check` builds the library first so the workspace type checks can
+resolve its declarations. The Bun commands below assume mise is activated in your shell. Otherwise prefix
+them with `mise exec --`.
 
 ## Normal workflow
 
