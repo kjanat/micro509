@@ -198,6 +198,43 @@ describe('token profiles', () => {
 		});
 	});
 
+	it('checks optional typ on signed JWTs without skipping claim validation', async () => {
+		for (const [typ, exact, media] of [
+			[undefined, 'ok', 'ok'],
+			['JWT', 'ok', 'ok'],
+			['jwt', 'token_type_mismatch', 'ok'],
+			['application/JWT', 'token_type_mismatch', 'ok'],
+			['at+jwt', 'token_type_mismatch', 'token_type_mismatch'],
+			['', 'token_type_mismatch', 'token_type_mismatch'],
+			[null, 'invalid_header', 'invalid_header'],
+			[['JWT'], 'invalid_header', 'invalid_header'],
+		] as const) {
+			const jwt = await signRawRs256Token(
+				primary.privateKey,
+				JSON.stringify({ alg: 'RS256', typ }),
+				JSON.stringify(validClaims()),
+			);
+			for (const [match, expected] of [
+				['exact', exact],
+				['media', media],
+			] as const) {
+				const result = await verifyJwt(
+					jwt,
+					options({}, { tokenType: { ifPresent: 'JWT', match } }),
+				);
+				expect(result.ok ? 'ok' : result.code).toBe(expected);
+			}
+		}
+		const token = await signRawRs256Token(
+			primary.privateKey,
+			'{"alg":"RS256"}',
+			JSON.stringify(validClaims({ aud: 'another' })),
+		);
+		expect(
+			await verifyJwt(token, options({}, { tokenType: { ifPresent: 'JWT', match: 'exact' } })),
+		).toMatchObject({ code: 'audience_mismatch' });
+	});
+
 	it('separates profiles by audience and issuer as well as by type', async () => {
 		const token = await tokenFor(validClaims({ aud: 'api://billing' }), 'at+jwt');
 		const orders = options({}, { tokenType: 'at+jwt' });

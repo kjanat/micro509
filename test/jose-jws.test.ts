@@ -167,6 +167,32 @@ describe('algorithm policy', () => {
 });
 
 describe('token type policy', () => {
+	it('allows omission without admitting another type or resolving its key', async () => {
+		const exact = options({ tokenType: { ifPresent: 'JWT', match: 'exact' } });
+		const media = options({ tokenType: { ifPresent: 'JWT', match: 'media' } });
+		for (const token of [await sign(), await sign({ typ: 'JWT' })]) {
+			expect((await verifyCompactJws(token, exact)).ok).toBe(true);
+			expect((await verifyCompactJws(token, media)).ok).toBe(true);
+		}
+		for (const typ of ['jwt', 'application/JWT', 'Application/jWt', ' JWT ']) {
+			const token = await sign({ typ });
+			expect(await verifyCompactJws(token, exact)).toMatchObject({ code: 'token_type_mismatch' });
+			expect((await verifyCompactJws(token, media)).ok).toBe(true);
+		}
+		for (const policy of [exact, media]) {
+			let calls = 0;
+			const result = await verifyCompactJws(await sign({ typ: 'at+jwt' }), {
+				...policy,
+				key: async () => {
+					calls++;
+					return { ok: true, value: primary.publicKey };
+				},
+			});
+			expect(result).toMatchObject({ code: 'token_type_mismatch' });
+			expect(calls).toBe(0);
+		}
+	});
+
 	it('matches typ as a media type, case-insensitively, restoring application/', async () => {
 		const token = await sign({ typ: 'at+JWT' });
 		for (const expected of ['at+jwt', 'AT+JWT', 'application/at+jwt', 'Application/AT+jwt']) {
@@ -600,6 +626,11 @@ describe('verification options are validated, not trusted', () => {
 
 	it('requires literal true discriminants and rejects ambiguous token type objects', async () => {
 		for (const tokenType of [
+			{ ifPresent: 'JWT' },
+			{ ifPresent: 'JWT', match: 'other' },
+			{ ifPresent: 'JWT', match: 'exact', absent: true },
+			{ ifPresent: false, match: 'media' },
+			{ ifPresent: ' ', match: 'exact' },
 			{ unchecked: false },
 			{ absent: false },
 			{ unchecked: 1 },
