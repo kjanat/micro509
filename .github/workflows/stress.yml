@@ -32,8 +32,7 @@ jobs:
         run: |
           bun --version
           deno --version
-      - run: mise deps
-      - name: Build dist (root-barrel test imports the `micro509` package name)
-        run: bun run build
+      - name: Install and build dist (root-barrel test imports the `micro509` package name)
+        run: runner install --no-tools -f build
       - name: Run suite with randomized order (failure output includes --seed for repro)
         run: bun test --randomize --concurrent --rerun-each="${RERUNS}"

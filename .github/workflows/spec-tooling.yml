@@ -34,8 +34,8 @@ jobs:
       - uses: kjanat/mise-action@v6
       - run: mise deps
       - name: Build package
-        run: bun run build
+        run: run build
       - name: Reader, gate, research and MS integration regressions
         run: bun test test/spec-*.test.ts
       - name: Tooling and test types
-        run: bun run --parallel typecheck:other typecheck:regular
+        run: run -pK typecheck:other typecheck:regular
