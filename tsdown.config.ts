@@ -53,7 +53,7 @@ export default defineConfig((options) => [
 		minify: {
 			compress: { joinVars: true, unused: true },
 			mangle: { keepNames: true },
-			codegen: { legalComments: 'external', removeWhitespace: false },
+			codegen: { legalComments: 'inline', removeWhitespace: false },
 		},
 		inputOptions: { resolve: { mainFields: ['browser', 'module', 'main'] } },
 		attw: { profile: 'esm-only', enabled: 'ci-only' },
