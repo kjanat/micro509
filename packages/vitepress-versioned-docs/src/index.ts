@@ -454,8 +454,8 @@ function entriesFor(version: DocsVersion, options: VersionedDocsOptions): Record
 	return Object.fromEntries(
 		version.exports
 			.filter((subpath) => subpath === '.' || subpath.startsWith('./'))
-			// A manifest exports its own manifest; nothing imports it.
-			.filter((subpath) => subpath !== './package.json')
+			// The example bundle contains JavaScript entrypoints only.
+			.filter((subpath) => !subpath.endsWith('.json'))
 			.map((subpath): [string, string] => [
 				subpath === '.'
 					? options.library.name
