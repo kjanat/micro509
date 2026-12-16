@@ -8,11 +8,11 @@ import { exportPkcs8Der } from '#micro509/keys/private/pkcs8';
 import { exportSpkiDer } from '#micro509/keys/spki';
 import { pemEncode } from '#micro509/pem/pem';
 
-/** Key pair with convenience export helpers. Returned by {@linkcode generateKeyPair}. */
+/** Key pair with convenience export helpers. Returned by {@linkcode generateKeyPair} and {@linkcode wrapKeyPair}. */
 export interface KeyPairMaterial {
-	/** The WebCrypto public key (extractable, `verify` usage; `encrypt` for RSA-OAEP). */
+	/** The WebCrypto public key. */
 	readonly publicKey: CryptoKey;
-	/** The WebCrypto private key (extractable, `sign` usage; `decrypt` for RSA-OAEP). */
+	/** The WebCrypto private key. */
 	readonly privateKey: CryptoKey;
 	/** Export the public key as DER-encoded SubjectPublicKeyInfo. */
 	exportSpkiDer(): Promise<Uint8Array>;
@@ -60,7 +60,20 @@ export async function generateKeyPair(
 	return wrapKeyPair(generated.publicKey, generated.privateKey);
 }
 
-function wrapKeyPair(publicKey: CryptoKey, privateKey: CryptoKey): KeyPairMaterial {
+/**
+ * Give existing WebCrypto keys the same export helpers as {@linkcode generateKeyPair}.
+ *
+ * Supply a matching pair. This wrapper preserves the original keys and their
+ * extractability without checking that the keys match.
+ *
+ * @example
+ * ```ts
+ * const privateKey = await importPrivateKeyPemOrThrow(pem);
+ * const publicKey = await derivePublicKey(privateKey);
+ * const keys = wrapKeyPair(publicKey, privateKey);
+ * ```
+ */
+export function wrapKeyPair(publicKey: CryptoKey, privateKey: CryptoKey): KeyPairMaterial {
 	return {
 		publicKey,
 		privateKey,

@@ -62,6 +62,7 @@ import {
 import { md5 } from '#micro509/internal/crypto/hash';
 import { encodePbes2AlgorithmIdentifier, encryptPbes2 } from '#micro509/internal/password/pbes2';
 import { base64Encode } from '#micro509/internal/shared/base64';
+import { importPrivateKeyPemOrThrow, wrapKeyPair } from '#micro509/keys';
 import { hexToBytes } from '#test/helpers/der';
 import * as legacyOaep from './fixtures/rsa-oaep-sha1.mjs';
 
@@ -157,6 +158,32 @@ async function encryptTraditionalRsaFixture(der: Uint8Array, password: string): 
 }
 
 describe('keys', () => {
+	it('wraps imported keys with all six export helpers', async () => {
+		const original = await generateKeyPair();
+		const privateKey = await importPrivateKeyPemOrThrow(await original.exportPkcs8Pem());
+		const publicKey = await derivePublicKey(privateKey);
+		const pair: KeyPairMaterial = wrapKeyPair(publicKey, privateKey);
+		expect(pair.publicKey).toBe(publicKey);
+		expect(pair.privateKey).toBe(privateKey);
+		expect(await pair.exportSpkiDer()).toEqual(await original.exportSpkiDer());
+		expect(await pair.exportSpkiPem()).toBe(await original.exportSpkiPem());
+		expect(await pair.exportPkcs8Der()).toEqual(await original.exportPkcs8Der());
+		expect(await pair.exportPkcs8Pem()).toBe(await original.exportPkcs8Pem());
+		expect(await pair.exportPublicJwk()).toEqual(await original.exportPublicJwk());
+		expect(await pair.exportPrivateJwk()).toEqual(await original.exportPrivateJwk());
+	});
+
+	it('wraps a non-extractable private key without exporting it', async () => {
+		const original = await generateKeyPair();
+		const privateKey = await importPrivateKeyPemOrThrow(await original.exportPkcs8Pem(), undefined, {
+			extractable: false,
+		});
+		const pair = wrapKeyPair(original.publicKey, privateKey);
+		expect(pair.privateKey).toBe(privateKey);
+		expect(pair.exportPkcs8Der()).rejects.toThrow();
+		expect(await pair.exportSpkiPem()).toBe(await original.exportSpkiPem());
+	});
+
 	it('roundtrips RSA PKCS#1 and EC SEC1 private keys', async () => {
 		const rsa = await generateKeyPair({ kind: 'rsa', modulusLength: 2048 });
 		const pkcs1Pem = await exportPkcs1Pem(rsa.privateKey);
