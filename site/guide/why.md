@@ -8,7 +8,7 @@ identifies the failed check.
 
 ## Typed verification results
 
-The certificate below covers `app.example.com`. Asking for `admin.example.com`
+The certificate below covers `app.example.com`. Asking for `evil.example.com`
 fails at chain index 0, the leaf. The error details give both the requested
 hostname and the names in the certificate.
 
@@ -49,7 +49,7 @@ const result = await verifyCertificateChain({
   roots: [ca.certificate.pem],
   serviceIdentity: {
     type: 'dns',
-    value: 'admin.example.com',
+    value: 'evil.example.com',
   },
 });
 
@@ -68,16 +68,25 @@ console.log('DNS names in the certificate', details?.actual);
 
 ## PKI surface
 
-| Area                | Capabilities                                                                                         |
-| ------------------- | ---------------------------------------------------------------------------------------------------- |
-| OCSP                | Build requests, parse and validate responses, verify responder authorization                         |
-| PFX / PKCS#12       | Create and parse password-protected key+cert bundles                                                 |
-| PKCS#7 / CMS        | Sign content, parse and verify SignedData with each signer's certificate resolved, extract cert bags |
-| CRLs                | Create, parse, verify, and check revocation status                                                   |
-| Encrypted keys      | PBES2 PKCS#8, legacy OpenSSL encrypted PEM, PKCS#1, SEC1, parameter inspection without the password  |
-| Key import/export   | PKCS#8, SPKI, JWK, PKCS#1, SEC1 with generation for RSA, ECDSA, Ed25519                              |
-| Detached signatures | Sign and verify raw bytes, ECDSA DER/raw signature conversion                                        |
-| Service identity    | Wildcard DNS, IPv6 normalization, URI-ID, SRV-ID, explicit CN opt-in                                 |
+| Area                        | Guide                        |
+| --------------------------- | ---------------------------- |
+| [OCSP][ocsp]                | Check responders             |
+| [CRLs][crls]                | Check revocation             |
+| [PFX][pfx]                  | Bundle certificates and keys |
+| [CMS][cms]                  | Sign and verify data         |
+| [Keys][keys]                | Generate and convert keys    |
+| [Encrypted keys][encrypted] | Inspect and decrypt PEM      |
+| [Signatures][sig]           | Verify raw bytes             |
+| [Identity][identity]        | Match service names          |
+
+[ocsp]: ./revocation.md#ocsp
+[crls]: ./revocation.md#crl-lifecycle
+[pfx]: ./pkcs.md#create-a-pfx-bundle
+[cms]: ./pkcs.md#cms-verification-policy
+[keys]: ./keys.md
+[encrypted]: ./keys.md#encrypted-pkcs-8
+[sig]: ./verification.md#detached-signatures
+[identity]: ./verification.md#service-identity-matching
 
 ## Design principles
 
