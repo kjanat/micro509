@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { copyFile, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { getBuffer as getFmtBiome } from '@dprint/biome';
 import { createContext } from '@dprint/formatter';
@@ -34,6 +34,7 @@ const exports = {
 				exports[key] = { types: typesPath, ...conditions };
 			}
 		}
+		exports['./oids.json'] = './dist/oids.json';
 		return exports;
 	},
 } satisfies UserConfig['exports'];
@@ -64,43 +65,44 @@ export default defineConfig((options) => [
 		failOnWarn: 'ci-only',
 		exports,
 		watch: options.watch ? ['src/**/*.ts'] : false,
-		...(options.watch
-			? {}
-			: {
-					hooks: {
-						'build:done': async () => {
-							const tree = { $schema: './oids.schema.json', ...OID_TREE };
-							await writeFile('dist/oids.json', `${JSON.stringify(tree, null, '\t')}\n`);
-							await copyFile('src/internal/asn1/oids.schema.json', 'dist/oids.schema.json');
+		hooks: {
+			// Package checks resolve the JSON export before the build:done hook.
+			'build:before': async ({ options: { outDir } }) => {
+				await mkdir(outDir, { recursive: true });
+				const tree = { $schema: './oids.schema.json', ...OID_TREE };
+				await writeFile(join(outDir, 'oids.json'), `${JSON.stringify(tree, null, '\t')}\n`);
+				await copyFile('src/internal/asn1/oids.schema.json', join(outDir, 'oids.schema.json'));
+			},
+			'build:done': async () => {
+				if (options.watch) return;
 
-							// jsr.json
-							const jsrNext = { ...jsr, exports: {} };
-							jsrNext.exports = Object.fromEntries(
-								entries
-									.map((sourcePath) => {
-										const name = basename(sourcePath, '.ts');
-										return [name === 'index' ? '.' : `./${name}`, `./${sourcePath}`] as const;
-									})
-									.sort(([left], [right]) => (left < right ? -1 : 1)),
-							);
-							jsrNext.version = pkg.version;
-							const unformattedJsr = `${JSON.stringify(jsrNext, null, '\t')}\n`;
-							const formattedJsr = fmt.formatText({
-								filePath: 'jsr.json',
-								fileText: unformattedJsr,
-							});
-							await writeFile('jsr.json', formattedJsr);
+				// jsr.json
+				const jsrNext = { ...jsr, exports: {} };
+				jsrNext.exports = Object.fromEntries(
+					entries
+						.map((sourcePath) => {
+							const name = basename(sourcePath, '.ts');
+							return [name === 'index' ? '.' : `./${name}`, `./${sourcePath}`] as const;
+						})
+						.sort(([left], [right]) => (left < right ? -1 : 1)),
+				);
+				jsrNext.version = pkg.version;
+				const unformattedJsr = `${JSON.stringify(jsrNext, null, '\t')}\n`;
+				const formattedJsr = fmt.formatText({
+					filePath: 'jsr.json',
+					fileText: unformattedJsr,
+				});
+				await writeFile('jsr.json', formattedJsr);
 
-							// package.json
-							const unformattedPkg = await readFile('./package.json', 'utf8');
-							const formattedPkg = fmt.formatText({
-								filePath: 'package.json',
-								fileText: unformattedPkg,
-							});
+				// package.json
+				const unformattedPkg = await readFile('./package.json', 'utf8');
+				const formattedPkg = fmt.formatText({
+					filePath: 'package.json',
+					fileText: unformattedPkg,
+				});
 
-							if (unformattedPkg !== formattedPkg) await writeFile('./package.json', formattedPkg);
-						},
-					},
-				}),
+				if (unformattedPkg !== formattedPkg) await writeFile('./package.json', formattedPkg);
+			},
+		},
 	},
 ]);

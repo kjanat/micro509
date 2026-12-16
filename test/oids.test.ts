@@ -4,11 +4,16 @@ import { OID_TREE } from '#micro509/internal/asn1/oid-tree';
 import { OIDS as internalOids } from '#micro509/internal/asn1/oids';
 import type { KnownOid, OidName } from '#micro509/oids';
 import * as registry from '#micro509/oids';
+import pkg from '#pkg' with { type: 'json' };
 
 const { OIDS } = registry;
 
 describe('micro509/oids', () => {
-	it('shares the frozen registry and keeps its source data private', () => {
+	it('exports the registration tree at a separate npm subpath', () => {
+		expect(pkg.exports['./oids.json']).toBe('./dist/oids.json');
+	});
+
+	it('shares the frozen registry and only exports OIDS at runtime', () => {
 		expect(Object.keys(registry)).toEqual(['OIDS']);
 		expect(OIDS).toBe(internalOids);
 		expect(Object.isFrozen(OIDS)).toBe(true);
