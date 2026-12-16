@@ -20,6 +20,31 @@ inputs that also accept private or unregistered OIDs.
 The npm package also exposes the hierarchy of registration arcs as JSON.
 Use `import tree from 'micro509/oids.json' with { type: 'json' }` to read it.
 
+## Choose which extensions are critical
+
+Use `extensions.critical` on a certificate or CSR to override individual
+defaults. Key usage defaults to critical. Extended key usage and subject
+alternative names default to non-critical. A certificate with an empty
+subject requires a critical SAN. The builder sets it automatically and
+rejects an explicit `false` in that case.
+
+```ts
+import type { CertificateExtensionsInput } from 'micro509/x509';
+
+const extensions: CertificateExtensionsInput = {
+  keyUsage: ['digitalSignature'],
+  extendedKeyUsage: ['serverAuth'],
+  subjectAltNames: [{ type: 'dns', value: 'example.com' }],
+  critical: { subjectAltNames: true, extendedKeyUsage: true },
+};
+```
+
+`micro509/x509` exports `KEY_USAGES` in bit order and
+`KNOWN_EXTENDED_KEY_USAGES` for the named purposes. For a DER GeneralNames
+sequence, call `encodeAlternativeNames(names)`. To look up a SAN kind by
+context tag number, use `GENERAL_NAME_TYPE_BY_TAG[2]` for DNS, for example.
+Tag 0 identifies `otherName`. Its OID can identify a more specific kind.
+
 ## Embed a custom extension
 
 `customExtensions` takes a pre-encoded DER payload for the extnValue.

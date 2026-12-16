@@ -37,14 +37,27 @@ exclusive by type.
 ## Distinguished-name field OIDs
 
 ```ts
-import { getNameFieldOid, parseNameFieldOid } from 'micro509/x509';
+import {
+  getNameFieldOid,
+  parseNameFieldAlias,
+  parseNameFieldOid,
+} from 'micro509/x509';
 
 getNameFieldOid('commonName'); // '2.5.4.3'
 parseNameFieldOid('2.5.4.3'); // 'commonName'
 parseNameFieldOid('1.2.3.4'); // undefined
+parseNameFieldAlias('CN'); // 'commonName'
+parseNameFieldAlias('ST'); // 'state'
+parseNameFieldAlias('stateOrProvinceName'); // 'state'
 ```
 
 ## Create a CA-signed certificate
+
+Pass the CA certificate as PEM, DER or a parsed certificate. If you omit
+`issuer`, the builder copies the CA's subject DER, including repeated
+attributes, their order and multi-valued RDNs. An explicit `issuer` takes
+precedence. In either case, `issuerCertificate` supplies the information
+for the authority key identifier.
 
 <LiveCode>
 
@@ -75,7 +88,6 @@ const leafKeyPair = await generateKeyPair({
 
 // Issue a leaf certificate
 const leaf = await createCertificate({
-  issuer: { commonName: 'My CA' },
   subject: { commonName: 'leaf.example.com' },
   validity: { days: 90 },
   publicKey: leafKeyPair.publicKey,

@@ -41,6 +41,35 @@ rsa:     ${rsa.publicKey.algorithm.name} (${rsa.privateKey.usages.join('/')}), s
 
 </LiveCode>
 
+## Check an existing pair
+
+Use `verifyKeyPair(publicKey, privateKey)` when the two keys came from
+different sources. It checks a fresh challenge without exporting either
+key. Signing keys sign and verify the challenge. RSA-OAEP keys encrypt
+and decrypt it. The two RSA keys must use the same scheme and digest.
+
+```ts
+import { unwrap } from 'micro509';
+import { verifyKeyPair, wrapKeyPair } from 'micro509/keys';
+
+async function checkedPair(publicKey: CryptoKey, privateKey: CryptoKey) {
+  unwrap(await verifyKeyPair(publicKey, privateKey));
+  return wrapKeyPair(publicKey, privateKey);
+}
+```
+
+`wrapKeyPair` alone skips the check. It adds the export helpers that
+`createSelfSignedCertificate` expects on its `keyPair` input.
+
+## Change an RSA signature digest
+
+`normalizeRsaHash('sha384')` returns `'SHA-384'`. Unsupported names return
+`undefined`. Use `rebindRsaHash(key, 'sha384')` from `micro509/keys` to
+apply that digest to an RSA-PSS or PKCS#1 v1.5 signing or verification key.
+The result contains the original key if the digest already matches.
+Changing it requires reimporting the key with the same scheme and usages.
+A non-extractable key then returns `key_not_extractable`.
+
 ## Import and export
 
 ### Choose a private-key container by PEM label
