@@ -195,7 +195,7 @@ export {
 } from '#micro509/x509/names/display';
 export type { NameEncoderErrorCode } from '#micro509/x509/names/encode';
 export { encodeName, encodeRelativeDistinguishedName } from '#micro509/x509/names/encode';
-export { NAME_FIELD_OIDS, nameFieldKeyFromOid } from '#micro509/x509/names/fields';
+export { getNameFieldOid, parseNameFieldOid } from '#micro509/x509/names/fields';
 export type {
 	GeneralName,
 	NameAttribute,

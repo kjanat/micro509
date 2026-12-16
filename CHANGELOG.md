@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `micro509/x509` exports `nameFieldKeyFromOid` and `NAME_FIELD_OIDS` to look up
+- `micro509/x509` exports `getNameFieldOid` and `parseNameFieldOid` to look up
   distinguished-name fields in either direction before building a certificate.
 
 ## [0.21.0] - 2026-12-14

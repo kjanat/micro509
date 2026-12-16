@@ -8,14 +8,14 @@ describe('x509 domain', () => {
 	it('resolves builder fields without exposing internal registries', async () => {
 		expect('OIDS' in x509).toBe(false);
 		expect('NAME_FIELD_DEFINITIONS' in x509).toBe(false);
-		const type = x509.nameFieldKeyFromOid('2.5.4.10');
+		const type = x509.parseNameFieldOid('2.5.4.10');
 		if (type === undefined) throw new Error('Missing organization field');
 		const { certificate } = await x509.createSelfSignedCertificate({
 			subject: [{ type, value: 'Acme' }],
 		});
 		const { subject } = x509.parseCertificatePemOrThrow(certificate.pem);
 		expect(subject.values.organization).toBe('Acme');
-		expect(subject.attributes[0]?.oid).toBe(x509.NAME_FIELD_OIDS.organization);
+		expect(subject.attributes[0]?.oid).toBe(x509.getNameFieldOid('organization'));
 	});
 
 	it('creates a self-signed cert with extensions and parses back decoded values', async () => {

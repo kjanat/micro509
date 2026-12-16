@@ -37,11 +37,11 @@ exclusive by type.
 ## Distinguished-name field OIDs
 
 ```ts
-import { NAME_FIELD_OIDS, nameFieldKeyFromOid } from 'micro509/x509';
+import { getNameFieldOid, parseNameFieldOid } from 'micro509/x509';
 
-NAME_FIELD_OIDS.commonName;     // '2.5.4.3'
-nameFieldKeyFromOid('2.5.4.3'); // 'commonName'
-nameFieldKeyFromOid('1.2.3.4'); // undefined
+getNameFieldOid('commonName'); // '2.5.4.3'
+parseNameFieldOid('2.5.4.3'); // 'commonName'
+parseNameFieldOid('1.2.3.4'); // undefined
 ```
 
 ## Create a CA-signed certificate

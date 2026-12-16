@@ -13,7 +13,7 @@ import {
 } from '#micro509/internal/asn1/asn1';
 import type { DerElement } from '#micro509/internal/asn1/der';
 import { DEFAULT_MAX_DER_DEPTH, readRootElement } from '#micro509/internal/asn1/der';
-import { nameFieldKeyFromOid } from '#micro509/x509/names/fields';
+import { parseNameFieldOid } from '#micro509/x509/names/fields';
 import type {
 	NameFieldKey,
 	ParsedName,
@@ -104,7 +104,7 @@ export function readRelativeDistinguishedName(
 	const values: Partial<Record<NameFieldKey, string>> = {};
 	for (const attributeSequence of childrenOf(source, setElement)) {
 		const { oid, valueElement } = readAttribute(source, attributeSequence);
-		const fieldKey = nameFieldKeyFromOid(oid);
+		const fieldKey = parseNameFieldOid(oid);
 		const fieldValue = decodeString(valueElement.tag, valueElement.value);
 		const attribute: ParsedNameAttribute =
 			fieldKey !== undefined
