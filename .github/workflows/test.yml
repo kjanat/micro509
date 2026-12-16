@@ -69,9 +69,15 @@ jobs:
         run: bun test ./site/.vitepress/theme/components/version-catalog.test.ts
       - name: Every version's examples import the library that version documents
         run: run site:import-maps
-      - run: run playwright:chromium
       - name: Examples run in a browser, with a content blocker simulated
-        run: run site:live-examples
+        env: { PLAYWRIGHT_TASK: site:live-examples }
+        run: &playwright |
+          # The installed Playwright client expects the browser revision shipped in its image.
+          version=$(node -p "require('playwright/package.json').version")
+          docker run --rm --init --shm-size=1g \
+            --volume "$GITHUB_WORKSPACE:/work:ro" --workdir /work \
+            "mcr.microsoft.com/playwright:v${version}-noble" \
+            node --run "$PLAYWRIGHT_TASK"
 
   runtime-smoke:
     name: Workerd + browser smoke
@@ -81,7 +87,12 @@ jobs:
     steps:
       - *checkout
       - uses: *TS
-      - run: runner install --no-tools -sf bd playwright:chromium smoke
+      - run: runner install --no-tools -f build
+      - parallel:
+          - run: run smoke:runtimes
+          - name: Chromium smoke
+            env: { PLAYWRIGHT_TASK: smoke:browser }
+            run: *playwright
       - name: Setup Node without native Argon2
         run: mise install node@22
       - name: Argon2 fallback after native KeyFormat rejection
