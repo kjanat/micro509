@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-16
+
 ### Changed
 
 - Certificate issuance rejects `keyCertSign` without `basicConstraints.ca: true`
@@ -2382,7 +2384,8 @@ Initial prerelease. API may change before 1.0.
 - Zero runtime dependencies, WebCrypto-native, tree-shakeable subpath exports;
   runs on Node, Bun, Deno, browsers, and Cloudflare Workers.
 
-[Unreleased]: https://github.com/kjanat/micro509/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/kjanat/micro509/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/kjanat/micro509/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/kjanat/micro509/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/kjanat/micro509/compare/v0.19.2...v0.20.0
 [0.19.2]: https://github.com/kjanat/micro509/compare/v0.19.1...v0.19.2
