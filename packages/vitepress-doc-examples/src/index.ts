@@ -89,6 +89,8 @@ function emit(examples: readonly Example[], options: DocExamplesOptions): void {
 	const tsconfig = {
 		compilerOptions: {
 			strict: true,
+			exactOptionalPropertyTypes: true,
+			noUncheckedIndexedAccess: true,
 			noEmit: true,
 			target: 'ESNext',
 			module: 'ESNext',

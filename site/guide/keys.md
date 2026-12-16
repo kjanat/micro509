@@ -15,31 +15,144 @@ For JOSE key-operation mappings and functional JWT signing, see
 import { generateKeyPair } from 'micro509';
 import { exportBinaryBase64 } from 'micro509/keys';
 
-// Ed25519
-const ed = await generateKeyPair({ kind: 'ed25519' });
+// Sign with the private key and verify with the public key.
+const ed25519 = await generateKeyPair({ kind: 'ed25519' });
 
-// ECDSA P-256
-const ec = await generateKeyPair({
+// By default, generateKeyPair() uses ECDSA with P-256.
+const ecdsa = await generateKeyPair({
   kind: 'ecdsa',
   curve: 'P-256',
 });
 
-// RSA 2048
+// RSA signing defaults to PKCS#1 v1.5 with SHA-256.
 const rsa = await generateKeyPair({
   kind: 'rsa',
   modulusLength: 2048,
 });
 
-const spki = async (key: CryptoKey) =>
-  `…${(await exportBinaryBase64(key)).slice(-32)}`;
+for (const { publicKey, privateKey } of [ed25519, ecdsa, rsa]) {
+  const algorithm = publicKey.algorithm;
+  console.log(algorithm.name);
+  if ('namedCurve' in algorithm) {
+    console.log('  Curve', algorithm.namedCurve);
+  }
 
-console.log(`\
-ed25519: ${ed.publicKey.algorithm.name} (${ed.privateKey.usages.join('/')}), spki ${await spki(ed.publicKey)}
-ecdsa:   ${JSON.stringify(ec.publicKey.algorithm)}, spki ${await spki(ec.publicKey)}
-rsa:     ${rsa.publicKey.algorithm.name} (${rsa.privateKey.usages.join('/')}), spki ${await spki(rsa.publicKey)}`);
+  console.log('  Private key can', privateKey.usages.join(', '));
+  console.log('  Public key can', publicKey.usages.join(', '));
+
+  // SPKI contains the algorithm identifier and the public key bytes.
+  const spki = await exportBinaryBase64(publicKey);
+  const suffix = spki.slice(-16);
+  console.log('  SPKI suffix', suffix);
+  console.log();
+}
 ```
 
 </LiveCode>
+
+## Check a key pair
+
+`verifyKeyPair(publicKey, privateKey)` from `micro509/keys` checks that the
+keys can perform complementary WebCrypto operations. Neither key needs to
+be extractable. A successful result has `ok: true` and `value: undefined`.
+
+- ECDSA, Ed25519, RSA-PSS and PKCS#1 v1.5 sign and verify a fresh 32-byte
+  challenge. PSS uses a digest-sized salt or the largest salt that fits,
+  whichever is smaller. For 1024-bit RSA with SHA-512, that is 62 bytes.
+  [RFC 8017 §9.1](https://www.rfc-editor.org/rfc/rfc8017#section-9.1) permits
+  varying the salt length, including a zero-length salt.
+  Certificate signing still requires its explicit, digest-sized PSS profile.
+  If the modulus cannot fit even the encoded digest and minimum padding,
+  PSS and PKCS#1 v1.5 checks return `key_unsuitable`.
+- RSA-OAEP encrypts and decrypts up to 32 random bytes. A 1024-bit key with
+  SHA-384 fits 30 bytes. SHA-512 leaves no room with that modulus.
+- The schemes, curves and bound hashes must agree. OAEP needs encrypt and
+  decrypt usages. Signing keys need sign and verify usages.
+
+A false signature check or unequal plaintext gives `key_mismatch`. OAEP
+decryption can raise `OperationError` both for a wrong key and for a provider
+problem. Treat `decryption_failed` as inconclusive. Distinguishable provider
+errors such as `UnknownError` give `provider_failure`.
+
+`derivePublicKey` obtains a public key from an extractable private key.
+`wrapKeyPair` just attaches export methods to two existing handles. With keys
+from separate sources, check the pair before wrapping. See
+[checking a certificate with a non-extractable key](./certificates.md#check-a-non-extractable-private-key).
+
+## Change an RSA digest
+
+`normalizeSha2Digest` from `micro509/crypto` accepts common spellings such as
+`sha384` and returns the canonical WebCrypto name `SHA-384` (type `Sha2DigestName`). It returns
+`undefined` for names outside SHA-256, SHA-384 and SHA-512.
+
+Use `rebindRsaHash` from `micro509/keys` for PKCS#1 v1.5, PSS and OAEP.
+A matching digest returns the same handle. Changing it needs an extractable
+key and preserves the material, scheme, role and usages. A non-extractable
+key returns `key_not_extractable` if a change is needed.
+
+Use rebinding to correct an import that picked the wrong digest for a protocol.
+[RFC 8017 §7.1](https://www.rfc-editor.org/rfc/rfc8017#section-7.1) and
+[§9.1](https://www.rfc-editor.org/rfc/rfc8017#section-9.1) recommend keeping
+the hash and mask generation function fixed for each OAEP or PSS key.
+When migrating to a different digest, use a new key pair.
+
+WebCrypto providers can encode the original hash in a PSS or OAEP export.
+The helper uses a temporary generic RSA container to import the same key
+under the selected digest. A successful rebind does not change the
+algorithms allowed by an existing certificate or protocol.
+
+<LiveCode>
+
+```ts
+import { generateKeyPair, unwrap } from 'micro509';
+import { toHex } from 'micro509/der';
+import {
+  decryptRsaOaep,
+  encryptRsaOaep,
+  rebindRsaHash,
+  verifyKeyPair,
+} from 'micro509/keys';
+
+// The protocol requires SHA-384, but these handles are bound to SHA-256.
+const original = await generateKeyPair({
+  kind: 'rsa',
+  scheme: 'oaep',
+  hash: 'SHA-256',
+});
+
+const requiredHash = 'SHA-384';
+
+// WebCrypto binds the hash to each key. Both halves must agree.
+const publicResult = await rebindRsaHash(original.publicKey, requiredHash);
+const publicKey = unwrap(publicResult);
+
+const privateResult = await rebindRsaHash(original.privateKey, requiredHash);
+const privateKey = unwrap(privateResult);
+
+// A successful round trip confirms that the rebound keys work together.
+const pairCheck = await verifyKeyPair(publicKey, privateKey);
+unwrap(pairCheck);
+
+// The sender encrypts the message with the recipient's public key.
+const message = new TextEncoder().encode('OAEP with SHA-384');
+const encryption = await encryptRsaOaep(publicKey, message);
+const ciphertext = unwrap(encryption);
+
+// OAEP randomizes encryption, even when the message stays the same.
+console.log('Ciphertext', toHex(ciphertext));
+
+// The recipient recovers the original message with the private key.
+const decryption = await decryptRsaOaep(privateKey, ciphertext);
+const plaintext = unwrap(decryption);
+
+console.log(new TextDecoder().decode(plaintext));
+```
+
+</LiveCode>
+
+Both peers must use the same digest. Keep the original binding to verify old
+signatures or decrypt earlier ciphertext. A larger OAEP digest reduces the
+maximum plaintext length, even with the same RSA modulus.
 
 ## Import and export
 
@@ -69,76 +182,97 @@ existing password-taking `importEncryptedPkcs8Pem`, `importEncryptedPkcs1Pem` or
 
 ```ts
 import {
-  generateKeyPair,
   exportPkcs1Pem,
+  exportPkcs8Pem,
+  generateKeyPair,
   importPrivateKeyPem,
 } from 'micro509/keys';
 
-const pair = await generateKeyPair({
-  kind: 'rsa',
-  scheme: 'pkcs1-v1_5',
-  hash: 'SHA-256',
-});
-const pem = await exportPkcs1Pem(pair.privateKey);
-const imported = await importPrivateKeyPem(pem, {
-  kind: 'rsa',
-  scheme: 'pkcs1-v1_5',
-  hash: 'SHA-256',
-});
-if (!imported.ok) throw new Error(imported.code);
-console.log('Imported algorithm:', imported.value.algorithm.name);
-console.log('Generated PEM tail:', pem.slice(-100));
-const bundle = await importPrivateKeyPem(pem + pem);
-if (bundle.ok || bundle.details?.reason !== 'multiple_blocks')
-  throw new Error('bundle accepted');
-console.log('Bundle refusal:', bundle.details.reason);
+// Encode one RSA private key in two different containers.
+const { privateKey } = await generateKeyPair({ kind: 'rsa' });
+const pkcs1 = await exportPkcs1Pem(privateKey);
+const pkcs8 = await exportPkcs8Pem(privateKey);
+
+// The label selects the decoder. Both imports yield an RSA signing key.
+for (const pem of [pkcs1, pkcs8]) {
+  console.log(pem);
+
+  const imported = await importPrivateKeyPem(pem);
+  if (!imported.ok) throw new Error(imported.code);
+  console.log('Algorithm', imported.value.algorithm.name);
+}
+
+// Even when both blocks encode the same key, the importer requires one block.
+const bundle = await importPrivateKeyPem(pkcs1 + pkcs8);
+if (bundle.ok || bundle.details?.reason !== 'multiple_blocks') {
+  throw new Error('Expected a multiple_blocks error');
+}
+console.log('Two blocks', bundle.details.reason);
 ```
 
 </LiveCode>
 
 ### Handle import diagnostics
 
-Ordinary key import keeps the broad `malformed` and `limit_exceeded` codes and
-adds safe `details.stage`, `details.reason` and, when known, `details.container`.
-These fields appear on the failed Result and `result.error`, and survive
-`unwrap` and `*OrThrow` via `isResultError(error)` and `error.error.details`.
-Branch on these fields, rather than parsing human-readable messages.
+Use [`result.code`](../reference/errors.md#importkeyerrorcode) to decide how
+to handle a failed import. `malformed` indicates invalid input, while
+`limit_exceeded` means the input exceeded a size or decoding limit.
+`provider_failure` and `backend_rejected` leave the key's validity unresolved.
 
-| Stage       | Representative reasons                                      | Application response                                                             |
-| ----------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `container` | `unsupported_container`, `multiple_blocks`, `encrypted_key` | Select an explicit container or password-taking API.                             |
-| `pem`       | `invalid_armor`                                             | Check the PEM boundaries and body layout.                                        |
-| `base64`    | `invalid_base64`                                            | Fix a malformed/noncanonical encoded body.                                       |
-| `asn1`      | `invalid_asn1`, `decode_limit`, `public_key_mismatch`       | Reject malformed DER or unsupported input size.                                  |
-| `algorithm` | `unsupported_algorithm`, `algorithm_mismatch`               | Check family/curve and the requested descriptor.                                 |
-| `backend`   | `backend_rejected`                                          | Check runtime algorithm support and key mathematics; no native prose is exposed. |
+Read `details.stage` to locate the failure and `details.reason` for the
+specific cause. When the importer knows the format, it also sets
+`details.container`. The table links each stage to its reasons.
 
-A backend refusal does not promise that a key is valid on another runtime. An
-ASN.1 limit remains `limit_exceeded`. Encrypted-import password/corruption and KDF
-budget semantics remain those of the separate encrypted APIs; diagnostics do not
-turn them into a password oracle. Genuine programmer errors still throw.
+| Stage       | What to check                         |
+| ----------- | ------------------------------------- |
+| `container` | PEM label and block count[^container] |
+| `pem`       | Boundaries and size[^pem]             |
+| `base64`    | Encoded body[^base64]                 |
+| `asn1`      | DER structure[^asn1]                  |
+| `algorithm` | Key type and curve[^algorithm]        |
+| `backend`   | WebCrypto result[^backend]            |
 
-For example, map a configuration error to a stable application category:
+[`KEY_IMPORT_REASONS`](../api/var/KEY_IMPORT_REASONS) in `micro509/keys`
+lists the reasons for each stage. The failed result and `result.error` share
+the same details. If you use `unwrap` or an `OrThrow` function, narrow the
+caught error with `isResultError(error)` and read `error.error.details`.
 
-<LiveCode data-output="deterministic">
+Encrypted imports preserve `provider_failure` during derivation, decryption
+and key import. A CBC padding failure or unusable decrypted structure gives
+`invalid_password` for both a wrong password and corrupted ciphertext.
+
+A certificate file has valid PEM boundaries but the wrong label for a
+private key. The importer can identify the problem before decoding the body.
+
+<LiveCode>
 
 ```ts
+import { createSelfSignedCertificate } from 'micro509';
 import { importPrivateKeyPem } from 'micro509/keys';
 
-const result = await importPrivateKeyPem('not PEM');
-if (result.ok) throw new Error('unexpected key');
-const category =
-  result.details?.reason === 'encrypted_key'
-    ? 'password-capable loader required'
-    : result.details?.stage === 'algorithm'
-      ? 'key algorithm configuration error'
-      : 'invalid key file';
-console.log(category, result.code, result.details?.reason);
+const { certificate } = await createSelfSignedCertificate({
+  subject: { commonName: 'example.com' },
+});
+
+console.log('Input certificate', certificate.pem);
+const result = await importPrivateKeyPem(certificate.pem);
+if (result.ok || result.details?.reason !== 'unsupported_container') {
+  throw new Error('Expected unsupported_container');
+}
+
+console.log('Code', result.code);
+console.log('Stage', result.details.stage);
+console.log('Reason', result.details.reason);
 ```
 
 </LiveCode>
 
 ### PKCS#8 (private keys)
+
+When a `OneAsymmetricKey` includes its public key, the importer checks
+that it matches the private key. For ECDSA, a compressed point and the
+corresponding uncompressed point match. This check is separate from the
+exact SPKI comparison used by `matchCertificatePrivateKey`.
 
 For a dedicated key file, pass `{ wholeInput: true }` as the third argument to
 `importPkcs8Pem`. The file must contain one unencrypted `PRIVATE KEY` block
@@ -146,13 +280,15 @@ with exact boundary lines and nonempty base64 lines. Each line break may be LF
 or CRLF, and the final line break is optional. A BOM, surrounding whitespace,
 extra text, or additional blocks cause the import to fail.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { generateKeyPair, importPkcs8Pem } from 'micro509/keys';
 
 const pair = await generateKeyPair({ kind: 'ed25519' });
 const keyFile = await pair.exportPkcs8Pem();
+console.log('PKCS#8 file', keyFile);
+
 const result = await importPkcs8Pem(
   keyFile,
   { kind: 'ed25519' },
@@ -177,22 +313,22 @@ const keys = await generateKeyPair({
   kind: 'ecdsa',
   curve: 'P-256',
 });
+
 const pem = await exportPkcs8Pem(keys.privateKey);
 
-const privateKey = unwrap(
-  await importPkcs8Pem(pem, {
-    kind: 'ecdsa',
-    curve: 'P-256',
-  }),
-);
-const exported = await exportPkcs8Pem(privateKey);
+// Reject a key for a different algorithm or curve.
+const imported = await importPkcs8Pem(pem, {
+  kind: 'ecdsa',
+  curve: 'P-256',
+});
+const privateKey = unwrap(imported);
 
-const body = pem.trimEnd().split('\n').slice(1, -1).join('');
-console.log(`\
-algorithm:  ${JSON.stringify(privateKey.algorithm)}
-usages:     ${privateKey.usages.join(', ')}
-PEM tail:   …${body.slice(-44)}
-round-trip: ${exported === pem}`);
+const exported = await exportPkcs8Pem(privateKey);
+console.log('Algorithm', privateKey.algorithm.name);
+console.log('Key usage', privateKey.usages.join(', '));
+console.log('Original PEM', pem);
+console.log('Re-exported PEM', exported);
+console.log('PEM matches', exported === pem);
 ```
 
 </LiveCode>
@@ -205,7 +341,8 @@ material whose type isn't known ahead of time:
 
 ```ts
 // Inferred from the DER — no { kind, curve } needed.
-const privateKey = unwrap(await importPkcs8Pem(pem));
+const imported = await importPkcs8Pem(pem);
+const privateKey = unwrap(imported);
 ```
 
 Passing an explicit algorithm still works and additionally asserts that the key
@@ -227,22 +364,22 @@ const keys = await generateKeyPair({
   kind: 'ecdsa',
   curve: 'P-256',
 });
+
 const pem = await exportSpkiPem(keys.publicKey);
 
-const publicKey = unwrap(
-  await importSpkiPem(pem, {
-    kind: 'ecdsa',
-    curve: 'P-256',
-  }),
-);
-const exported = await exportSpkiPem(publicKey);
+// Check that the public key uses P-256 before accepting it.
+const imported = await importSpkiPem(pem, {
+  kind: 'ecdsa',
+  curve: 'P-256',
+});
+const publicKey = unwrap(imported);
 
-const body = pem.trimEnd().split('\n').slice(1, -1).join('');
-console.log(`\
-algorithm:  ${JSON.stringify(publicKey.algorithm)}
-usages:     ${publicKey.usages.join(', ')}
-PEM tail:   …${body.slice(-44)}
-round-trip: ${exported === pem}`);
+const exported = await exportSpkiPem(publicKey);
+console.log('Algorithm', publicKey.algorithm.name);
+console.log('Key usage', publicKey.usages.join(', '));
+console.log('Original PEM', pem);
+console.log('Re-exported PEM', exported);
+console.log('PEM matches', exported === pem);
 ```
 
 </LiveCode>
@@ -254,7 +391,8 @@ is given — handy when the key type isn't known ahead of time:
 
 ```ts
 // Inferred from the DER — no { kind, curve } needed.
-const publicKey = unwrap(await importSpkiPem(pem));
+const imported = await importSpkiPem(pem);
+const publicKey = unwrap(imported);
 ```
 
 Passing an explicit algorithm still works and additionally asserts that the key
@@ -262,43 +400,40 @@ matches it, failing with a `'malformed'` result on a mismatch.
 
 ### Derive a public key from a private key
 
-The `import*` functions for private keys hand back a bare `CryptoKey` with only
-`sign` usage — there is no matching public handle. `derivePublicKey` bridges
-that gap, so a private key loaded from disk can go straight to
-`exportSpkiPem`/`exportSpkiDer` (e.g. to rebuild a self-signed certificate or
-distribute the public key). It supports RSA, ECDSA, and Ed25519.
+A private-key import returns one `CryptoKey`. For an extractable RSA,
+ECDSA or Ed25519 key, `derivePublicKey` creates the corresponding public
+handle. It has `verify` usage for signing keys and `encrypt` for RSA-OAEP.
+
+Derivation throws a typed `ResultError` if the handle has the wrong role
+(`key_unsuitable`), disallows export (`key_not_extractable`), uses an
+unsupported algorithm (`unsupported_algorithm`) or WebCrypto fails
+(`provider_failure`). To check a non-extractable private key, supply the
+public key separately and [verify the pair](#check-a-key-pair).
 
 <LiveCode>
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
-import {
-  derivePublicKey,
-  exportBinaryBase64,
-  exportSpkiPem,
-  importPkcs8Pem,
-} from 'micro509/keys';
+import { derivePublicKey, exportSpkiPem, importPkcs8Pem } from 'micro509/keys';
 
 const keys = await generateKeyPair({
   kind: 'ecdsa',
   curve: 'P-256',
 });
 
-// Start from a private key that carries no public handle.
-const privateKey = unwrap(
-  await importPkcs8Pem(await keys.exportPkcs8Pem(), {
-    kind: 'ecdsa',
-    curve: 'P-256',
-  }),
-);
+// Importing a PKCS#8 file gives you the private key handle.
+const pem = await keys.exportPkcs8Pem();
+const imported = await importPkcs8Pem(pem);
+const privateKey = unwrap(imported);
 
+// Derive the public key and compare its encoding with the original.
 const publicKey = await derivePublicKey(privateKey);
-const spki = await exportSpkiPem(publicKey);
+const derivedSpki = await exportSpkiPem(publicKey);
+const originalSpki = await keys.exportSpkiPem();
 
-console.log(`\
-derived: ${JSON.stringify(publicKey.algorithm)} (${publicKey.usages.join(', ')})
-spki:    …${(await exportBinaryBase64(publicKey)).slice(-44)}
-matches: ${spki === (await keys.exportSpkiPem())}`);
+console.log('Original public key', originalSpki);
+console.log('Derived public key', derivedSpki);
+console.log('SPKI matches', derivedSpki === originalSpki);
 ```
 
 </LiveCode>
@@ -320,27 +455,28 @@ const keys = await generateKeyPair({
   kind: 'ecdsa',
   curve: 'P-256',
 });
-const pubJwk = await exportPublicJwk(keys.publicKey);
-const privJwk = await exportPrivateJwk(keys.privateKey);
 
-const publicKey = unwrap(
-  await importPublicJwk(pubJwk, {
-    kind: 'ecdsa',
-    curve: 'P-256',
-  }),
-);
-const privateKey = unwrap(
-  await importPrivateJwk(privJwk, {
-    kind: 'ecdsa',
-    curve: 'P-256',
-  }),
-);
+// Both JWKs contain the public point (x, y). Only the private JWK has
+// the scalar d that WebCrypto needs to sign.
+const publicJwk = await exportPublicJwk(keys.publicKey);
+const privateJwk = await exportPrivateJwk(keys.privateKey);
 
-console.log(`\
-kty/crv: ${pubJwk.kty}/${pubJwk.crv}
-x:       ${pubJwk.x}
-y:       ${pubJwk.y}
-usages:  ${publicKey.usages.join(', ')} | ${privateKey.usages.join(', ')}`);
+console.log('Public JWK', publicJwk);
+console.log('Private JWK', privateJwk);
+const samePoint = publicJwk.x === privateJwk.x && publicJwk.y === privateJwk.y;
+console.log('Same public point', samePoint);
+console.log('Public JWK has d', 'd' in publicJwk);
+console.log('Private JWK has d', 'd' in privateJwk);
+
+// The importer reads the algorithm and curve from each JWK.
+const publicResult = await importPublicJwk(publicJwk);
+const publicKey = unwrap(publicResult);
+
+const privateResult = await importPrivateJwk(privateJwk);
+const privateKey = unwrap(privateResult);
+
+console.log('Public key usage', publicKey.usages.join(', '));
+console.log('Private key usage', privateKey.usages.join(', '));
 ```
 
 </LiveCode>
@@ -364,21 +500,22 @@ const keys = await generateKeyPair({
   kind: 'rsa',
   modulusLength: 2048,
 });
+
 const pem = await exportPkcs1Pem(keys.privateKey);
 
-const privateKey = unwrap(
-  await importPkcs1Pem(pem, {
-    kind: 'rsa',
-    scheme: 'pkcs1-v1_5',
-  }),
-);
-const exported = await exportPkcs1Pem(privateKey);
+// PKCS#1 stores the RSA key material. Choose the signing scheme on import.
+const imported = await importPkcs1Pem(pem, {
+  kind: 'rsa',
+  scheme: 'pkcs1-v1_5',
+});
+const privateKey = unwrap(imported);
 
-console.log(`\
-algorithm:  ${privateKey.algorithm.name}
-pem lines:  ${pem.split('\n').length}
-PEM base64: ${pem.split('\n')[2]?.slice(0, 44)}…
-round-trip: ${exported === pem}`);
+const exported = await exportPkcs1Pem(privateKey);
+console.log('Algorithm', privateKey.algorithm.name);
+console.log('Key usage', privateKey.usages.join(', '));
+console.log('Original PEM', pem);
+console.log('Re-exported PEM', exported);
+console.log('PEM matches', exported === pem);
 ```
 
 </LiveCode>
@@ -395,20 +532,22 @@ const keys = await generateKeyPair({
   kind: 'ecdsa',
   curve: 'P-256',
 });
+
 const pem = await exportSec1Pem(keys.privateKey);
 
-const privateKey = unwrap(
-  await importSec1Pem(pem, {
-    kind: 'ecdsa',
-    curve: 'P-256',
-  }),
-);
-const exported = await exportSec1Pem(privateKey);
+// Specify P-256 to check the curve embedded in the SEC1 file.
+const imported = await importSec1Pem(pem, {
+  kind: 'ecdsa',
+  curve: 'P-256',
+});
+const privateKey = unwrap(imported);
 
-console.log(`\
-algorithm:  ${JSON.stringify(privateKey.algorithm)}
-PEM base64: ${pem.split('\n')[1]?.slice(0, 44)}…
-round-trip: ${exported === pem}`);
+const exported = await exportSec1Pem(privateKey);
+console.log('Algorithm', privateKey.algorithm.name);
+console.log('Key usage', privateKey.usages.join(', '));
+console.log('Original PEM', pem);
+console.log('Re-exported PEM', exported);
+console.log('PEM matches', exported === pem);
 ```
 
 </LiveCode>
@@ -441,7 +580,9 @@ const pem = await exportEncryptedPkcs8Pem(keys.privateKey, {
   password: 'password',
 });
 
-// Import with the same password — returns a Result
+console.log('Encrypted PKCS#8', pem);
+
+// Import with the same password.
 const result = await importEncryptedPkcs8Pem(pem, 'password', {
   kind: 'ecdsa',
   curve: 'P-256',
@@ -453,14 +594,14 @@ if (!result.ok) {
   throw new Error(result.error.code);
 }
 
-// A wrong password is a typed failure, not an exception
-const wrong = await importEncryptedPkcs8Pem(pem, 'nope');
+console.log('Imported algorithm', result.value.algorithm.name);
 
-const body = pem.trimEnd().split('\n').slice(1, -1).join('');
-console.log(`\
-algorithm:  ${JSON.stringify(result.value.algorithm)}
-ciphertext: …${body.slice(-44)}
-wrong pw:   ok=${wrong.ok} (${wrong.ok ? '' : wrong.error.code})`);
+// A wrong password cannot unlock this PKCS#8 file.
+const wrongPassword = await importEncryptedPkcs8Pem(pem, 'nope');
+if (wrongPassword.ok || wrongPassword.code !== 'invalid_password') {
+  throw new Error('Expected invalid_password');
+}
+console.log('Wrong password', wrongPassword.code);
 ```
 
 </LiveCode>
@@ -482,6 +623,7 @@ before deciding to import it.
 
 ```ts
 import { generateKeyPair } from 'micro509';
+import { toHex } from 'micro509/der';
 import {
   exportEncryptedPkcs8Der,
   inspectEncryptedPkcs8Der,
@@ -497,16 +639,15 @@ const der = await exportEncryptedPkcs8Der(keys.privateKey, {
   iterations: 600_000,
 });
 
+// The encryption settings are public. Reading them needs no password.
 const params = inspectEncryptedPkcs8Der(der);
+console.log('Cipher', params.cipher);
+console.log('PBKDF2 pseudorandom function', params.prf);
+console.log('Iterations', params.iterations);
 
-const hex = (bytes: Uint8Array) =>
-  Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-console.log(`\
-cipher:     ${params.cipher}
-prf:        ${params.prf}
-iterations: ${params.iterations}
-salt:       ${hex(params.salt)}
-iv:         ${hex(params.iv)}`);
+// Each export generates a fresh salt and initialization vector.
+console.log('Salt', toHex(params.salt));
+console.log('Initialization vector', toHex(params.iv));
 ```
 
 </LiveCode>
@@ -536,21 +677,20 @@ const pem = await exportEncryptedPkcs1Pem(keys.privateKey, {
   cipher: 'AES-256-CBC',
 });
 
-// Import with the same password
-const privateKey = unwrap(
-  await importEncryptedPkcs1Pem(pem, 'password', {
-    kind: 'rsa',
-    scheme: 'pkcs1-v1_5',
-  }),
-);
+// The DEK-Info header records the cipher and initialization vector.
+const lines = pem.split('\n');
+const header = lines.find((line) => line.startsWith('DEK-Info:'));
+if (!header) throw new Error('Missing DEK-Info header');
+console.log(header);
 
-// The DEK-Info header carries the (random) AES-CBC IV
-const dekInfo = pem.split('\n').find((line) => line.startsWith('DEK-Info'));
-
-console.log(`\
-DEK-Info:  ${dekInfo?.slice('DEK-Info: '.length)}
-algorithm: ${privateKey.algorithm.name}
-usages:    ${privateKey.usages.join(', ')}`);
+// Use the same password to recover the signing key.
+const imported = await importEncryptedPkcs1Pem(pem, 'password', {
+  kind: 'rsa',
+  scheme: 'pkcs1-v1_5',
+});
+const privateKey = unwrap(imported);
+console.log('Algorithm', privateKey.algorithm.name);
+console.log('Private key usage', privateKey.usages.join(', '));
 ```
 
 </LiveCode>
@@ -570,15 +710,21 @@ Imports default to SHA-256. SHA-1 requires explicit import options, including fo
 JWKs with `alg: 'RSA-OAEP'`. Key generation and RSA signature imports accept SHA-2
 hashes only.
 
-An optional `label` is bound to the ciphertext: decryption fails unless the
-exact same label is presented. Decryption failures are deliberately opaque
-(`decryption_failed`) — OAEP does not reveal whether the key, label, or
-ciphertext was wrong.
+If the sender uses a `label`, the recipient must supply the same bytes.
+A wrong key, a different label and corrupted ciphertext all give
+`decryption_failed`. WebCrypto can also report an internal failure as
+the same `OperationError`, so this result cannot tell you the cause.
+
+Both operations report `provider_failure` for a distinguishable WebCrypto
+fault. Encryption checks the plaintext length before calling WebCrypto.
+Only a message that exceeds the key's capacity gives `message_too_long`.
+The `OrThrow` variants carry these codes on a `ResultError`.
 
 <LiveCode>
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
+import { toHex } from 'micro509/der';
 import { decryptRsaOaep, encryptRsaOaep } from 'micro509/keys';
 
 const keys = await generateKeyPair({
@@ -587,30 +733,50 @@ const keys = await generateKeyPair({
   modulusLength: 2048,
 });
 
-const label = new TextEncoder().encode('context-v1');
-const ciphertext = unwrap(
-  await encryptRsaOaep(
-    keys.publicKey,
-    new TextEncoder().encode('session key'),
-    { label },
-  ),
-);
+// The sender binds the ciphertext to a particular protocol context.
+const encoder = new TextEncoder();
+const label = encoder.encode('context-v1');
+const message = encoder.encode('session key');
 
-const plaintext = unwrap(
-  await decryptRsaOaep(keys.privateKey, ciphertext, {
-    label,
-  }),
-);
+const encryption = await encryptRsaOaep(keys.publicKey, message, { label });
+const ciphertext = unwrap(encryption);
+console.log('Ciphertext bound to context-v1', toHex(ciphertext));
 
-// Wrong label: opaque failure, never a partial plaintext
-const wrongLabel = await decryptRsaOaep(keys.privateKey, ciphertext);
+// The recipient supplies the same label to recover the message.
+const decryption = await decryptRsaOaep(keys.privateKey, ciphertext, { label });
+const plaintext = unwrap(decryption);
+console.log('Recovered message', new TextDecoder().decode(plaintext));
 
-console.log(`\
-ciphertext:  ${ciphertext.length} bytes, starts ${[...ciphertext.slice(0, 4)].join(' ')}
-roundtrip:   ${new TextDecoder().decode(plaintext)}
-wrong label: ok=${wrongLabel.ok} (${wrongLabel.ok ? '' : wrongLabel.code})`);
+// OAEP checks the label during decryption, even with the correct key.
+const missingLabel = await decryptRsaOaep(keys.privateKey, ciphertext);
+if (missingLabel.ok || missingLabel.code !== 'decryption_failed') {
+  throw new Error('Expected decryption_failed');
+}
+console.log('Missing label', missingLabel.code);
 ```
 
 </LiveCode>
 
 [rfc5915]: https://www.rfc-editor.org/rfc/rfc5915.html
+
+[^container]: For `unsupported_container`, check the [PEM label](#choose-a-private-key-container-by-pem-label).
+    Pass a single key for `multiple_blocks` and use a [password-based importer](#encrypted-keys) for `encrypted_key`.
+
+[^pem]: `invalid_armor` points to the PEM boundaries or line layout.
+    `invalid_input_limit` means the configured limit is invalid.
+    `input_too_large` means the file exceeds that limit.
+
+[^base64]: `invalid_base64` means the body is malformed or uses a noncanonical encoding.
+
+[^asn1]: `invalid_asn1` indicates malformed DER. `decode_limit` means a
+    decoding limit was exceeded. `public_key_mismatch` means the embedded
+    public key disagrees with the private key.
+
+[^algorithm]: For `algorithm_mismatch`, compare the requested key family and curve
+    with the encoded key. `unsupported_algorithm` means the importer does not
+    support the algorithm. `decode_limit` can also occur while reading its parameters.
+
+[^backend]: For the reason `backend_rejected`, check the top-level code.
+    `malformed` indicates invalid key data. `backend_rejected` means WebCrypto
+    returned an ambiguous `OperationError`. The reasons `unsupported_algorithm`
+    and `provider_failure` both carry the code `provider_failure`.

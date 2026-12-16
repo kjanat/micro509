@@ -10,8 +10,6 @@ import {
 	DEFAULT_MAX_DER_DEPTH,
 	explicitContext,
 	ia5Bytes,
-	implicitConstructedContext,
-	implicitPrimitiveContext,
 	objectIdentifier,
 	readRootElement,
 	sequence,
@@ -32,7 +30,7 @@ import {
 	parsePresentedSrvName,
 	parseSrvNameRestriction,
 } from '#micro509/x509/names/profile';
-import { GENERAL_NAME_WIRE_TAGS } from '#micro509/x509/names/tags';
+import { GENERAL_NAME_TAGS, generalNameTypeByWireTag } from '#micro509/x509/names/tags';
 
 export function encodeIa5Content(value: string): Uint8Array {
 	try {
@@ -284,20 +282,20 @@ export function toAsciiMailbox(value: string): string {
 export function encodeSubjectAltName(value: SubjectAltName): Uint8Array {
 	switch (value.type) {
 		case 'dns':
-			return implicitPrimitiveContext(
-				2,
+			return tlv(
+				GENERAL_NAME_TAGS.dns.wireTag,
 				encodeIa5Content(toAsciiDnsName(requireNonEmptyName(value.value))),
 			);
 		case 'email':
-			return implicitPrimitiveContext(
-				1,
+			return tlv(
+				GENERAL_NAME_TAGS.email.wireTag,
 				encodeIa5Content(toAsciiMailbox(requireNonEmptyName(value.value))),
 			);
 		case 'uri':
-			return implicitPrimitiveContext(6, encodeIa5Content(requireNonEmptyName(value.value)));
+			return tlv(GENERAL_NAME_TAGS.uri.wireTag, encodeIa5Content(requireNonEmptyName(value.value)));
 		case 'srv':
-			return implicitConstructedContext(
-				0,
+			return tlv(
+				GENERAL_NAME_TAGS.otherName.wireTag,
 				concatBytes([
 					objectIdentifier(OIDS.idOnDnsSrv),
 					explicitContext(
@@ -307,33 +305,33 @@ export function encodeSubjectAltName(value: SubjectAltName): Uint8Array {
 				]),
 			);
 		case 'smtpUtf8Mailbox':
-			return implicitConstructedContext(
-				0,
+			return tlv(
+				GENERAL_NAME_TAGS.otherName.wireTag,
 				concatBytes([
 					objectIdentifier(OIDS.idOnSmtpUtf8Mailbox),
 					explicitContext(0, utf8String(assertSmtpUtf8Mailbox(value.value))),
 				]),
 			);
 		case 'upn':
-			return implicitConstructedContext(
-				0,
+			return tlv(
+				GENERAL_NAME_TAGS.otherName.wireTag,
 				concatBytes([
 					objectIdentifier(OIDS.ntPrincipalName),
 					explicitContext(0, utf8String(requireNonEmptyName(value.value))),
 				]),
 			);
 		case 'krb5PrincipalName':
-			return implicitConstructedContext(
-				0,
+			return tlv(
+				GENERAL_NAME_TAGS.otherName.wireTag,
 				concatBytes([
 					objectIdentifier(OIDS.idPkinitSan),
 					explicitContext(0, encodeKrb5PrincipalName(value)),
 				]),
 			);
 		case 'ip':
-			return implicitPrimitiveContext(7, parseIpAddressToBytes(value.value));
+			return tlv(GENERAL_NAME_TAGS.ip.wireTag, parseIpAddressToBytes(value.value));
 		case 'directoryName':
-			return implicitConstructedContext(4, decodeDirectoryNameHex(value.derHex));
+			return tlv(GENERAL_NAME_TAGS.directoryName.wireTag, decodeDirectoryNameHex(value.derHex));
 		case 'otherName': {
 			const typeId = validateOtherNameTypeId(value.typeId);
 			const element = requireSingleDerElement(value.value);
@@ -343,30 +341,30 @@ export function encodeSubjectAltName(value: SubjectAltName): Uint8Array {
 					`otherName type-id ${typeId} with this value is encoded through its dedicated SubjectAltName variant`,
 				);
 			}
-			return implicitConstructedContext(
-				0,
+			return tlv(
+				GENERAL_NAME_TAGS.otherName.wireTag,
 				concatBytes([objectIdentifier(typeId), explicitContext(0, element)]),
 			);
 		}
 		case 'x400Address':
 			return requireGeneralNameContent(
-				implicitConstructedContext(3, value.value),
+				tlv(GENERAL_NAME_TAGS.x400Address.wireTag, value.value),
 				'x400Address',
 				checkOrAddress,
 			);
 		case 'ediPartyName':
 			return requireGeneralNameContent(
-				implicitConstructedContext(5, value.value),
+				tlv(GENERAL_NAME_TAGS.ediPartyName.wireTag, value.value),
 				'ediPartyName',
 				checkEdiPartyName,
 			);
 		case 'registeredID':
-			return implicitPrimitiveContext(
-				8,
+			return tlv(
+				GENERAL_NAME_TAGS.registeredID.wireTag,
 				readRootElement(objectIdentifier(validateOid(value.value))).value,
 			);
 		case 'unknown':
-			if (!GENERAL_NAME_WIRE_TAGS.has(value.tag)) {
+			if (generalNameTypeByWireTag(value.tag) === undefined) {
 				throwExtensionEncoderError(
 					'invalid_general_name_tag',
 					`Invalid GeneralName tag: ${value.tag}`,
@@ -393,8 +391,11 @@ export function decodeDirectoryNameHex(derHex: string): Uint8Array {
 	return bytes.slice(element.start - element.headerLength, element.end);
 }
 
-/** Both subjectAltName and issuerAltName encode a SEQUENCE OF GeneralName. */
+/** Encode a nonempty GeneralNames SEQUENCE for subjectAltName or issuerAltName. */
 export function encodeAlternativeNames(names: readonly SubjectAltName[]): Uint8Array {
+	if (names.length === 0) {
+		throwExtensionEncoderError('alternative_names_empty', 'GeneralNames must not be empty');
+	}
 	return sequence(names.map(encodeSubjectAltName));
 }
 

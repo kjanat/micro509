@@ -5,20 +5,34 @@ outline: [2, 3]
 
 # JWT keys, signing and application claims
 
-Use the existing key helpers directly; JOSE does not require a fluent compatibility
-class, a duration-string parser or another `crypto.subtle` key wrapper. For API
-behavioral differences, use the migration guide; for encrypted state, see
-[compact JWE](./jose-jwe.md).
+Use `micro509/keys` to import signing and verification keys and `micro509/jose`
+to sign a JWT and check its claims. See the [migration guide](./jose-migration.md)
+for differences from `jose` and [compact JWE](./jose-jwe.md) for encrypted state.
 
 ## Map key operations
 
-| jose operation              | Existing micro509 operation                                                                                                                                |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `generateKeyPair('RS256')`  | [`generateKeyPair({ kind: 'rsa', scheme: 'pkcs1-v1_5', hash: 'SHA-256' })`](../api/fn/generateKeyPair)                                                     |
-| `exportJWK(key)`            | [`exportPublicJwk(publicKey)`](../api/fn/exportPublicJwk), [`exportPrivateJwk(privateKey)`](../api/fn/exportPrivateJwk), or the pair's convenience methods |
-| `importPKCS8(pem, 'RS256')` | [`importPkcs8Pem(pem, descriptor)`](../api/fn/importPkcs8Pem); [`importPrivateKeyPem`](../api/fn/importPrivateKeyPem) also dispatches PKCS#1/SEC1 labels   |
-| `importSPKI(pem, 'RS256')`  | [`importSpkiPem(pem, descriptor)`](../api/fn/importSpkiPem)                                                                                                |
-| Private/public PEM export   | [`exportPkcs8Pem`](../api/fn/exportPkcs8Pem), [`exportPkcs1Pem`](../api/fn/exportPkcs1Pem), [`exportSpkiPem`](../api/fn/exportSpkiPem)                     |
+| jose              | micro509                         |
+| ----------------- | -------------------------------- |
+| `generateKeyPair` | [Generate][generate]             |
+| `exportJWK`       | [Public][pub] or [private][priv] |
+| `importPKCS8`     | [PKCS#8][pkcs8]                  |
+| `importSPKI`      | [SPKI][spki]                     |
+
+[generate]: ../api/fn/generateKeyPair
+[pub]: ../api/fn/exportPublicJwk
+[priv]: ../api/fn/exportPrivateJwk
+[pkcs8]: ../api/fn/importPkcs8Pem
+[spki]: ../api/fn/importSpkiPem
+
+To replace `generateKeyPair('RS256')`, pass the RSA descriptor from the
+[signing example](#generate-export-import-and-sign-functionally) to
+`generateKeyPair`. Use the same descriptor with `importPkcs8Pem` and
+`importSpkiPem`. For PKCS#1, PKCS#8 or SEC1 input, [`importPrivateKeyPem`](../api/fn/importPrivateKeyPem)
+chooses the decoder from the PEM label.
+
+Export JWKs with `exportPublicJwk` and `exportPrivateJwk` or the pair's
+methods. For PEM, use [`exportPkcs8Pem`](../api/fn/exportPkcs8Pem),
+[`exportPkcs1Pem`](../api/fn/exportPkcs1Pem) or [`exportSpkiPem`](../api/fn/exportSpkiPem).
 
 RS256 means RSA, PKCS#1 v1.5 **signature** padding and SHA-256. JOSE requires at
 least 2048-bit RSA here. `rsaEncryption` PEM does not bind the scheme/hash;
@@ -27,10 +41,12 @@ also supports primitives beyond the [implemented JOSE profiles](../reference/alg
 
 ## Generate, export, import and sign functionally
 
-This uses a fixed clock for reproducibility. In production inject a clock and
-compute NumericDates explicitly in **seconds**. `signJwt` defaults `typ` to `JWT`;
-it inserts no `iat`, `nbf` or `exp`. Signing throws coded configuration errors;
-verification and key import return Results.
+JWT timestamps count **seconds** since the [Unix epoch]. This token is valid
+for five minutes. Signing and verification use the same fixed time so the
+example works on any date. `signJwt` defaults `typ` to `JWT` and adds no
+`iat`, `nbf` or `exp` claims of its own.
+
+[Unix epoch]: https://en.wikipedia.org/wiki/Unix_time
 
 <LiveCode>
 
@@ -51,24 +67,28 @@ const descriptor = {
   scheme: 'pkcs1-v1_5',
   hash: 'SHA-256',
 } as const;
-// Suite-scoped fixtures may reuse this pair; a wrong-key test needs a different pair.
+
+// The same RSA private key can arrive in either PEM container.
 const primary = await generateKeyPair(descriptor);
-const secondary = await generateKeyPair(descriptor);
+const pkcs8 = await exportPkcs8Pem(primary.privateKey);
+const pkcs1 = await exportPkcs1Pem(primary.privateKey);
+const importedPkcs8 = await importPrivateKeyPem(pkcs8, descriptor);
+const importedPkcs1 = await importPrivateKeyPem(pkcs1, descriptor);
+const privateKey = unwrap(importedPkcs8);
+const pkcs1Key = unwrap(importedPkcs1);
+console.log('PKCS#8 algorithm', privateKey.algorithm.name);
+console.log('PKCS#1 algorithm', pkcs1Key.algorithm.name);
+
+// The JWT header and public JWK use the same key identifier.
 const publicJwk = {
   ...(await exportPublicJwk(primary.publicKey)),
   kid: 'key-1',
   use: 'sig',
   alg: 'RS256',
 };
-const pkcs8 = await exportPkcs8Pem(primary.privateKey);
-const pkcs1 = await exportPkcs1Pem(primary.privateKey);
-const privateKey = unwrap(await importPrivateKeyPem(pkcs1, descriptor));
-const samePrivateKey = unwrap(await importPrivateKeyPem(pkcs8, descriptor));
-const publicKey = unwrap(
-  await importSpkiPem(await primary.exportSpkiPem(), descriptor),
-);
-const clock = () => 1_900_000_000;
-const iat = clock();
+console.log('Published JWK', publicJwk);
+
+const iat = 1_900_000_000;
 const token = await signJwt({
   privateKey,
   algorithm: 'RS256',
@@ -81,6 +101,13 @@ const token = await signJwt({
     exp: iat + 300,
   },
 });
+
+console.log('Signed JWT', token);
+
+// SPKI contains the public key. Use the same RS256 parameters for verification.
+const spki = await primary.exportSpkiPem();
+const imported = await importSpkiPem(spki, descriptor);
+const publicKey = unwrap(imported);
 const options = {
   key: publicKey,
   algorithms: ['RS256'],
@@ -88,30 +115,30 @@ const options = {
   claims: {
     issuer: 'https://issuer.example',
     audience: 'api://orders',
-    now: () => new Date(clock() * 1000),
+    now: () => new Date(iat * 1000),
   },
 } as const;
-const verified = unwrap(await verifyJwt(token, options));
-if (verified.header.typ !== 'JWT') throw new Error('unexpected typ');
+
+const result = await verifyJwt(token, options);
+const verified = unwrap(result);
+if (verified.header.typ !== 'JWT') throw new Error('Expected a JWT');
+console.log('Verified key ID', verified.header.kid);
+console.log('Token type', verified.header.typ);
+
+// Keep the algorithm and claims fixed and change only the key.
+const secondary = await generateKeyPair(descriptor);
 const wrong = await verifyJwt(token, { ...options, key: secondary.publicKey });
-if (wrong.ok || wrong.code !== 'invalid_signature')
-  throw new Error('wrong key accepted');
-console.log('Public JWK:', JSON.stringify(publicJwk));
-console.log('JWT:', token);
-console.log(
-  'PKCS8 import:',
-  samePrivateKey.algorithm.name,
-  'wrong key:',
-  wrong.code,
-);
+if (wrong.ok || wrong.code !== 'invalid_signature') {
+  throw new Error('Expected invalid_signature');
+}
+console.log('Different RSA key', wrong.code);
 ```
 
 </LiveCode>
 
-This fixture-key reuse belongs to the suite, not to a global production cache.
-Keep a separate secondary key, and retain the
-[independent migration corpus](https://github.com/kjanat/micro509/tree/master/examples/jose-migration)
-so replacing both signer and verifier cannot hide integration regressions.
+To check interoperability, verify tokens signed by another implementation.
+The [migration fixtures](https://github.com/kjanat/micro509/tree/master/examples/jose-migration)
+include tokens signed by `jose`.
 
 ## Route to configured trust, then validate verified claims
 
@@ -122,9 +149,9 @@ compact token** into `verifyJwt`, and only pass `result.value.claims` to the
 application schema. `JSON.parse(atob(payload))` corrupts Unicode and duplicates
 an unauthenticated decoding boundary.
 
-This runnable example reads the independently signed synthetic corpus; its fixture
-loader also checks the JSON shape without a cast. The schema validator checks
-missing/mistyped custom claims at runtime. Generic type arguments alone do not.
+The example loads independently signed tokens and checks the application
+claims at runtime. A TypeScript type alone cannot detect a missing or
+mistyped claim in a received token.
 
 <LiveCode data-output="deterministic">
 

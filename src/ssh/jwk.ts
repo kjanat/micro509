@@ -1,9 +1,8 @@
 /** Bridge decoded SSH key material to WebCrypto using JWK. @module */
 
 import { PRIME_EC_CURVES, primeEcByName } from '#micro509/internal/crypto/prime-ec';
-import { RSA_ALGORITHMS } from '#micro509/internal/crypto/rsa';
 import { ED25519 } from '#micro509/internal/crypto/safe-curves';
-import { getCrypto } from '#micro509/internal/crypto/webcrypto';
+import { runProviderOperation } from '#micro509/internal/crypto/webcrypto';
 import { base64Decode } from '#micro509/internal/shared/base64';
 import { base64UrlEncode } from '#micro509/internal/shared/base64url';
 import type {
@@ -11,8 +10,13 @@ import type {
 	ImportEd25519KeyInput,
 	ImportRsaKeyInput,
 } from '#micro509/keys/algorithms';
-import { importPrivateJwkOrThrow, importPublicJwkOrThrow } from '#micro509/keys/jwk';
-import { rethrowIfInvariant } from '#micro509/result/result';
+import {
+	exportPrivateJwk,
+	exportPublicJwk,
+	importPrivateJwk,
+	importPublicJwkOrThrow,
+} from '#micro509/keys/jwk';
+import { unwrap } from '#micro509/result/result';
 import type {
 	ResolvedImportOptions,
 	SshPrivateMaterial,
@@ -93,24 +97,6 @@ function importInputFor(
 	}
 }
 
-function signParams(
-	material: SshPublicMaterial,
-	options: ResolvedImportOptions,
-): AlgorithmIdentifier | RsaPssParams | EcdsaParams {
-	switch (material.kind) {
-		case 'rsa':
-			return options.rsaScheme === 'pss'
-				? { name: RSA_ALGORITHMS.pss, saltLength: 32 }
-				: { name: RSA_ALGORITHMS['pkcs1-v1_5'] };
-		case 'ecdsa':
-			return { name: 'ECDSA', hash: PRIME_EC_CURVES[material.curve].signingDigest.name };
-		case 'ed25519':
-			return { name: ED25519.name };
-		default:
-			return unhandledKey(material);
-	}
-}
-
 export async function importPublicMaterial(
 	material: SshPublicMaterial,
 	options: ResolvedImportOptions,
@@ -123,27 +109,16 @@ export async function importPrivateMaterial(
 	envelope: SshPublicMaterial,
 	options: ResolvedImportOptions,
 ): Promise<CryptoKey> {
-	try {
-		return await importPrivateJwkOrThrow(privateJwk(material), importInputFor(envelope, options));
-	} catch (error) {
-		rethrowIfInvariant(error);
-		return sshFail('key_mismatch', 'Private key material is invalid for the embedded public key');
+	const result = await importPrivateJwk(privateJwk(material), importInputFor(envelope, options));
+	// DataError covers several JWK checks. Until import succeeds we cannot
+	// run the challenge that distinguishes a mismatched private key.
+	if (!result.ok && result.code === 'malformed' && result.details?.reason === 'backend_rejected') {
+		return sshFail(
+			'backend_rejected',
+			'WebCrypto rejected the private JWK before pair verification',
+		);
 	}
-}
-
-export async function assertKeyPairConsistent(
-	privateKey: CryptoKey,
-	publicKey: CryptoKey,
-	material: SshPublicMaterial,
-	options: ResolvedImportOptions,
-): Promise<void> {
-	const { subtle } = getCrypto();
-	const challenge = getCrypto().getRandomValues(new Uint8Array(32));
-	const params = signParams(material, options);
-	const signature = await subtle.sign(params, privateKey, challenge);
-	if (!(await subtle.verify(params, publicKey, signature, challenge))) {
-		sshFail('key_mismatch', 'Private key does not match the embedded public key');
-	}
+	return unwrap(result);
 }
 
 export function jwkBytes(
@@ -173,5 +148,11 @@ export function publicMaterialFromJwk(jwk: JsonWebKey, algorithmName: string): S
 	return exportFail(
 		'unsupported_algorithm',
 		'Only RSA, ECDSA P-256/384/521 and Ed25519 are supported',
+	);
+}
+
+export function exportSshJwk(key: CryptoKey): Promise<JsonWebKey> {
+	return runProviderOperation('WebCrypto could not export the SSH key', () =>
+		key.type === 'private' ? exportPrivateJwk(key) : exportPublicJwk(key),
 	);
 }

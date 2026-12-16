@@ -13,6 +13,7 @@ import {
 import { publicKeyPayload } from '#micro509/internal/asn1/spki';
 import { safeCurveByOid } from '#micro509/internal/crypto/safe-curves';
 import { getCrypto } from '#micro509/internal/crypto/webcrypto';
+import { bytesEqual } from '#micro509/internal/shared/bytes';
 import type { KeyAlgorithmIdentifier, PrivateKeyImportInput } from '#micro509/keys/algorithms';
 import {
 	assertRuntimeImportKind,
@@ -22,7 +23,7 @@ import {
 	toImportAlgorithm,
 } from '#micro509/keys/algorithms';
 import { importBase64Bytes, importPemBytes } from '#micro509/keys/armor';
-import { derivePublicKey } from '#micro509/keys/derive';
+import { deriveSpkiDer } from '#micro509/keys/derive';
 import type { ImportKeyResult } from '#micro509/keys/import';
 import {
 	importAsyncStage,
@@ -30,7 +31,6 @@ import {
 	importResult,
 	importStage,
 } from '#micro509/keys/import';
-import { exportSpkiDer } from '#micro509/keys/spki';
 import type { PemDecodeOptions } from '#micro509/pem/pem';
 import { pemEncode } from '#micro509/pem/pem';
 
@@ -109,11 +109,10 @@ export async function importPkcs8DerKey(
 		() => resolveKeyImportInput(parsed, algorithm, 'pkcs8'),
 	);
 	const webCryptoAlgorithm = toImportAlgorithm(importInput);
-	const subtle = getCrypto().subtle;
 	const usages = privateKeyUsages(importInput);
 	const keyData = new Uint8Array(parsed.v1Der);
 	const importPrivateKey = (keyExtractable: boolean): Promise<CryptoKey> =>
-		importBackendStage('pkcs8', () =>
+		importBackendStage('pkcs8', (subtle) =>
 			subtle.importKey('pkcs8', keyData, webCryptoAlgorithm, keyExtractable, usages),
 		);
 	const declared = parsed.declaredPublicKey;
@@ -137,14 +136,27 @@ async function assertDeclaredPublicKeyMatches(
 	privateKey: CryptoKey,
 	declared: Uint8Array,
 ): Promise<void> {
-	const spki = await exportSpkiDer(await derivePublicKey(privateKey));
+	const spki = await deriveSpkiDer(privateKey);
 	const derived = publicKeyPayload(readSequenceChildren(spki)[1], 'Malformed PKCS#8 private key');
-	if (
-		derived.length !== declared.length ||
-		derived.some((byte, index) => byte !== declared[index])
-	) {
-		throw new Error('PKCS#8 publicKey does not match the private key');
-	}
+	if (bytesEqual(derived, declared)) return;
+	if (privateKey.algorithm.name === 'ECDSA' && matchesCompressedPoint(derived, declared)) return;
+	throw new Error('PKCS#8 publicKey does not match the private key');
+}
+
+/**
+ * RFC 5480 §2.2 permits compressed EC points. WebCrypto already validated
+ * the derived point, so its x coordinate and the low bit of y identify it
+ * without reconstructing the curve point from untrusted input.
+ */
+function matchesCompressedPoint(derived: Uint8Array, declared: Uint8Array): boolean {
+	const width = declared.length - 1;
+	if (derived[0] !== 0x04 || width <= 0 || derived.length !== 1 + 2 * width) return false;
+	const last = derived.at(-1);
+	return (
+		last !== undefined &&
+		declared[0] === (0x02 | (last & 1)) &&
+		bytesEqual(derived.subarray(1, 1 + width), declared.subarray(1))
+	);
 }
 
 /**

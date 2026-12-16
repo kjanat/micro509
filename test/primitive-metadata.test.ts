@@ -5,6 +5,7 @@ import {
 	describePublicKeyAlgorithm,
 	describeSignatureAlgorithm,
 } from '#micro509/internal/crypto/algorithm-names';
+import { ecdsaSignatureBytes } from '#micro509/internal/crypto/curve-parameters';
 import {
 	DIGESTS,
 	digestByOid,
@@ -13,16 +14,18 @@ import {
 	sha2ByName,
 	sha2SignatureByOid,
 } from '#micro509/internal/crypto/digests';
+import { primeEcByName, primeEcByOid } from '#micro509/internal/crypto/prime-ec';
 import {
-	ecdsaSignatureBytes,
-	primeEcByName,
-	primeEcByOid,
-} from '#micro509/internal/crypto/prime-ec';
+	rsaOaepCapacity,
+	rsaPkcs1DigestFits,
+	rsaPssMaxSaltLength,
+} from '#micro509/internal/crypto/rsa';
 import { rsaPssParametersForHash } from '#micro509/internal/crypto/rsa-pss';
 import {
 	getVerifySignatureConfigResult,
 	resolveSignatureVerifiers,
 } from '#micro509/internal/crypto/sig-verify';
+import { signatureOperation } from '#micro509/internal/crypto/signature-operation';
 import { keyHashName } from '#micro509/internal/crypto/webcrypto';
 import { encodePbes2AlgorithmIdentifier } from '#micro509/internal/password/pbes2';
 import { JWS_ALGORITHMS } from '#micro509/jose';
@@ -31,6 +34,95 @@ import { exportEncryptedPkcs8Der, exportEncryptedSec1Pem, generateKeyPair } from
 import { callUntyped, expectRejectedWith } from '#test/helpers/assertions';
 
 describe('primitive metadata and protocol boundaries', () => {
+	it.each([
+		['missing ECDSA curve', { name: 'ECDSA' }],
+		['unknown ECDSA curve', { name: 'ECDSA', namedCurve: 'P-123' }],
+		['key agreement algorithm', { name: 'X25519' }],
+	] as const)('rejects a %s before selecting signature parameters', (_label, algorithm) => {
+		expect(signatureOperation(algorithm).kind).toBe('unsupported');
+	});
+
+	it('uses the encoded bit length for PSS and the modulus byte length for OAEP', () => {
+		const rsa = { modulusLength: 1025, hash: { name: 'SHA-384' } };
+		expect(rsaPssMaxSaltLength({ ...rsa, name: 'RSA-PSS' }, 'SHA-384')).toBe(78);
+		expect(rsaOaepCapacity({ ...rsa, name: 'RSA-OAEP' })).toBe(31);
+	});
+
+	// RFC 8017 §9.2, Note 1 gives DER DigestInfo lengths of 51, 67 and 83 octets.
+	it.each([
+		['SHA-256', 62],
+		['SHA-384', 78],
+		['SHA-512', 94],
+	] as const)('checks the PKCS#1 v1.5 %s minimum of %i bytes', (hash, minBytes) => {
+		const rsa = { name: 'RSASSA-PKCS1-v1_5', modulusLength: (minBytes - 1) * 8 };
+		expect(rsaPkcs1DigestFits(rsa, hash)).toBe(false);
+		const exact = { ...rsa, modulusLength: rsa.modulusLength + 1 };
+		expect(rsaPkcs1DigestFits(exact, hash)).toBe(true);
+	});
+
+	it('allows an empty PSS salt exactly when emBits can fit the hash and 9 fixed bits', () => {
+		const rsa = { name: 'RSA-PSS', modulusLength: 521 };
+		expect(rsaPssMaxSaltLength(rsa, 'SHA-512')).toBe(-1);
+		const exact = { ...rsa, modulusLength: 522 };
+		expect(rsaPssMaxSaltLength(exact, 'SHA-512')).toBe(0);
+	});
+
+	it('does not assume capacity for an OAEP key missing modulus or hash metadata', () => {
+		const withoutModulus = { name: 'RSA-OAEP', hash: { name: 'SHA-256' } };
+		const withoutHash = { name: 'RSA-OAEP', modulusLength: 2048 };
+		expect(rsaOaepCapacity(withoutModulus)).toBeLessThanOrEqual(0);
+		expect(rsaOaepCapacity(withoutHash)).toBeLessThanOrEqual(0);
+	});
+
+	it('keeps signing and OID registries out of pair checks and digest normalization', async () => {
+		const entrypoints = ['keys/pair', 'internal/crypto/digest-names'].map(
+			(file) => new URL(`../src/${file}.ts`, import.meta.url).pathname,
+		);
+		const bundle = await Bun.build({
+			entrypoints,
+			target: 'browser',
+			metafile: true,
+			minify: true,
+		});
+		expect(bundle.success).toBe(true);
+		if (!bundle.metafile) throw new Error('Missing build metadata');
+		const outputs = Object.values(bundle.metafile.outputs);
+		expect(outputs).toHaveLength(entrypoints.length);
+		for (const { inputs } of outputs) {
+			expect(
+				Object.keys(inputs).filter((path) => /\/(?:oid-tree|oids|signing)\.ts$/.test(path)),
+			).toEqual([]);
+		}
+	});
+
+	it('loads the RSA wrapper and OID registry only through the hash-bound export fallback', async () => {
+		const bundle = await Bun.build({
+			entrypoints: [new URL('../src/keys/rsa-hash.ts', import.meta.url).pathname],
+			target: 'browser',
+			metafile: true,
+			minify: true,
+			splitting: true,
+		});
+		expect(bundle.success).toBe(true);
+		if (!bundle.metafile) throw new Error('Missing build metadata');
+		const { outputs } = bundle.metafile;
+		const entry = Object.values(outputs).find((output) =>
+			output.entryPoint?.endsWith('/rsa-hash.ts'),
+		);
+		const lazy = entry?.imports.find((dependency) => dependency.kind === 'dynamic-import');
+		if (!lazy) throw new Error('Expected a separate RSA import fallback');
+		expect(outputs[lazy.path]?.entryPoint).toEndWith('/rsa-der.ts');
+		for (const [file, output] of Object.entries(outputs)) {
+			const inputs = Object.keys(output.inputs);
+			expect(inputs.some((path) => path.endsWith('/signing.ts'))).toBe(false);
+			expect(inputs.some((path) => path.endsWith('/oid-tree.ts'))).toBe(file === lazy.path);
+			expect(inputs.some((path) => path.endsWith('/oids.ts'))).toBe(file === lazy.path);
+			expect(
+				output.imports.filter((edge) => edge.path === lazy.path && edge.kind !== 'dynamic-import'),
+			).toEqual([]);
+		}
+	});
+
 	for (const [name, oid, hmacOid, bytes, blockBytes] of [
 		['SHA-1', OIDS.sha1, OIDS.hmacWithSHA1, 20, 64],
 		['SHA-256', OIDS.sha256, OIDS.hmacWithSHA256, 32, 64],
@@ -69,7 +161,7 @@ describe('primitive metadata and protocol boundaries', () => {
 			expect(primeEcByOid(oid)).toBe(curve);
 			expect(curve.size).toBe(size);
 			expect(ecdsaSignatureBytes(curve)).toBe(2 * size);
-			expect(curve.signingDigest.name).toBe(hash);
+			expect(curve.hash).toBe(hash);
 			expect(describePublicKeyAlgorithm(OIDS.ecPublicKey, oid)).toBe(`EC ${name}`);
 		});
 	}

@@ -2820,6 +2820,22 @@ describe('checkChainRevocation with OCSP evidence', () => {
 });
 
 describe('verifyCertificateChain with revocation option', () => {
+	it('skips revocation when omitted and requires evidence for an empty options object', async () => {
+		const root = await loadPkitsCert('TrustAnchorRootCertificate');
+		const ca = await loadPkitsCert('GoodCACert');
+		const chain = {
+			leaf: ca.der,
+			roots: [root.der],
+			at: new Date('2011-04-15T00:00:00Z'),
+		};
+
+		expect(await verifyCertificateChain(chain)).toMatchObject({ ok: true });
+		expect(await verifyCertificateChain({ ...chain, revocation: {} })).toMatchObject({
+			ok: false,
+			code: 'revocation_indeterminate',
+		});
+	});
+
 	it('denies revoked certificate', async () => {
 		const root = await loadPkitsCert('TrustAnchorRootCertificate');
 		const goodCa = await loadPkitsCert('GoodCACert');

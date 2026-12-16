@@ -29,6 +29,7 @@ import {
 	parseBasicConstraints,
 	parseNameConstraints,
 } from '#micro509/x509/extensions/constraints';
+import { EXTENSION_CRITICALITY } from '#micro509/x509/extensions/criticality';
 import {
 	assertCrlDistributionPointsProfile,
 	encodeCrlDistributionPoints,
@@ -54,6 +55,7 @@ import type {
 	CertificatePolicies,
 	DistributionPoint,
 	ExtendedKeyUsage,
+	ExtensionCriticality,
 	ExtensionDefinition,
 	ExtensionRegistryContext,
 	InhibitAnyPolicy,
@@ -83,7 +85,7 @@ export const BASIC_CONSTRAINTS_EXTENSION_DEFINITION: RegisteredExtensionDefiniti
 	defineExtensionDefinition<BasicConstraints>({
 		oid: OIDS.basicConstraints,
 		contexts: ['certificate', 'csr'],
-		defaultCritical: true,
+		field: 'basicConstraints',
 		decode: parseBasicConstraints,
 		encode: encodeBasicConstraints,
 		assertProfile: (value) => {
@@ -101,7 +103,7 @@ export const KEY_USAGE_EXTENSION_DEFINITION: RegisteredExtensionDefinition<
 > = defineExtensionDefinition<ParsedBitFlags<KeyUsage>, readonly KeyUsage[]>({
 	oid: OIDS.keyUsage,
 	contexts: ['certificate', 'csr'],
-	defaultCritical: true,
+	field: 'keyUsage',
 	decode: parseKeyUsage,
 	encode: encodeKeyUsage,
 	assertProfile: (value) => {
@@ -118,7 +120,7 @@ export const EXTENDED_KEY_USAGE_EXTENSION_DEFINITION: RegisteredExtensionDefinit
 > = defineExtensionDefinition<readonly ExtendedKeyUsage[]>({
 	oid: OIDS.extendedKeyUsage,
 	contexts: ['certificate', 'csr'],
-	defaultCritical: false,
+	field: 'extendedKeyUsage',
 	decode: parseExtendedKeyUsage,
 	encode: encodeExtendedKeyUsage,
 	assertProfile: (value) => {
@@ -135,7 +137,7 @@ export const SUBJECT_ALT_NAME_EXTENSION_DEFINITION: RegisteredExtensionDefinitio
 > = defineExtensionDefinition<readonly SubjectAltName[]>({
 	oid: OIDS.subjectAltName,
 	contexts: ['certificate', 'csr'],
-	defaultCritical: false,
+	field: 'subjectAltNames',
 	decode: parseSubjectAltNames,
 	encode: encodeAlternativeNames,
 	assertProfile: assertAlternativeNamesProfile,
@@ -150,7 +152,7 @@ export const ISSUER_ALT_NAME_EXTENSION_DEFINITION: RegisteredExtensionDefinition
 > = defineExtensionDefinition<readonly SubjectAltName[]>({
 	oid: OIDS.issuerAltName,
 	contexts: ['certificate'],
-	defaultCritical: false,
+	field: 'issuerAltNames',
 	decode: (valueDer) => parseSubjectAltNames(valueDer, 'issuerAltName'),
 	encode: encodeAlternativeNames,
 	assertProfile: assertAlternativeNamesProfile,
@@ -166,13 +168,10 @@ export const NAME_CONSTRAINTS_EXTENSION_DEFINITION: RegisteredExtensionDefinitio
 > = defineExtensionDefinition<NameConstraints<ParsedNameConstraintForm>, NameConstraints>({
 	oid: OIDS.nameConstraints,
 	contexts: ['certificate', 'csr'],
-	defaultCritical: true,
+	field: 'nameConstraints',
 	decode: parseNameConstraints,
 	encode: encodeNameConstraints,
-	assertProfile: (value, critical) => {
-		assertNameConstraintsProfile(value);
-		assertExtensionCriticality('nameConstraints', true, critical);
-	},
+	assertProfile: assertNameConstraintsProfile,
 	applyParsed: (accumulator, value) => {
 		accumulator.nameConstraints = value;
 	},
@@ -183,7 +182,7 @@ export const CERTIFICATE_POLICIES_EXTENSION_DEFINITION: RegisteredExtensionDefin
 	defineExtensionDefinition<CertificatePolicies>({
 		oid: OIDS.certificatePolicies,
 		contexts: ['certificate', 'csr'],
-		defaultCritical: false,
+		field: 'certificatePolicies',
 		decode: parseCertificatePolicies,
 		encode: encodeCertificatePolicies,
 		assertProfile: (value) => {
@@ -199,7 +198,7 @@ export const POLICY_MAPPINGS_EXTENSION_DEFINITION: RegisteredExtensionDefinition
 	defineExtensionDefinition<PolicyMappings>({
 		oid: OIDS.policyMappings,
 		contexts: ['certificate', 'csr'],
-		defaultCritical: true,
+		field: 'policyMappings',
 		decode: parsePolicyMappings,
 		encode: encodePolicyMappings,
 		assertProfile: (value) => {
@@ -215,12 +214,11 @@ export const POLICY_CONSTRAINTS_EXTENSION_DEFINITION: RegisteredExtensionDefinit
 	defineExtensionDefinition<PolicyConstraints>({
 		oid: OIDS.policyConstraints,
 		contexts: ['certificate', 'csr'],
-		defaultCritical: true,
+		field: 'policyConstraints',
 		decode: parsePolicyConstraints,
 		encode: encodePolicyConstraints,
-		assertProfile: (value, critical) => {
+		assertProfile: (value) => {
 			encodePolicyConstraints(value);
-			assertExtensionCriticality('policyConstraints', true, critical);
 		},
 		applyParsed: (accumulator, value) => {
 			accumulator.policyConstraints = value;
@@ -232,12 +230,11 @@ export const INHIBIT_ANY_POLICY_EXTENSION_DEFINITION: RegisteredExtensionDefinit
 	defineExtensionDefinition<InhibitAnyPolicy>({
 		oid: OIDS.inhibitAnyPolicy,
 		contexts: ['certificate', 'csr'],
-		defaultCritical: true,
+		field: 'inhibitAnyPolicy',
 		decode: parseInhibitAnyPolicy,
 		encode: encodeInhibitAnyPolicy,
-		assertProfile: (value, critical) => {
+		assertProfile: (value) => {
 			encodeInhibitAnyPolicy(value);
-			assertExtensionCriticality('inhibitAnyPolicy', true, critical);
 		},
 		applyParsed: (accumulator, value) => {
 			accumulator.inhibitAnyPolicy = value;
@@ -254,13 +251,10 @@ export const AUTHORITY_INFO_ACCESS_EXTENSION_DEFINITION: RegisteredExtensionDefi
 >({
 	oid: OIDS.authorityInfoAccess,
 	contexts: ['certificate', 'csr'],
-	defaultCritical: false,
+	field: 'authorityInfoAccess',
 	decode: parseAuthorityInfoAccess,
 	encode: encodeAuthorityInfoAccess,
-	assertProfile: (value, critical) => {
-		assertAuthorityInfoAccessProfile(value);
-		assertExtensionCriticality('authorityInfoAccess', false, critical);
-	},
+	assertProfile: assertAuthorityInfoAccessProfile,
 	applyParsed: (accumulator, value) => {
 		accumulator.authorityInfoAccess = value;
 	},
@@ -273,7 +267,7 @@ export const CRL_DISTRIBUTION_POINTS_EXTENSION_DEFINITION: RegisteredExtensionDe
 > = defineExtensionDefinition<readonly ParsedDistributionPoint[], readonly DistributionPoint[]>({
 	oid: OIDS.cRLDistributionPoints,
 	contexts: ['certificate', 'csr'],
-	defaultCritical: false,
+	field: 'crlDistributionPoints',
 	decode: parseCrlDistributionPoints,
 	encode: encodeCrlDistributionPoints,
 	assertProfile: assertCrlDistributionPointsProfile,
@@ -287,11 +281,11 @@ export const NO_REV_AVAIL_EXTENSION_DEFINITION: RegisteredExtensionDefinition<tr
 	defineExtensionDefinition<true>({
 		oid: OIDS.noRevAvail,
 		contexts: ['certificate', 'csr'],
-		defaultCritical: false,
+		field: 'noRevAvail',
 		decode: decodeNoRevAvail,
 		encode: nullValue,
-		assertProfile: (_value, critical) => {
-			assertExtensionCriticality('noRevAvail', false, critical);
+		assertProfile: () => {
+			// Decoding already checks the only possible payload, DER NULL.
 		},
 		applyParsed: (accumulator, value) => {
 			accumulator.noRevAvail = value;
@@ -305,13 +299,12 @@ export const SUBJECT_KEY_IDENTIFIER_EXTENSION_DEFINITION: RegisteredExtensionDef
 > = defineExtensionDefinition<string, string | Uint8Array>({
 	oid: OIDS.subjectKeyIdentifier,
 	contexts: ['certificate'],
-	defaultCritical: false,
+	field: 'subjectKeyIdentifier',
 	autoGenerated: true,
 	decode: decodeSubjectKeyIdentifier,
 	encode: encodeSubjectKeyIdentifier,
-	assertProfile: (value, critical) => {
+	assertProfile: (value) => {
 		hexToBytes(value);
-		assertExtensionCriticality('subjectKeyIdentifier', false, critical);
 	},
 	applyParsed: (accumulator, value) => {
 		accumulator.subjectKeyIdentifier = value;
@@ -325,15 +318,14 @@ export const AUTHORITY_KEY_IDENTIFIER_EXTENSION_DEFINITION: RegisteredExtensionD
 > = defineExtensionDefinition<string | undefined, string | Uint8Array>({
 	oid: OIDS.authorityKeyIdentifier,
 	contexts: ['certificate'],
-	defaultCritical: false,
+	field: 'authorityKeyIdentifier',
 	autoGenerated: true,
 	decode: parseAuthorityKeyIdentifier,
 	encode: encodeAuthorityKeyIdentifier,
-	assertProfile: (value, critical) => {
+	assertProfile: (value) => {
 		if (value !== undefined) {
 			hexToBytes(value);
 		}
-		assertExtensionCriticality('authorityKeyIdentifier', false, critical);
 	},
 	applyParsed: (accumulator, value) => {
 		if (value !== undefined) {
@@ -500,15 +492,32 @@ export function getExtensionDefinition(oid: string): KnownExtensionDefinition | 
  * correlated-union limitation.
  */
 function defineExtensionDefinition<TParsed, TInput = TParsed>(
-	definition: ExtensionDefinition<TParsed, TInput>,
+	definition: Omit<
+		ExtensionDefinition<TParsed, TInput>,
+		'criticality' | 'defaultCritical' | 'assertProfile'
+	> & {
+		assertProfile(value: TParsed): void;
+	},
 ): RegisteredExtensionDefinition<TParsed, TInput> {
+	const criticality: ExtensionCriticality = EXTENSION_CRITICALITY[definition.field];
+	const defaultCritical =
+		criticality.kind === 'configurable' ? criticality.default : criticality.kind === 'required';
+	function assertProfile(value: TParsed, critical: boolean): void {
+		definition.assertProfile(value);
+		if (criticality.kind !== 'configurable') {
+			assertExtensionCriticality(definition.field, defaultCritical, critical);
+		}
+	}
 	return {
 		...definition,
+		criticality,
+		defaultCritical,
+		assertProfile,
 		decodeAndApply: (accumulator, valueDer) => {
 			definition.applyParsed(accumulator, definition.decode(valueDer));
 		},
 		assertDerProfile: (valueDer, critical) => {
-			definition.assertProfile(definition.decode(valueDer), critical);
+			assertProfile(definition.decode(valueDer), critical);
 		},
 	};
 }

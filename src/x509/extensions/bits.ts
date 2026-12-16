@@ -14,19 +14,7 @@ import type {
 	KeyUsage,
 	ParsedBitFlags,
 } from '#micro509/x509/extensions/model';
-
-/** Canonical bit-position order for Key Usage flags (RFC 5280 §4.2.1.3). */
-const KEY_USAGE_ORDER = [
-	'digitalSignature',
-	'nonRepudiation',
-	'keyEncipherment',
-	'dataEncipherment',
-	'keyAgreement',
-	'keyCertSign',
-	'cRLSign',
-	'encipherOnly',
-	'decipherOnly',
-] as const satisfies readonly KeyUsage[];
+import { KEY_USAGES } from '#micro509/x509/extensions/model';
 
 /** Canonical bit-position order for DistributionPoint reason flags (RFC 5280 §4.2.1.13). */
 const DISTRIBUTION_POINT_REASON_ORDER = [
@@ -49,9 +37,7 @@ export function encodeKeyUsageExtension(usages: readonly KeyUsage[]): Uint8Array
 	if (usages.length === 0) {
 		throwExtensionEncoderError('key_usage_empty', 'keyUsage must set at least one bit');
 	}
-	const encoded = encodeBitFlags(usages, (usage) =>
-		indexInOrder(KEY_USAGE_ORDER, usage, 'key usage'),
-	);
+	const encoded = encodeBitFlags(usages, (usage) => indexInOrder(KEY_USAGES, usage, 'key usage'));
 	return bitString(encoded.bytes, encoded.unusedBits);
 }
 
@@ -66,7 +52,7 @@ export function parseKeyUsageExtension(bytes: Uint8Array): ParsedBitFlags<KeyUsa
 		throw new Error('keyUsage must be a BIT STRING');
 	}
 	return requireCanonicalBitFlags(
-		decodeBitFlags(bitStringElement.value, KEY_USAGE_ORDER, 0),
+		decodeBitFlags(bitStringElement.value, KEY_USAGES, 0),
 		'keyUsage',
 	);
 }

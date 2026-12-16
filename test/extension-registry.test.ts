@@ -9,6 +9,7 @@ import {
 import { toHex } from '#micro509/internal/asn1/asn1';
 import { OIDS } from '#micro509/internal/asn1/oids';
 import { exportSpkiDer, generateKeyPair } from '#micro509/keys';
+import { EXTENSION_CRITICALITY } from '#micro509/x509';
 import { buildSubjectKeyIdentifier } from '#micro509/x509/extensions/key-identifiers';
 import type {
 	ExtensionDefinition,
@@ -63,6 +64,21 @@ describe('extension registry', () => {
 			OIDS.cRLDistributionPoints,
 			OIDS.noRevAvail,
 		]);
+	});
+
+	it('binds every criticality policy to exactly one extension field', () => {
+		expect(Object.isFrozen(EXTENSION_CRITICALITY)).toBe(true);
+		const definitions = listExtensionDefinitions();
+		expect(Object.keys(EXTENSION_CRITICALITY).sort()).toEqual(
+			definitions.map(({ field }) => field).sort(),
+		);
+		for (const { field, criticality, defaultCritical } of definitions) {
+			expect(Object.isFrozen(criticality)).toBe(true);
+			expect(criticality).toBe(EXTENSION_CRITICALITY[field]);
+			expect(defaultCritical).toBe(
+				criticality.kind === 'configurable' ? criticality.default : criticality.kind === 'required',
+			);
+		}
 	});
 
 	it('tracks default criticality and auto-generated metadata', () => {

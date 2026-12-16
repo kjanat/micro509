@@ -13,14 +13,18 @@ service with `parseJwks` and `createJwksKeyResolver`; it does not reimplement HT
 Keep original response text/bytes in the shared cache. Parse those bytes before
 creating a resolver: `JSON.stringify(JSON.parse(raw))` cannot recover duplicate
 members. Legacy object entries may use `validateJwks`, with its explicitly weaker
-lexical guarantees. Never serialize imported `CryptoKey` objects into arbitrary KV.
+lexical guarantees. Keep the resolver and its imported `CryptoKey` handles local
+to each worker. JSON serialization loses the key material.
 
 ## Keep two cache layers
 
-| Layer                    | Contents and lifetime                                                                                                 |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| Application shared cache | Original JWKS text/bytes plus authoritative expiry; your existing service refreshes it from a configured source.      |
-| Process/worker isolate   | Validated set, resolver and its imported CryptoKeys for the current source snapshot. Reused within this isolate only. |
+| Cache      | Contents              |
+| ---------- | --------------------- |
+| Shared     | JWKS bytes and expiry |
+| Per worker | Resolver and keys     |
+
+Your existing service refreshes the shared entry from its configured source.
+Each worker validates the current snapshot and keeps its imported keys locally.
 
 The local resolver shares pending imports and reuses successful imports until
 you replace it. A failed import can be retried on the next matching request.
@@ -39,16 +43,16 @@ A verification already underway can finish under the snapshot it acquired.
 The `readRaw(config, force)` adapter must preserve raw bytes and, when `force` is
 true, ask the application's refresh service to bypass its old shared entry. Its
 expiry must reflect authoritative freshness, not the time an old KV value was
-read. Production adapters also bound transport time, response bytes and parallel
-origin work; the library parser independently bounds document/key size.
+read. Bound request time, response bytes and parallel fetches in the adapter.
+The parser limits document size and key count after the response arrives.
 
 ## Execute the cache lifecycle
 
-The in-memory raw store here is a controlled fixture for the shared-cache service.
-It uses real RSA signatures and two different signing keys. A production adapter
-replaces `readRaw`; it does not change the verification/trust boundary.
+Here `readRaw` reads from an in-memory map. Two issuers use the same `kid`
+with different RSA keys, so a cache indexed by `kid` alone would select the
+wrong key. The read counter shows when concurrent requests share one load.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import type { JwsKeyResolver, VerifyJwtOptions } from 'micro509/jose';
@@ -109,7 +113,8 @@ let reads = 0;
 let unavailable = false;
 async function readRaw(config: Config, _force: boolean): Promise<Raw> {
   reads++;
-  await Promise.resolve(); // Real asynchronous shared-store boundary; concurrent callers can coalesce.
+  // Yield once so a second caller can join this pending read.
+  await Promise.resolve();
   if (unavailable) throw new Error('fixture refresh unavailable');
   const raw = shared.get(config.source);
   if (raw === undefined) throw new Error('missing fixture source');
@@ -237,6 +242,7 @@ const issuerB = 'https://issuer-b.example';
 const configA = trusted.get(issuerA);
 if (configA === undefined) throw new Error('missing config');
 const old = await issue(primary, issuerA, 'shared');
+console.log('Token before rotation', old);
 const pair = await Promise.all([verify(old, issuerA), verify(old, issuerA)]);
 if (pair.some((result) => !result.ok) || reads !== 1 || resolverCreations !== 1)
   throw new Error('snapshot reuse failed');
@@ -251,6 +257,7 @@ shared.set(configA.source, {
   expiresAt: now + TTL,
 });
 const rotated = await issue(secondary, issuerA, 'rotated');
+console.log('Token after rotation', rotated);
 const rotation = await Promise.all([
   verify(rotated, issuerA),
   verify(rotated, issuerA),

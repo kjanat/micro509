@@ -86,9 +86,9 @@ certificate index when relevant, and structured details. Callers can handle a
 specific case without parsing messages or collapsing every failure into
 `false`.
 
-The self-signed leaf option above is useful for a compact local demo. In
-production, supply the appropriate trust anchors and intermediates for your
-PKI.
+Here the same certificate is both the leaf and the trusted root, which
+requires `allowSelfSignedLeaf: true`. For a CA-issued leaf, pass the trusted
+CA certificates in `roots` and any intermediate certificates in `intermediates`.
 
 ## What it covers
 

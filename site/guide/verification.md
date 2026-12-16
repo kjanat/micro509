@@ -6,20 +6,29 @@
 `verifyCertificateChain` builds a path to a trust anchor and validates it using
 the inputs below.
 
-| Input             | What to supply                                                                                                                              |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `leaf`            | The certificate you want to verify.                                                                                                         |
-| `intermediates`   | Available issuer certificates for path building. Missing issuers are not fetched automatically.                                             |
-| `roots`           | CA certificates your application trusts. micro509 does not load a system trust store. Advanced callers can also supply bare `trustAnchors`. |
-| `purpose`         | The intended use, such as `serverAuth`. Omit it to leave out this application-purpose check.                                                |
-| `serviceIdentity` | The DNS, IP, URI, or SRV identity you expect. Omit it to leave out identity matching.                                                       |
-| `at`              | The validation time. Defaults to the current time.                                                                                          |
-| `revocation`      | CRL/OCSP evidence and policy. Omit this option to skip revocation checking. Supplying it, even as `{}`, enables the check.                  |
+| Input             | Supply                |
+| ----------------- | --------------------- |
+| `leaf`            | Certificate to verify |
+| `intermediates`   | Issuer certificates   |
+| `roots`           | Trusted CAs           |
+| `purpose`         | Intended use          |
+| `serviceIdentity` | Expected identity     |
+| `at`              | Validation time       |
+| `revocation`      | Evidence and policy   |
+
+Supply the issuers and roots yourself. The verifier neither fetches missing
+issuers nor loads a system trust store. You can also supply bare `trustAnchors`.
+
+Time defaults to now. Set `purpose` for a use such as `serverAuth` and
+`serviceIdentity` for a DNS, IP, URI or SRV identity. Omitting either skips
+that check. **Omitting `revocation` skips revocation checking.** Pass
+`revocation: {}` to enable the default hard-fail policy, or supply CRL or
+OCSP evidence and choose a policy.
 
 A successful result contains the validated chain and parsed leaf. It reflects
 the purpose, identity, time, and revocation options you supplied. For certificates
-that require revocation evidence, missing or unusable evidence is indeterminate
-and fails under the default hard-fail policy. See [chain-level revocation](./revocation.md#chain-level-revocation)
+that require revocation evidence, the default hard-fail policy rejects
+missing or unusable evidence when the check is enabled. See [chain-level revocation](./revocation.md#chain-level-revocation)
 for evidence selection and certificates exempted from checking.
 
 ### Authenticating a peer
@@ -39,9 +48,8 @@ certificate the handshake authenticated. The
 [TLS client recipe](./recipes.md#authenticate-a-tls-client) shows the whole
 flow.
 
-Parsing a certificate, matching its fingerprint against an allow-list, and
-`matchCertificatePrivateKey` all work on public material or on a key you
-already hold. Only the transport's proof of possession ties a certificate to
+[Exact SPKI comparison and a local key challenge](./certificates.md#match-a-certificate-to-a-private-key)
+check keys you already hold. Only the transport's proof of possession ties a certificate to
 the peer on the other end of a session.
 
 `buildCandidatePath` builds a path and checks its signatures, issuer validity
@@ -49,7 +57,7 @@ periods, CA and `keyCertSign` constraints, path lengths and key identifiers.
 `validateCandidatePath` checks the leaf's validity period, unrecognized
 critical extensions, certificate policies, name constraints and purpose.
 `verifyCertificateChain` runs both and then checks service identity and
-revocation. On a path you built and validated yourself, call
+revocation when requested. On a path you built and validated yourself, call
 `matchServiceIdentity` and `checkChainRevocation` for those two checks.
 
 ## Chain verification
@@ -127,15 +135,13 @@ const result = await verifyCertificateChain({
 
 if (result.ok) {
   const parsedLeaf = result.value.leaf;
-  console.log(`\
-Valid chain: ${result.value.chain.length} certificates
-leaf:        ${parsedLeaf.subject.values.commonName}
-serial:      ${parsedLeaf.serialNumberHex}
-expires:     ${parsedLeaf.notAfter.toISOString()}`);
+  console.log('Chain length', result.value.chain.length);
+  console.log('Verified leaf', parsedLeaf.subject.values.commonName);
+  console.log('Serial number', parsedLeaf.serialNumberHex);
+  console.log('Expires', parsedLeaf.notAfter.toISOString());
 } else {
-  console.log(`\
-Failed:   ${result.error.code}
-At index: ${result.error.index}`);
+  console.log('Verification failed', result.code);
+  console.log('Certificate index', result.error.index);
 }
 ```
 
@@ -272,27 +278,27 @@ const root = await createSelfSignedCertificate({
 });
 
 // Issue a leaf with the extended key usage under test
-async function issue(cn = '', eku = '') {
-  if (eku !== 'serverAuth' && eku !== 'clientAuth' && eku !== 'codeSigning') {
-    throw new Error(`Unsupported EKU: ${eku}`);
-  }
+async function issue(
+  hostname: string,
+  purpose: 'serverAuth' | 'clientAuth' | 'codeSigning',
+) {
   const keys = await generateKeyPair();
   return createCertificate({
     issuer: { commonName: 'Demo Root CA' },
-    subject: { commonName: cn },
+    subject: { commonName: hostname },
     publicKey: keys.publicKey,
     signerPrivateKey: root.keyPair.privateKey,
     issuerCertificate: root.certificate.pem,
     extensions: {
-      extendedKeyUsage: [eku],
-      subjectAltNames: [{ type: 'dns', value: cn }],
+      extendedKeyUsage: [purpose],
+      subjectAltNames: [{ type: 'dns', value: hostname }],
     },
   });
 }
 
-// TLS server (default)
+// Require the serverAuth usage for the server certificate.
 const server = await issue('srv.example', 'serverAuth');
-const r1 = await verifyCertificateChain({
+const serverCheck = await verifyCertificateChain({
   leaf: server.pem,
   roots: [root.certificate.pem],
   purpose: 'serverAuth',
@@ -300,7 +306,7 @@ const r1 = await verifyCertificateChain({
 
 // TLS client
 const client = await issue('cli.example', 'clientAuth');
-const r2 = await verifyCertificateChain({
+const clientCheck = await verifyCertificateChain({
   leaf: client.pem,
   roots: [root.certificate.pem],
   purpose: 'clientAuth',
@@ -308,7 +314,7 @@ const r2 = await verifyCertificateChain({
 
 // Code signing
 const signer = await issue('sign.example', 'codeSigning');
-const r3 = await validateForCodeSigning({
+const signingCheck = await validateForCodeSigning({
   leaf: signer.pem,
   roots: [root.certificate.pem],
 });
@@ -326,17 +332,23 @@ const intermediate = await createCertificate({
     keyUsage: ['keyCertSign', 'cRLSign'],
   },
 });
-const r4 = await verifyCertificateChain({
+const caCheck = await verifyCertificateChain({
   leaf: intermediate.pem,
   roots: [root.certificate.pem],
   purpose: 'ca',
 });
 
-console.log(`\
-serverAuth:  ${r1.ok ? `ok, serial ${r1.value.leaf.serialNumberHex}` : `${r1.error.code}@${r1.error.index}`}
-clientAuth:  ${r2.ok ? `ok, serial ${r2.value.leaf.serialNumberHex}` : `${r2.error.code}@${r2.error.index}`}
-codeSigning: ${r3.ok ? `ok, serial ${r3.value.leaf.serialNumberHex}` : `${r3.error.code}@${r3.error.index}`}
-ca:          ${r4.ok ? `ok, serial ${r4.value.leaf.serialNumberHex}` : `${r4.error.code}@${r4.error.index}`}`);
+for (const [purpose, result] of [
+  ['TLS server', serverCheck],
+  ['TLS client', clientCheck],
+  ['Code signing', signingCheck],
+  ['Intermediate CA', caCheck],
+] as const) {
+  if (!result.ok) throw new Error(result.code);
+  const verified = result.value.leaf;
+  console.log(purpose, verified.subject.values.commonName);
+  console.log('Certificate serial', verified.serialNumberHex);
+}
 ```
 
 </LiveCode>
@@ -364,9 +376,10 @@ const { certificate } = await createSelfSignedCertificate({
 
 const parsed = unwrap(parseCertificatePem(certificate.pem));
 
+const hostname = 'example.com';
 const result = matchServiceIdentity({
   certificate: parsed,
-  serviceIdentity: { type: 'dns', value: 'example.com' },
+  serviceIdentity: { type: 'dns', value: hostname },
 });
 
 const sans = (parsed.subjectAltNames ?? [])
@@ -374,13 +387,11 @@ const sans = (parsed.subjectAltNames ?? [])
   .join(', ');
 
 if (result.ok) {
-  console.log(`\
-matched: dns example.com
-SANs:    ${sans}
-serial:  ${parsed.serialNumberHex}`);
+  console.log('Certificate serial', parsed.serialNumberHex);
+  console.log('Matched DNS name', hostname);
+  console.log('Certificate names', sans);
 } else {
-  console.log(result.error.code);
-  // 'subject_alt_name_mismatch' | ...
+  console.log('No match', result.code);
 }
 ```
 
@@ -413,15 +424,17 @@ inherits along the path, as [RFC 5280 §6.1.4 (e)][rfc5280-section-6.1.4] and
 [RFC 3279 §2.3.2][rfc3279-section-2.3.2] describe for DSA. It is absent when
 the path leaves none, and the verifier then refuses the signature.
 
-These APIs accept `signatureVerifiers`:
+Pass `signatureVerifiers` to the operation that checks the signature.
 
-| Signatures             | APIs                                                                                                                                              |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Certification path     | `verifyCertificateChain`, `buildCandidatePath`, `validateCandidatePath`, `validateFor*` profiles                                                  |
-| CRL                    | `verifyCertificateRevocationListSignature`, `validateCertificateRevocationList`, `checkCertificateRevocationAgainstCrl`                           |
-| OCSP response          | `verifyOcspResponseSignature`, `validateOcspResponse`                                                                                             |
-| Revocation for a chain | `checkChainRevocation`, `checkCertificateRevocation`, and the `revocation` option of `verifyCertificateChain`, which reuses the chain's verifiers |
-| CSR, CMS, detached     | `verifyCertificateSigningRequest`, `verifyPkcs7SignedData`, `verifySignature`                                                                     |
+- **Paths** use `verifyCertificateChain`, `buildCandidatePath`,
+  `validateCandidatePath` or a `validateFor*` profile.
+- **CRLs** use `verifyCertificateRevocationListSignature`,
+  `validateCertificateRevocationList` or `checkCertificateRevocationAgainstCrl`.
+- **OCSP** uses `verifyOcspResponseSignature` or `validateOcspResponse`.
+- **Revocation** uses `checkChainRevocation` or `checkCertificateRevocation`.
+  The `revocation` option of `verifyCertificateChain` reuses the chain's verifiers.
+- **CSRs, CMS and detached signatures** use `verifyCertificateSigningRequest`,
+  `verifyPkcs7SignedData` and `verifySignature` respectively.
 
 ## Advanced validation policy
 
@@ -454,43 +467,63 @@ in `switch` statements over codes. Renaming or removing a code is a
 breaking change and only happens in a major release.
 :::
 
-Every failure mode in the `VerifyErrorCode` type (the runtime list is exported
-as `VERIFY_ERROR_CODES`; this table is checked against it by a repo test).
-Every other error-code union in the library is tabled in the
-[error-code reference](../reference/errors.md), under the same enforcement:
+`VERIFY_ERROR_CODES` lists the values of `VerifyErrorCode` at runtime.
+See the [error reference](../reference/errors.md) for other operations.
 
-| Code                                         | Meaning                                        |
-| -------------------------------------------- | ---------------------------------------------- |
-| `no_trusted_root`                            | No trust anchor matched the chain              |
-| `issuer_not_found`                           | Could not find issuer for a certificate        |
-| `signature_invalid`                          | Cryptographic signature check failed           |
-| `certificate_expired`                        | Certificate outside validity window            |
-| `ca_required`                                | Non-CA certificate used as issuer              |
-| `key_cert_sign_required`                     | Issuer missing `keyCertSign` key usage         |
-| `path_length_exceeded`                       | Chain exceeds `pathLenConstraint`              |
-| `path_building_limit_exceeded`               | Path building exceeded bounded work limits     |
-| `authority_key_identifier_mismatch`          | AKI/SKI cross-check failed                     |
-| `extended_key_usage_invalid`                 | EKU doesn't match requested purpose            |
-| `subject_alt_name_mismatch`                  | SAN doesn't match service identity             |
-| `common_name_fallback_suppressed`            | CN match suppressed by presented identifiers   |
-| `self_signed_leaf_not_allowed`               | Self-signed leaf without explicit opt-in       |
-| `unrecognized_critical_extension`            | Unknown critical extension                     |
-| `no_rev_avail_conflict`                      | noRevAvail with cA or a revocation pointer     |
-| `display_text_oversized`                     | Notice text over 200 chars, opt-in rejection   |
-| `intermediate_eku_constraint`                | Intermediate has restrictive EKU               |
-| `explicit_policy_required`                   | Policy required but not satisfied              |
-| `initial_policy_set_not_satisfied`           | Initial policy set not met                     |
-| `unsupported_initial_name_constraints`       | Initial name constraints use unsupported forms |
-| `unsupported_name_constraints`               | Unsupported name constraint form               |
-| `name_constraints_violated`                  | Name constraints check failed                  |
-| `unsupported_signature_algorithm_parameters` | Unknown signature algorithm                    |
-| `ec_domain_parameters_missing`               | EC public key without a named curve            |
-| `certificate_revoked`                        | Revocation evidence confirms revocation        |
-| `public_key_distrusted`                      | Certificate or anchor public key is distrusted |
-| `revocation_indeterminate`                   | Revocation unknown under hard-fail policy      |
-| `malformed`                                  | Certificate input does not decode              |
-| `unsupported`                                | Certificate input micro509 does not decode     |
-| `limit_exceeded`                             | Certificate input exceeds a decoding limit     |
+### Input and decoding
+
+- `malformed` — Certificate input does not decode.
+- `unsupported` — The certificate uses an unsupported encoding.
+- `limit_exceeded` — Certificate input exceeds a decoding limit.
+
+### Trust and path building
+
+- `no_trusted_root` — No trust anchor matched the chain.
+- `issuer_not_found` — Could not find issuer for a certificate.
+- `certificate_expired` — Certificate outside validity window.
+- `path_building_limit_exceeded` — Path building exceeded bounded work limits.
+- `self_signed_leaf_not_allowed` — Self-signed leaf without explicit opt-in.
+- `public_key_distrusted` — Certificate or anchor public key is distrusted.
+
+### Signatures and issuers
+
+- `signature_invalid` — Cryptographic signature check failed.
+- `ca_required` — Non-CA certificate used as issuer.
+- `key_cert_sign_required` — Issuer missing `keyCertSign` key usage.
+- `path_length_exceeded` — Chain exceeds `pathLenConstraint`.
+- `authority_key_identifier_mismatch` — AKI/SKI cross-check failed.
+- `unsupported_signature_algorithm_parameters` — Unsupported signature algorithm or parameters.
+- `ec_domain_parameters_missing` — EC public key without a named curve.
+
+### Service identity and key usage
+
+- `extended_key_usage_invalid` — EKU doesn't match requested purpose.
+- `subject_alt_name_mismatch` — SAN doesn't match service identity.
+- `common_name_fallback_suppressed` — CN match suppressed by presented identifiers.
+- `intermediate_eku_constraint` — Intermediate has restrictive EKU.
+
+### Extensions and policies
+
+- `unrecognized_critical_extension` — The verifier cannot process all or part
+  of a critical extension. `details.actual` gives the OID. For a
+  [critical SAN](./extensions.md#check-critical-subject-alternative-names),
+  `details.unprocessedSubjectAltNameType` identifies the first name type it
+  could not process.
+- `no_rev_avail_conflict` — noRevAvail with cA or a revocation pointer.
+- `display_text_oversized` — The policy rejects notice text over 200 characters.
+- `explicit_policy_required` — Policy required but not satisfied.
+- `initial_policy_set_not_satisfied` — Initial policy set not met.
+
+### Name constraints
+
+- `unsupported_initial_name_constraints` — Initial name constraints use unsupported forms.
+- `unsupported_name_constraints` — Unsupported name constraint form.
+- `name_constraints_violated` — Name constraints check failed.
+
+### Revocation
+
+- `certificate_revoked` — Revocation evidence confirms revocation.
+- `revocation_indeterminate` — Revocation unknown under hard-fail policy.
 
 ## CSR verification
 
@@ -503,8 +536,9 @@ import {
   subjectAltNameToString,
   verifyCertificateSigningRequest,
 } from 'micro509';
+import { toHex } from 'micro509/der';
 
-// Build a CSR to verify
+// Sign the request with the private key for the public key in the CSR.
 const keyPair = await generateKeyPair({ kind: 'ed25519' });
 const csr = await createCertificateSigningRequest({
   subject: { commonName: 'csr.example' },
@@ -521,14 +555,12 @@ if (result.ok) {
   const sans = (result.value.subjectAltNames ?? [])
     .map((name) => subjectAltNameToString(name))
     .join(', ');
-  const body = csr.pem.trimEnd().split('\n').slice(1, -1).join('');
-  console.log(`\
-subject:   ${result.value.subject.values.commonName}
-sig algo:  ${result.value.signatureAlgorithmName}
-SANs:      ${sans}
-signature: …${body.slice(-44)}`);
+  console.log('Verified subject', result.value.subject.values.commonName);
+  console.log('Signature algorithm', result.value.signatureAlgorithmName);
+  console.log('Verified signature', toHex(result.value.signatureValue));
+  console.log('Requested names', sans);
 } else {
-  console.log('CSR invalid:', result.error.code);
+  console.log('CSR invalid', result.code);
 }
 ```
 
@@ -541,7 +573,7 @@ S256, hash the ASCII **verifier string**, not the original random bytes.
 Generate state and verifier independently. Each `randomBytes` call accepts an
 integer from 1 through 65,536 and fails if secure randomness is unavailable.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { randomBytes, sha256 } from 'micro509/crypto';
@@ -549,14 +581,24 @@ import { base64UrlEncode } from 'micro509/jose';
 
 const state = base64UrlEncode(randomBytes(32));
 const verifier = base64UrlEncode(randomBytes(32));
-const challenge = async (value: string) =>
-  base64UrlEncode(await sha256(new TextEncoder().encode(value)));
-const codeChallenge = await challenge(verifier);
-console.log(state.length, verifier.length, codeChallenge.length); // 43 43 43
 
-// RFC 7636 Appendix B
+async function challenge(verifier: string) {
+  const ascii = new TextEncoder().encode(verifier);
+  const digest = await sha256(ascii);
+  return base64UrlEncode(digest);
+}
+
+const codeChallenge = await challenge(verifier);
+console.log('OAuth state', state);
+console.log('PKCE verifier', verifier);
+console.log('S256 challenge', codeChallenge);
+
+// The verifier from RFC 7636 Appendix B always produces the published challenge.
 const example = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
-console.log(await challenge(example)); // E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+const reference = await challenge(example);
+const expected = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
+if (reference !== expected) throw new Error('RFC 7636 challenge mismatch');
+console.log('RFC 7636 challenge', reference);
 ```
 
 </LiveCode>
@@ -570,13 +612,18 @@ and the [Appendix B example](https://www.rfc-editor.org/rfc/rfc7636.html#appendi
 Import the shared secret once and reuse the non-extractable key. Verify
 the original body bytes **before** parsing JSON. The application handles
 the header format. This example uses
-[GitHub's webhook fixture](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries#testing-the-webhook-payload-validation).
+[GitHub's webhook fixture](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries#testing-the-webhook-payload-validation),
+then signs and verifies a fresh delivery with the same secret.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
-import { importHmacSha256Key, verifyHmacSha256 } from 'micro509/crypto';
-import { hexToBytes } from 'micro509/der';
+import {
+  importHmacSha256Key,
+  signHmacSha256,
+  verifyHmacSha256,
+} from 'micro509/crypto';
+import { hexToBytes, toHex } from 'micro509/der';
 import { unwrap } from 'micro509/result';
 
 const utf8 = new TextEncoder();
@@ -589,7 +636,19 @@ const header =
 if (!/^sha256=[0-9a-f]{64}$/.test(header)) throw new Error('Invalid header');
 const result = await verifyHmacSha256(key, body, hexToBytes(header.slice(7)));
 if (!result.ok) throw new Error(result.code);
-console.log('Authenticated');
+console.log('GitHub example authenticated');
+
+// Sign a new delivery and authenticate its exact bytes with the same key.
+const delivery = JSON.stringify({ deliveryId: crypto.randomUUID() });
+const bytes = utf8.encode(delivery);
+const signature = await signHmacSha256(key, bytes);
+const tag = unwrap(signature);
+console.log('Delivery body', delivery);
+console.log('X-Hub-Signature-256', 'sha256=' + toHex(tag));
+
+const verified = await verifyHmacSha256(key, bytes, tag);
+if (!verified.ok) throw new Error(verified.code);
+console.log('New delivery authenticated');
 ```
 
 </LiveCode>
@@ -617,6 +676,7 @@ import {
   signData,
   verifySignature,
 } from 'micro509/crypto';
+import { toHex } from 'micro509/der';
 import {
   createSelfSignedCertificate,
   parseCertificatePem,
@@ -632,44 +692,40 @@ const parsed = unwrap(parseCertificatePem(certificate.pem));
 const data = new TextEncoder().encode('release-v1.tar.gz');
 const signed = await signData(keyPair.privateKey, data);
 
-const result = await verifySignature({
-  signerSpkiDer: parsed.subjectPublicKeyInfoDer,
-  signatureAlgorithm: { oid: signed.algorithmOid },
-  publicKeyAlgorithm: {
-    oid: parsed.publicKeyAlgorithmOid,
-    parametersOid: parsed.publicKeyParametersOid,
-  },
-  signature: signed.signature,
-  data,
-});
+// The EC key's parameters identify its named curve.
+const curveOid = parsed.publicKeyParametersOid;
+if (!curveOid) throw new Error('Expected a named curve in the SPKI');
 
-const tampered = await verifySignature({
+// Keep the signature and public key fixed, then change only the data.
+const verification = {
   signerSpkiDer: parsed.subjectPublicKeyInfoDer,
   signatureAlgorithm: { oid: signed.algorithmOid },
   publicKeyAlgorithm: {
     oid: parsed.publicKeyAlgorithmOid,
-    parametersOid: parsed.publicKeyParametersOid,
+    parametersOid: curveOid,
   },
   signature: signed.signature,
+};
+
+const original = await verifySignature({ ...verification, data });
+const changed = await verifySignature({
+  ...verification,
   data: new TextEncoder().encode('release-v2.tar.gz'),
 });
 
-// ECDSA signatures convert between the DER encoding
-// X.509/CMS embed and the raw r||s form WebCrypto and
-// JOSE use, bridging an HSM or JWS signature into a
-// PKIX structure, or the other way around.
+// A provider failure gives ok: false. A completed check reports valid.
+if (!original.ok) throw new Error(original.reason);
+if (!changed.ok) throw new Error(changed.reason);
+console.log('Original data verified', original.valid);
+console.log('Changed data verified', changed.valid);
+
+// WebCrypto uses two fixed-width integers for P-256. X.509 encodes
+// those integers in a DER sequence.
 const raw = ecdsaSignatureDerToRaw(signed.signature, 'P-256');
 const der = ecdsaSignatureRawToDer(raw, 'P-256');
-
-const rawHex = Array.from(raw, (byte) =>
-  byte.toString(16).padStart(2, '0'),
-).join('');
-console.log(`\
-algorithm: ${signed.algorithmOid}
-valid:     ${result.ok && result.valid}
-tampered:  ${tampered.ok && tampered.valid}
-raw r||s:  ${raw.length} bytes, ${rawHex.slice(0, 48)}…
-DER again: ${der.length} bytes`);
+console.log('Raw r and s', toHex(raw));
+console.log('DER signature', toHex(der));
+console.log('DER encoding restored', toHex(der) === toHex(signed.signature));
 ```
 
 </LiveCode>
@@ -689,10 +745,13 @@ message with the same non-extractable key.
 
 ```ts
 import { generateKeyPair } from 'micro509/keys';
+import { toHex } from 'micro509/der';
 import { signData, verifySignatureWithKey } from 'micro509/crypto';
 
 const keys = await generateKeyPair({ kind: 'rsa', modulusLength: 2048 });
-const jwk = await crypto.subtle.exportKey('jwk', keys.publicKey);
+const jwk = await keys.exportPublicJwk();
+
+// Import once with verify usage and disable subsequent export.
 const publicKey = await crypto.subtle.importKey(
   'jwk',
   jwk,
@@ -700,29 +759,30 @@ const publicKey = await crypto.subtle.importKey(
   false,
   ['verify'],
 );
+
 const data = new TextEncoder().encode('release-v1.tar.gz');
 const signed = await signData(keys.privateKey, data);
+
+// The PKCS#1 v1.5 signature OID identifies both the scheme and the hash.
 const input = {
   publicKey,
-  signatureAlgorithm: {
-    oid: signed.algorithmOid,
-    parametersDer: signed.parametersDer,
-  },
+  signatureAlgorithm: { oid: signed.algorithmOid },
   signatureEncoding: 'raw',
   signature: signed.signature,
-  data,
 } as const;
 
-console.log('Public JWK:', jwk);
-console.log('Key extractable:', publicKey.extractable);
-console.log('Verification:', await verifySignatureWithKey(input));
-console.log(
-  'Altered message:',
-  await verifySignatureWithKey({
-    ...input,
-    data: new TextEncoder().encode('release-v2.tar.gz'),
-  }),
-);
+const original = await verifySignatureWithKey({ ...input, data });
+const changed = await verifySignatureWithKey({
+  ...input,
+  data: new TextEncoder().encode('release-v2.tar.gz'),
+});
+if (!original.ok) throw new Error(original.reason);
+if (!changed.ok) throw new Error(changed.reason);
+
+console.log('Signature', toHex(signed.signature));
+console.log('Key extractable', publicKey.extractable);
+console.log('Original data verified', original.valid);
+console.log('Changed data verified', changed.valid);
 ```
 
 </LiveCode>

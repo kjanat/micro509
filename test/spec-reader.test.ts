@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { runCommand } from '@kjanat/dreamcli/testkit';
-import { projectRoot, rfcDir } from '#test/helpers';
+import { rfcDir } from '#test/helpers';
+import { discover } from '../scripts/spec/corpus.ts';
 import { ituIdentifier, ituMeta, parseItu } from '../scripts/spec/itu.ts';
 import { headingsCommand, listCommand, readCommand, searchCommand } from '../scripts/spec/main.ts';
 import { msIdentifier, parseMs } from '../scripts/spec/ms.ts';
@@ -77,10 +78,11 @@ function sectionNumbers(hits: readonly Entry[], doc: string): readonly string[] 
 		.map((hit) => (hit.section === null ? '' : text(entry(hit.section).number)));
 }
 
-const ituPresent = existsSync(path.join(projectRoot, 'docs', 'itu'));
-const msWccePresent = existsSync(
-	path.join(projectRoot, 'docs', 'ms', 'MS-WCCE', 'MS-WCCE-v20260824.txt'),
-);
+// The local corpus may contain only part of the ITU catalogue. The MS
+// fetcher downloads the current edition, whose date changes with each release.
+const available = discover().map((ref) => ref.id);
+const x509Present = available.includes('itu-x509-2019');
+const wcce = available.findLast((id) => /^ms-wcce-\d{8}$/.test(id));
 const rfc5280Lines = readFileSync(path.join(rfcDir, 'rfc5280.txt'), 'utf8').split('\n');
 
 describe('spec list', () => {
@@ -124,13 +126,16 @@ describe('spec list', () => {
 		expect(ids.length).toBeGreaterThanOrEqual(3);
 	});
 
-	test.skipIf(!ituPresent)('includes the ITU-T X.509 editions and corrigenda', async () => {
-		const ids = (await documents())
-			.filter((candidate) => candidate.kind === 'itu')
-			.map((candidate) => text(candidate.id));
-		expect(ids).toContain('itu-x509-2019');
-		expect(ids).toContain('itu-x509-2023-cor2');
-	});
+	test.skipIf(!x509Present || !available.includes('itu-x509-2023-cor2'))(
+		'includes the ITU-T X.509 editions and corrigenda',
+		async () => {
+			const ids = (await documents())
+				.filter((candidate) => candidate.kind === 'itu')
+				.map((candidate) => text(candidate.id));
+			expect(ids).toContain('itu-x509-2019');
+			expect(ids).toContain('itu-x509-2023-cor2');
+		},
+	);
 
 	test('renders a human table without --json', async () => {
 		const result = await runCommand(listCommand, []);
@@ -328,7 +333,7 @@ describe('spec headings', () => {
 		);
 	});
 
-	test.skipIf(!ituPresent)('lists ITU-T clause numbers', async () => {
+	test.skipIf(!x509Present)('lists ITU-T clause numbers', async () => {
 		const headings = await headingsOf(['itu-x509-2019']);
 		expect(headings.map((heading) => heading.number)).toContain('12');
 	});
@@ -697,8 +702,9 @@ describe('Microsoft Open Specifications', () => {
 		expect(msIdentifier('notes', 'MS-WCCE')).toBe('ms-ms-wcce-notes');
 	});
 
-	test.skipIf(!msWccePresent)('reads MS-WCCE §2.2.2.7.5 szOID_NT_PRINCIPAL_NAME', async () => {
-		const result = await runCommand(readCommand, ['ms-wcce-20260824', '2.2.2.7.5']);
+	test.skipIf(wcce === undefined)('reads MS-WCCE §2.2.2.7.5 szOID_NT_PRINCIPAL_NAME', async () => {
+		if (!wcce) throw new Error('Missing local MS-WCCE edition');
+		const result = await runCommand(readCommand, [wcce, '2.2.2.7.5']);
 		expect(result.exitCode).toBe(0);
 		const body = result.stdout.join('');
 		expect(body).toContain('OID = 1.3.6.1.4.1.311.20.2.3.');

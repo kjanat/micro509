@@ -1,9 +1,8 @@
 # Recipes
 
-Each recipe defines a function for your application, then calls it with
-generated demo material and prints the result. Replace the demo inputs with
-your certificates, trust roots, passwords, and approval decisions. See [Getting started](./getting-started.md)
-for key generation and certificate setup.
+Each recipe defines a function and calls it with freshly generated keys and
+certificates. [Getting started](./getting-started.md) covers key generation and
+certificate setup.
 
 ## Verify a server certificate
 

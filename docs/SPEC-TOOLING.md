@@ -163,13 +163,24 @@ edit authored project policy.
 
 ## Agent gate
 
-The hook delegates supported reads, outlines, excerpt search and census to the
-`spec-lookup` subagent, including the Microsoft corpus. It recognizes supported
-wrapped invocations and global flags; the agent exemption comes from the hook
-payload, never a shell comment. The former `# spec-intent: ...` escape is gone.
+Codex and Claude run the same [gate][lookup-gate]. In a trusted project,
+Codex locates it from the Git checkout root. Claude uses
+`CLAUDE_PROJECT_DIR`. The gate resolves tool arguments from the requested
+working directory, including when a session starts in a subdirectory.
+
+The gate blocks direct reads, outlines, excerpt search and census of the
+standards corpus, including Microsoft specifications. Delegate the question
+to the `spec-lookup` subagent. Its [Codex definition][codex-agent] and
+[Claude definition][claude-agent] use the same research procedure. The gate
+recognizes supported wrapped invocations and global flags. It identifies
+the agent from the hook payload. The former `# spec-intent: ...` escape is gone.
 Metadata, status, fetching and scoped source-code searches remain available.
 Non-interactive `git add docs/rfc` and Git status/path listing are bookkeeping,
 not prose reads. Interactive staging and chained reads are still checked.
+
+[lookup-gate]: https://github.com/kjanat/micro509/blob/master/scripts/spec/lookup-gate.ts
+[codex-agent]: https://github.com/kjanat/micro509/blob/master/.codex/agents/spec-lookup.toml
+[claude-agent]: https://github.com/kjanat/micro509/blob/master/.claude/agents/spec-lookup.md
 
 The gate is a workflow/context guard, not a security boundary against arbitrary
 interpreters, generated paths, unknown tools or agents that can edit the hook.

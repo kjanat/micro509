@@ -84,6 +84,7 @@ import {
   isCertificateRevoked,
   validateCertificateRevocationList,
 } from 'micro509/revocation';
+import { toHex } from 'micro509/der';
 
 const ca = await createSelfSignedCertificate({
   subject: { commonName: 'My CA' },
@@ -117,15 +118,14 @@ if (!validationResult.ok) {
 } else {
   const parsed = validationResult.value;
   const entry = parsed.revokedCertificates[0];
-  const body = crl.pem.trimEnd().split('\n').slice(1, -1).join('');
-  console.log(`\
-validated:  true
-sig algo:   ${parsed.signatureAlgorithmName}
-signature:  …${body.slice(-44)}
-thisUpdate: ${parsed.thisUpdate.toISOString()}
-entry 01:   revoked ${entry?.revocationDate.toISOString().slice(0, 10)}, reason ${entry?.reasonCode}
-revoked 01: ${isCertificateRevoked('01', parsed)}
-revoked 02: ${isCertificateRevoked('02', parsed)}`);
+  console.log('Signature algorithm', parsed.signatureAlgorithmName);
+  console.log('CRL signature', toHex(parsed.signatureValue));
+  console.log('Revoked serial', entry?.serialNumberHex);
+  console.log('Reason', entry?.reasonCode);
+
+  // Only serial 01 appears on this list.
+  console.log('01 revoked', isCertificateRevoked('01', parsed));
+  console.log('02 revoked', isCertificateRevoked('02', parsed));
 }
 ```
 
@@ -143,17 +143,22 @@ without `nextUpdate`, and [§3.3][rfc5280-section-3.3] leaves the required recen
 to local policy. micro509 fails such a CRL with `stale_crl` unless you set a maximum age, which then
 governs it.
 
-Bound the age of `thisUpdate` with these options. A CRL older than the bound
-fails with `stale_crl`, and the chain reports it as `crl_expired`. An entry
-it lists for a certificate that has not expired still counts, as it does in a
-CRL past its `nextUpdate`, unless its reason is `certificateHold`.
+### Limit CRL age
 
-| Option                           | Where                                                                             |
-| -------------------------------- | --------------------------------------------------------------------------------- |
-| `maxAgeMs`                       | `validateCertificateRevocationList`, `checkCertificateRevocationAgainstCrl`       |
-| `crlMaxAgeMs`                    | `checkCertificateRevocation`                                                      |
-| `crlMaxAgeMs`                    | `policy` of `checkChainRevocation` and `verifyCertificateChain({ revocation })`   |
-| `responderRevocationCrlMaxAgeMs` | `validateOcspResponse`, for the `responderRevocationCrls` of delegated responders |
+A CRL older than the configured maximum age for `thisUpdate` fails with
+`stale_crl`. The chain reports `crl_expired`. As with a CRL past `nextUpdate`,
+a listed revocation still counts for an unexpired certificate unless the
+reason is `certificateHold`.
+
+Set the age in milliseconds on the API that checks the CRL.
+
+- For `validateCertificateRevocationList` and
+  `checkCertificateRevocationAgainstCrl`, set `maxAgeMs`.
+- For `checkCertificateRevocation`, set `crlMaxAgeMs`.
+- For `checkChainRevocation`, set `policy.crlMaxAgeMs`. For
+  `verifyCertificateChain`, set `revocation.policy.crlMaxAgeMs`.
+- For a delegated responder's `responderRevocationCrls` in
+  `validateOcspResponse`, set `responderRevocationCrlMaxAgeMs`.
 
 A delegated CRL signer outside the chain needs CRLs from its issuer, or from an
 authorized indirect CRL issuer, that cover every reason before its CRLs can
@@ -176,16 +181,18 @@ code outside its list. Parsing keeps such a code as
 `{ type: 'unrecognized', code }`, and the `unrecognizedReasonCode` option picks
 the treatment of evidence that revokes a certificate with it.
 
-| Value                 | Effect                                                                                                                                 |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `'revoked'` (default) | The certificate is revoked, and the code is reported                                                                                   |
-| `'reject'`            | The evidence cannot settle the status and fails with `reason_code_unrecognized`. Other evidence then cannot settle it as `good` either |
+| Value       | Effect                         |
+| ----------- | ------------------------------ |
+| `'revoked'` | Report the code and revocation |
+| `'reject'`  | Refuse the evidence            |
 
-| Option                                      | Where                                                                             |
-| ------------------------------------------- | --------------------------------------------------------------------------------- |
-| `unrecognizedReasonCode`                    | `checkCertificateRevocationAgainstCrl`, `checkCertificateRevocation`              |
-| `unrecognizedReasonCode`                    | `policy` of `checkChainRevocation` and `verifyCertificateChain({ revocation })`   |
-| `responderRevocationUnrecognizedReasonCode` | `validateOcspResponse`, for the `responderRevocationCrls` of delegated responders |
+The default is `'revoked'`. With `'reject'`, the evidence fails with
+`reason_code_unrecognized` and other evidence cannot establish `good`.
+
+Set `unrecognizedReasonCode` directly on `checkCertificateRevocationAgainstCrl`
+or `checkCertificateRevocation`. For chain checks, put it in the
+[revocation policy](#chain-level-revocation). For a delegated responder's
+CRLs, use `responderRevocationUnrecognizedReasonCode` in `validateOcspResponse`.
 
 The chain reports a rejected code as `crl_reason_code_unrecognized` or
 `ocsp_reason_code_unrecognized`. A CRL signer listed with a rejected code makes
@@ -213,20 +220,21 @@ The `unreadSupersededDeltaCrls` option sets how an unread delta CRL counts
 when a delta CRL already read supersedes it by both `thisUpdate` and CRL
 number.
 
-| Value                       | Effect                                                                                                                                                        |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `'indeterminate'` (default) | Every unread delta CRL counts                                                                                                                                 |
-| `'ignore'`                  | After `good`, one the delta CRL settling it supersedes does not count; otherwise one past its `nextUpdate`, without one, or over the age bound does not count |
+By default, `'indeterminate'` counts every unread delta CRL. The `'ignore'`
+option applies two rules.
+
+- After a `good` result, skip unread delta CRLs superseded by the delta CRL
+  that established that result.
+- Otherwise, skip superseded delta CRLs past their `nextUpdate`, missing
+  `nextUpdate` or older than the age limit.
 
 Under `'ignore'`, a permanent revocation that only an older unread delta CRL
 lists goes unseen, since [RFC 5280 §5.3.1][rfc5280-section-5.3.1] and [§3.3][rfc5280-section-3.3] expect every
 later CRL to keep listing it.
 
-| Option                                         | Where                                                                             |
-| ---------------------------------------------- | --------------------------------------------------------------------------------- |
-| `unreadSupersededDeltaCrls`                    | `checkCertificateRevocation`                                                      |
-| `unreadSupersededDeltaCrls`                    | `policy` of `checkChainRevocation` and `verifyCertificateChain({ revocation })`   |
-| `responderRevocationUnreadSupersededDeltaCrls` | `validateOcspResponse`, for the `responderRevocationCrls` of delegated responders |
+Set `unreadSupersededDeltaCrls` on `checkCertificateRevocation` or in the
+[chain policy](#chain-level-revocation). For a delegated responder's CRLs,
+use `responderRevocationUnreadSupersededDeltaCrls` in `validateOcspResponse`.
 
 ## OCSP
 
@@ -273,10 +281,9 @@ const request = await createOcspRequest({
 
 // Parse it back to see the CertID the responder will look up
 const certId = parseOcspRequestDerOrThrow(request.der).requests[0];
-console.log(`\
-serial:   ${certId?.serialNumberHex}
-hashed:   with ${certId?.hashAlgorithmName} (RFC 9919 default)
-key hash: ${certId?.issuerKeyHashHex}`);
+console.log('Serial number', certId?.serialNumberHex);
+console.log('CertID hash algorithm', certId?.hashAlgorithmName);
+console.log('Issuer key hash', certId?.issuerKeyHashHex);
 console.log(request.pem);
 ```
 
@@ -358,17 +365,20 @@ const result = await validateOcspResponse({
 if (result.ok) {
   const entry = result.value.responses?.[0];
   const responder = response.responderId;
-  console.log(`\
-status:     ${response.responseStatus}, ${entry?.certStatus}
-serial:     ${entry?.certId.serialNumberHex}
-certId:     hashed with ${entry?.certId.hashAlgorithmName} (RFC 9919 default)
-responder:  ${responder?.type === 'byKeyHash' ? `key hash ${responder.keyHashHex}` : 'by name'}
-signature:  ${response.signatureAlgorithmName}, verified
-nonce:      ${response.nonce === nonceHex ? 'echoed' : response.nonce}
-window:     ${entry?.thisUpdate.toISOString()} → ${entry?.nextUpdate?.toISOString() ?? 'no nextUpdate'}
-producedAt: ${response.producedAt?.toISOString()}`);
+  console.log('Response status', response.responseStatus);
+  console.log('Certificate status', entry?.certStatus);
+  console.log('Serial number', entry?.certId.serialNumberHex);
+  console.log('CertID hash algorithm', entry?.certId.hashAlgorithmName);
+  if (responder?.type === 'byKeyHash') {
+    console.log('Responder key hash', responder.keyHashHex);
+  }
+  console.log('Verified signature', response.signatureAlgorithmName);
+  console.log('Nonce echoed', response.nonce === nonceHex);
+  console.log('This update', entry?.thisUpdate.toISOString());
+  console.log('Next update', entry?.nextUpdate?.toISOString() ?? 'omitted');
+  console.log('Produced at', response.producedAt?.toISOString());
 } else {
-  console.log(`invalid: ${result.error.code}`);
+  console.log('Invalid response', result.code);
 }
 ```
 
@@ -400,12 +410,16 @@ const result = await validateOcspResponse({
 `checkCertificateRevocation` accepts a certificate, its issuer, and an array of
 CRL or OCSP evidence. Use `unwrap(result).status` to decide what to do:
 
-| Status          | Meaning                                                                                             |
-| --------------- | --------------------------------------------------------------------------------------------------- |
-| `good`          | Applicable evidence reports the certificate as not revoked.                                         |
-| `revoked`       | Evidence identifies the certificate as revoked. Inspect the revocation time and reason.             |
-| `indeterminate` | The supplied evidence cannot establish a status. Inspect the reason before deciding how to proceed. |
-| `skipped`       | The certificate carries `noRevAvail`, so no evidence was consulted (RFC 9608 §4).                   |
+| Status          | Meaning               |
+| --------------- | --------------------- |
+| `good`          | Evidence reports good |
+| `revoked`       | Revocation confirmed  |
+| `indeterminate` | Status unknown        |
+| `skipped`       | `noRevAvail` present  |
+
+For `revoked`, inspect the time and reason. For `indeterminate`, check why
+the evidence could not establish status. With `noRevAvail` the verifier
+consults no evidence (RFC 9608 §4).
 
 This API represents unusable evidence as an `indeterminate` status inside an
 `ok` result. An `ok` result alone does not mean the certificate is good. Chain verification applies your revocation policy to that
@@ -499,20 +513,15 @@ const result = await checkCertificateRevocation({
 // Evidence failures are represented by an indeterminate status.
 const status = unwrap(result);
 if (status.status === 'revoked') {
-  // CRL evidence reports a RevocationReason name,
-  // OCSP a raw CRLReason integer;
-  // revocationReasonFromCode() maps the integer to
-  // the same name so either path yields one answer
+  // CRLs carry a reason name. Convert the OCSP reason number to the same name.
   const reason =
     status.revocationReason ??
     revocationReasonFromCode(status.revocationReasonCode);
-  console.log(`\
-status:     revoked
-serial:     ${serialHex}
-revoked at: ${status.revokedAt?.toISOString()}
-reason:     ${reason}`);
+  console.log('Revoked serial', serialHex);
+  console.log('Revoked at', status.revokedAt?.toISOString());
+  console.log('Reason', reason);
 } else {
-  console.log('status:', status.status);
+  console.log('Status', status.status);
 }
 ```
 
@@ -521,6 +530,10 @@ reason:     ${reason}`);
 </details>
 
 ## Chain-level revocation
+
+Pass `crlMaxAgeMs`, `unrecognizedReasonCode` and `unreadSupersededDeltaCrls`
+in `policy` for `checkChainRevocation` or `revocation.policy` for
+`verifyCertificateChain`.
 
 `checkChainRevocation()` evaluates CRL **and** OCSP evidence for every
 certificate in a validated chain (the trust anchor is never checked). When the
@@ -596,13 +609,11 @@ const result = await verifyCertificateChain({
 
 if (result.ok) {
   const parsedLeaf = result.value.leaf;
-  console.log(`\
-verified: true
-leaf:     ${parsedLeaf.subject.values.commonName}
-serial:   ${parsedLeaf.serialNumberHex}
-chain:    ${result.value.chain.length} certificates`);
+  console.log('Verified leaf', parsedLeaf.subject.values.commonName);
+  console.log('Serial number', parsedLeaf.serialNumberHex);
+  console.log('Chain length', result.value.chain.length);
 } else {
-  console.log(`verified: false (${result.error.code})`);
+  console.log('Verification failed', result.code);
 }
 ```
 

@@ -29,4 +29,4 @@ export {
 	importSshPublicKeyOrThrow,
 	sshFingerprintSha256,
 } from '#micro509/ssh/public-line';
-export type { SshErrorCode } from '#micro509/ssh/wire';
+export { SSH_ERROR_CODES, type SshErrorCode } from '#micro509/ssh/wire';

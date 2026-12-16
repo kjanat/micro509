@@ -37,7 +37,7 @@ export function byteLength(parts: readonly Uint8Array[]): number {
 }
 
 /** Concatenates multiple byte arrays into a single {@linkcode Uint8Array}. */
-export function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
+export function concatBytes(parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
 	const out = new Uint8Array(byteLength(parts));
 	let offset = 0;
 	for (const part of parts) {
@@ -562,7 +562,11 @@ export function readElement(bytes: Uint8Array, offset = 0): DerElement {
 	return decodeElement(bytes, offset, 'copy');
 }
 
-// Validation walks consume values synchronously. Only those walks may borrow the input.
+/** Borrow a value for synchronous processing without copying sensitive container contents. */
+export function readElementView(bytes: Uint8Array, offset = 0): DerElement {
+	return decodeElement(bytes, offset, 'view');
+}
+
 function decodeElement(bytes: Uint8Array, offset: number, mode: 'copy' | 'view'): DerElement {
 	if (bytes[offset] === undefined) {
 		throw new Error('Unexpected end of DER input');
@@ -670,7 +674,7 @@ export function walkDerTree(
 	if (!Number.isSafeInteger(maxDepth) || maxDepth < 1) {
 		throw new Error('DER max depth must be a positive safe integer');
 	}
-	const root = decodeElement(bytes, 0, 'view');
+	const root = readElementView(bytes);
 	if (root.end !== bytes.length) {
 		throw new Error('Trailing data after DER element');
 	}
@@ -729,7 +733,7 @@ function readDerChildOrOpaque(
 ): DerElement | undefined {
 	let child: DerElement;
 	try {
-		child = decodeElement(bytes, offset, 'view');
+		child = readElementView(bytes, offset);
 	} catch (error) {
 		if (canTreatAsOpaqueLeaf(parent, offset, options)) return undefined;
 		throw error;

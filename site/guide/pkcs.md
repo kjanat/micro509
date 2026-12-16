@@ -43,31 +43,23 @@ does not establish those properties.
 import { createSelfSignedCertificate, unwrap } from 'micro509';
 import { createPfx } from 'micro509/pkcs';
 
-const ca = await createSelfSignedCertificate({
-  subject: { commonName: 'Demo CA' },
-  extensions: { basicConstraints: { ca: true } },
-});
-const cert = await createSelfSignedCertificate({
+const { certificate, keyPair } = await createSelfSignedCertificate({
   subject: { commonName: 'leaf.example' },
 });
 
-// createPfx returns a typed result; unwrap once inputs are validated
-const pfx = unwrap(
-  await createPfx({
-    certificates: [
-      { certificate: cert.certificate.pem },
-      { certificate: ca.certificate.pem },
-    ],
-    privateKeys: [{ privateKey: cert.keyPair.privateKey }],
-    encryption: { password: 'secret' },
-    mac: { password: 'secret' },
-  }),
-);
+// The key bag holds the private key for the bundled certificate.
+// Encryption protects the key and the MAC authenticates the bundle.
+const password = 'example password';
+const result = await createPfx({
+  certificates: [{ certificate: certificate.pem }],
+  privateKeys: [{ privateKey: keyPair.privateKey }],
+  encryption: { password },
+  mac: { password },
+});
+const pfx = unwrap(result);
 
-console.log(`\
-der bytes:  ${pfx.der.length}
-base64 len: ${pfx.base64.length}`);
-
+console.log('DER bytes', pfx.der.length);
+console.log('Base64 characters', pfx.base64.length);
 console.log(pfx.pem);
 ```
 
@@ -81,34 +73,29 @@ console.log(pfx.pem);
 import { createSelfSignedCertificate, unwrap } from 'micro509';
 import { createPfx, parsePfxDer } from 'micro509/pkcs';
 
-// Build a PFX inline to parse back
-const cert = await createSelfSignedCertificate({
+const { certificate, keyPair } = await createSelfSignedCertificate({
   subject: { commonName: 'leaf.example' },
 });
-const pfx = unwrap(
-  await createPfx({
-    certificates: [{ certificate: cert.certificate.pem }],
-    privateKeys: [{ privateKey: cert.keyPair.privateKey }],
-    encryption: { password: 'secret' },
-    mac: { password: 'secret' },
-  }),
-);
-
-const result = await parsePfxDer(pfx.der, {
-  password: 'secret',
+const password = 'example password';
+const bundle = await createPfx({
+  certificates: [{ certificate: certificate.pem }],
+  privateKeys: [{ privateKey: keyPair.privateKey }],
+  encryption: { password },
+  mac: { password },
 });
+const pfx = unwrap(bundle);
 
-if (result.ok) {
-  const { certificates, privateKeys, bags, macData } = result.value;
-  const leafCert = certificates[0];
-  console.log(`\
-bags:    ${bags.map((bag) => bag.kind).join(', ')}
-subject: ${leafCert?.subject.values.commonName}, serial ${leafCert?.serialNumberHex}
-key:     ${privateKeys[0]?.length} bytes of PKCS#8 DER
-MAC:     ${macData?.verification} (${macData?.digestAlgorithmName})`);
-} else {
-  console.log(`parse failed: ${result.error.code}`);
-}
+// The password lets the parser verify the MAC and decrypt the key bag.
+const parsed = await parsePfxDer(pfx.der, { password });
+if (!parsed.ok) throw new Error(parsed.code);
+
+const { certificates, privateKeys, bags, macData } = parsed.value;
+console.log('Bag types', bags.map((bag) => bag.kind).join(', '));
+console.log('Subject', certificates[0]?.subject.values.commonName);
+console.log('Certificate serial', certificates[0]?.serialNumberHex);
+console.log('Private keys', privateKeys.length);
+console.log('MAC digest', macData?.digestAlgorithmName);
+console.log('MAC verification', macData?.verification);
 ```
 
 </LiveCode>
@@ -117,6 +104,11 @@ MAC:     ${macData?.verification} (${macData?.digestAlgorithmName})`);
 SafeContents, as [RFC 7292 §4][rfc7292-section-4] allows, and verifies the MAC over the
 AuthenticatedSafe octets as received. Certificates and private keys inside the
 bags must be DER.
+
+If WebCrypto fails while deriving the PBES2 key or decrypting a bag,
+`parsePfxDer` and `parsePfxPem` report `provider_failure`. Treat the password
+as unverified. A rejected CBC padding check can mean a wrong password or
+corrupt ciphertext and gives `invalid_password`.
 
 Both the MAC and the PBES2 key bags carry their own KDF iteration counts, and
 parsing refuses a count above its ceiling with `kdf_iterations_exceeded`. The
@@ -158,18 +150,18 @@ fails with `weak_mac_key_length` below 20 octets. Any other MAC returns
 import { createSelfSignedCertificate, unwrap } from 'micro509';
 import { createPkcs7CertBag } from 'micro509/pkcs';
 
-// Two real certificates to bundle
-const a = await createSelfSignedCertificate({
+const first = await createSelfSignedCertificate({
   subject: { commonName: 'a.example' },
 });
-const b = await createSelfSignedCertificate({
+const second = await createSelfSignedCertificate({
   subject: { commonName: 'b.example' },
 });
 
-// createPkcs7CertBag returns a typed result; unwrap on the success path
-const bag = unwrap(createPkcs7CertBag([a.certificate.pem, b.certificate.pem]));
+// A certificate bag carries certificates without the corresponding private keys.
+const certificates = [first.certificate.pem, second.certificate.pem];
+const bag = unwrap(createPkcs7CertBag(certificates));
 
-console.log(`der bytes: ${bag.der.length}`);
+console.log('DER bytes', bag.der.length);
 console.log(bag.pem);
 ```
 
@@ -183,27 +175,24 @@ console.log(bag.pem);
 import { createSelfSignedCertificate, unwrap } from 'micro509';
 import { createPkcs7CertBag, parsePkcs7CertBagPem } from 'micro509/pkcs';
 
-// Build a real cert bag inline
-const a = await createSelfSignedCertificate({
+const first = await createSelfSignedCertificate({
   subject: { commonName: 'a.example' },
 });
-const b = await createSelfSignedCertificate({
+const second = await createSelfSignedCertificate({
   subject: { commonName: 'b.example' },
 });
-const bag = unwrap(createPkcs7CertBag([a.certificate.pem, b.certificate.pem]));
+// A certificate bag carries certificates without the corresponding private keys.
+const certificates = [first.certificate.pem, second.certificate.pem];
+const bag = unwrap(createPkcs7CertBag(certificates));
 
-const result = parsePkcs7CertBagPem(bag.pem);
+const parsed = parsePkcs7CertBagPem(bag.pem);
+if (!parsed.ok) throw new Error(parsed.code);
 
-if (result.ok) {
-  const certificates = result.value;
-  console.log(`certs: ${certificates.length}`);
-  for (const cert of certificates) {
-    console.log(
-      `${cert.subject.values.commonName}, serial ${cert.serialNumberHex}, ${cert.publicKeyAlgorithmName}`,
-    );
-  }
-} else {
-  console.log(`parse failed: ${result.error.code}`);
+console.log('Certificate count', parsed.value.length);
+for (const certificate of parsed.value) {
+  console.log('Subject', certificate.subject.values.commonName);
+  console.log('Serial number', certificate.serialNumberHex);
+  console.log('Public key algorithm', certificate.publicKeyAlgorithmName);
 }
 ```
 
@@ -217,13 +206,11 @@ if (result.ok) {
 import { createSelfSignedCertificate } from 'micro509';
 import { createPkcs7SignedData, verifyPkcs7SignedData } from 'micro509/pkcs';
 
-// A signer is a certificate + its matching private key
 const signer = await createSelfSignedCertificate({
   subject: { commonName: 'signer.example' },
   extensions: { keyUsage: ['digitalSignature'] },
 });
 
-// Sign content -> attached CMS SignedData (RFC 5652)
 const content = new TextEncoder().encode('hello');
 const signed = await createPkcs7SignedData({
   content,
@@ -235,25 +222,19 @@ const signed = await createPkcs7SignedData({
   ],
 });
 
-// Creation returns a typed result; verify on success
-if (!signed.ok) {
-  console.log(`sign failed: ${signed.error.code}`);
-} else {
-  const result = await verifyPkcs7SignedData(signed.value.pem);
-  if (result.ok) {
-    // result.signers pairs each SignerInfo with the
-    // certificate that verified its signature
-    const entry = result.signers[0];
-    console.log(`\
-verified:  true
-signers:   ${result.signers.length}
-signed by: ${entry?.certificate.subject.values.commonName}, serial ${entry?.certificate.serialNumberHex}
-digest:    ${entry?.signerInfo.digestAlgorithmName}
-signature: ${entry?.signerInfo.signatureAlgorithmName}, ${entry?.signerInfo.signatureHex.slice(0, 48)}…
-der size:  ${signed.value.der.length} bytes`);
-  } else {
-    console.log(`verify: ${result.error.code}`);
-  }
+if (!signed.ok) throw new Error(signed.code);
+
+// Attached SignedData contains the original bytes, so verification only
+// needs the envelope.
+const verified = await verifyPkcs7SignedData(signed.value.pem);
+if (!verified.ok) throw new Error(verified.code);
+
+// Each SignerInfo is paired with the certificate that verified its signature.
+for (const { certificate, signerInfo } of verified.signers) {
+  console.log('Signer', certificate.subject.values.commonName);
+  console.log('Digest', signerInfo.digestAlgorithmName);
+  console.log('Signature algorithm', signerInfo.signatureAlgorithmName);
+  console.log('Signature', signerInfo.signatureHex);
 }
 ```
 
@@ -290,30 +271,30 @@ const signed = await createPkcs7SignedData({
   ],
 });
 
-if (!signed.ok) {
-  console.log(`sign failed: ${signed.error.code}`);
-} else {
-  // Without the content, verification fails typed:
-  const missing = await verifyPkcs7SignedData(signed.value.der);
+if (!signed.ok) throw new Error(signed.code);
+const envelope = signed.value.der;
 
-  // Tampered content: digest check catches it
-  const forged = await verifyPkcs7SignedData(signed.value.der, {
-    content: new TextEncoder().encode('tree evil…'),
-  });
+// A detached signature has no embedded content to verify.
+const missing = await verifyPkcs7SignedData(envelope);
+if (missing.ok || missing.code !== 'detached_content_required') {
+  throw new Error('Expected detached_content_required');
+}
+console.log('No content', missing.code);
 
-  // The externally-held original bytes verify
-  const result = await verifyPkcs7SignedData(signed.value.der, {
-    content,
-  });
+// Different bytes produce a different digest from the one the signer supplied.
+const changed = await verifyPkcs7SignedData(envelope, {
+  content: new TextEncoder().encode('tree def…'),
+});
+if (changed.ok || changed.code !== 'message_digest_mismatch') {
+  throw new Error('Expected message_digest_mismatch');
+}
+console.log('Changed content', changed.code);
 
-  const info = result.ok ? result.value.signerInfos[0] : undefined;
-  console.log(`\
-blob size:   ${signed.value.der.length} bytes (no eContent)
-no content:  ok=${missing.ok} (${missing.ok ? '' : missing.error.code})
-forged:      ok=${forged.ok} (${forged.ok ? '' : forged.error.code})
-original:    ok=${result.ok}
-signature:   ${info?.signatureAlgorithmName}, ${info?.signatureHex.slice(0, 48)}…
-digest:      ${info?.digestAlgorithmName}`);
+const original = await verifyPkcs7SignedData(envelope, { content });
+if (!original.ok) throw new Error(original.code);
+for (const signer of original.signers) {
+  console.log('Verified signer', signer.certificate.subject.values.commonName);
+  console.log('Detached signature', signer.signerInfo.signatureHex);
 }
 ```
 
@@ -335,35 +316,28 @@ import {
   splitPemBlocks,
 } from 'micro509/pem';
 
-// A real certificate to feed the PEM helpers
-const { certificate } = await createSelfSignedCertificate({
+const { certificate, keyPair } = await createSelfSignedCertificate({
   subject: { commonName: 'pem.example' },
 });
-const pem = certificate.pem;
 
-// Decode a single PEM block to DER (typed result)
-const der = unwrap(pemDecode('CERTIFICATE', pem));
+// The expected label identifies the block to decode.
+const der = unwrap(pemDecode('CERTIFICATE', certificate.pem));
+const encoded = pemEncode('CERTIFICATE', der);
+console.log('Re-encoded certificate', encoded);
+console.log('Certificate PEM matches', encoded === certificate.pem);
 
-// Encode DER back to PEM
-const pemEncoded = pemEncode('CERTIFICATE', der);
+// Splitting preserves file order. Categorizing groups blocks by type.
+const key = await keyPair.exportPkcs8Pem();
+const bundle = certificate.pem + key;
+const blocks = unwrap(splitPemBlocks(bundle));
+for (const block of blocks) {
+  console.log('Label', block.label);
+}
 
-// Split a multi-block PEM file
-const multiPem = `${pem}\n${pem}`;
-const blocks = unwrap(splitPemBlocks(multiPem));
-
-// Categorize blocks by type
-const { certificates, certificateRequests, privateKeys } = unwrap(
-  categorizePemBlocks(multiPem),
-);
-
-console.log(`\
-der bytes:    ${der.length}
-der tail:     ${[...der.slice(-8)].map((byte) => byte.toString(16).padStart(2, '0')).join(' ')}
-round-trip:   ${pemEncoded === pem}
-blocks:       ${blocks.map((block) => block.label).join(', ')}
-certs:        ${certificates.length}
-csrs:         ${certificateRequests.length}
-private keys: ${privateKeys.length}`);
+const grouped = unwrap(categorizePemBlocks(bundle));
+console.log('Certificates', grouped.certificates.length);
+console.log('Private keys', grouped.privateKeys.length);
+console.log('Certificate requests', grouped.certificateRequests.length);
 ```
 
 </LiveCode>

@@ -7,6 +7,7 @@
  * @module
  */
 
+import { hexToBytes } from '#micro509/internal/asn1/asn1';
 import { DECODE_REFUSAL_CODES, rethrowDecodeRefusal } from '#micro509/internal/asn1/decode-refusal';
 import {
 	bitString,
@@ -77,9 +78,7 @@ export interface ValidityInput {
 	readonly days?: number;
 }
 
-/**
- * Input for {@linkcode createCertificate}.
- */
+/** Input for {@linkcode createCertificate} with an explicit issuer distinguished name. */
 export interface CreateCertificateInput {
 	/**
 	 * Issuer distinguished name.
@@ -126,6 +125,15 @@ export interface CreateCertificateInput {
 	 * key.
 	 */
 	readonly signature?: SignatureProfileInput;
+}
+
+/** Omit the issuer name to copy the certificate's subject DER exactly. */
+export interface CreateCertificateFromIssuerInput
+	extends Omit<CreateCertificateInput, 'issuer' | 'issuerCertificate'> {
+	/** An explicit name selects {@linkcode CreateCertificateInput} instead. */
+	readonly issuer?: never;
+	/** Certificate supplying both the issuer name and authority key identifier. */
+	readonly issuerCertificate: NonNullable<CreateCertificateInput['issuerCertificate']>;
 }
 
 /**
@@ -260,6 +268,9 @@ export async function createSelfSignedCertificate(
 /**
  * Create an X.509 certificate signed by `input.signerPrivateKey`.
  *
+ * Omit `issuer` to copy the exact subject DER of `issuerCertificate`, including
+ * repeated attributes and multi-valued RDNs. An explicit `issuer` takes precedence.
+ *
  * The certificate encodes `input.subject`, `input.publicKey`, and any supplied
  * extensions. When `serialNumber` is omitted, a random positive serial number is
  * generated. When `validity` is omitted, the certificate is valid from now for
@@ -268,7 +279,6 @@ export async function createSelfSignedCertificate(
  * @example
  * ```ts
  * const certificate = await createCertificate({
- * 	issuer: { commonName: 'Example Root CA' },
  * 	subject: { commonName: 'example.com' },
  * 	publicKey: leafKeys.publicKey,
  * 	signerPrivateKey: issuer.keyPair.privateKey,
@@ -279,7 +289,9 @@ export async function createSelfSignedCertificate(
  * @param input Issuer, subject, key, validity, and extension settings.
  * @returns The encoded certificate material.
  */
-export function createCertificate(input: CreateCertificateInput): Promise<CertificateMaterial> {
+export function createCertificate(
+	input: CreateCertificateInput | CreateCertificateFromIssuerInput,
+): Promise<CertificateMaterial> {
 	return issueCertificate(input, 'issuer');
 }
 
@@ -289,24 +301,23 @@ export function createCertificate(input: CreateCertificateInput): Promise<Certif
  * `'subject'` (RFC 5280 §4.2.1.1).
  */
 async function issueCertificate(
-	input: CreateCertificateInput,
+	input: CreateCertificateInput | CreateCertificateFromIssuerInput,
 	authority: 'issuer' | 'subject',
 ): Promise<CertificateMaterial> {
 	const subjectPublicKeyInfo = await exportSpkiDer(input.publicKey);
+	const issuerCertificate =
+		input.issuerCertificate === undefined
+			? undefined
+			: issuerCertificateOf(input.issuerCertificate);
 	const authorityKeyIdentifier =
 		authority === 'subject'
 			? buildSubjectKeyIdentifier(subjectPublicKeyInfo)
-			: input.issuerCertificate === undefined
+			: issuerCertificate === undefined
 				? undefined
-				: issuerKeyIdentifier(issuerCertificateOf(input.issuerCertificate));
+				: issuerKeyIdentifier(issuerCertificate);
 	const signatureAlgorithm = getSignatureAlgorithm(input.signerPrivateKey, input.signature);
 	const validity = resolveValidity(input.validity);
-	if (isNameInputEmpty(input.issuer)) {
-		throwMicro509Error<CreateCertificateErrorCode>(
-			'issuer_distinguished_name_empty',
-			'issuer must be a non-empty distinguished name',
-		);
-	}
+	const issuerDer = issuerNameDer(input.issuer, issuerCertificate);
 	const subjectIsEmpty = isNameInputEmpty(input.subject);
 	const extensions = buildCertificateExtensions(
 		subjectPublicKeyInfo,
@@ -318,7 +329,7 @@ async function issueCertificate(
 		explicitContext(0, integerFromNumber(2)),
 		encodeSerialNumber(input.serialNumber),
 		encodeAlgorithmIdentifier(signatureAlgorithm),
-		encodeName(input.issuer),
+		issuerDer,
 		sequence([time(validity.notBefore), time(validity.notAfter)]),
 		encodeName(input.subject),
 		subjectPublicKeyInfo,
@@ -337,6 +348,21 @@ async function issueCertificate(
 	]);
 
 	return materializeCertificate(certificateDer);
+}
+
+function issuerNameDer(
+	issuer: NameInput | undefined,
+	certificate: ParsedCertificate | undefined,
+): Uint8Array {
+	if (issuer !== undefined) {
+		if (!isNameInputEmpty(issuer)) return encodeName(issuer);
+	} else if (certificate !== undefined && certificate.subject.attributes.length > 0) {
+		return hexToBytes(certificate.subject.derHex);
+	}
+	return throwMicro509Error<CreateCertificateErrorCode>(
+		'issuer_distinguished_name_empty',
+		'issuer must be a non-empty distinguished name',
+	);
 }
 
 /** The parsed issuer certificate of a certificate being built. */

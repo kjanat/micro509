@@ -26,15 +26,17 @@ database cache, see [application-owned JWKS caches](./jose-cache.md).
 
 ## Choose your verification inputs
 
-Supply these values from your application's configuration:
+Configure the expected issuer, audience and token type for each application.
+Choose the allowed signature algorithms and the issuer's trusted verification
+key, local JWKS or JWKS URL.
 
-| Input              | Example                                        | Purpose                                                     |
-| ------------------ | ---------------------------------------------- | ----------------------------------------------------------- |
-| Allowed algorithms | `['RS256']`                                    | Restricts the accepted signature algorithm.                 |
-| Issuer             | `https://issuer.example`                       | Identifies the issuer you expect.                           |
-| Audience           | `api://orders`                                 | Identifies the application the token is intended for.       |
-| Token type         | `'JWT'` or `'at+jwt'`                          | Selects the token profile accepted by this application.     |
-| Key source         | Public key, local JWKS, or configured JWKS URL | Supplies the key trusted to verify that issuer's signature. |
+| Input          | Example               |
+| -------------- | --------------------- |
+| Algorithm list | `['RS256']`           |
+| Issuer         | `https://id.test`     |
+| Audience       | `api://orders`        |
+| Token type     | `'JWT'` or `'at+jwt'` |
+| Key source     | Local JWKS            |
 
 The token's `alg`, `iss` and key-location headers do not choose these settings.
 Use the token profile specified by your issuer. Distinct token uses may need
@@ -42,16 +44,13 @@ separate types, audiences and claim policies even when they share signing keys.
 
 ## Verify the same JWT three ways
 
-This runnable example signs one demo token, prints the token and public JWKS,
-and verifies it with each key source. The header's `kid: 'demo-1'` selects the
-matching entry in the JWKS. All three paths apply the same issuer, audience,
-token type and expiry checks.
+Verify one token with a public key, a local JWKS and a remote JWKS.
+The header's `kid: 'demo-1'` selects the same key in both sets. The issuer,
+audience, token type and expiry checks stay the same.
 
-For the remote-resolver path, a small custom transport serves the demo JWKS as
-an HTTP `Response` in memory. This makes the complete example runnable here
-without an external issuer. The resolver still performs key selection, caching
-and real signature verification. [Connecting to your issuer](#connect-to-your-issuer)
-explains how to use its HTTPS endpoint.
+The remote resolver reads an in-memory HTTP response with a five-minute
+cache lifetime. The request counter shows when it reuses that response.
+See [Connect to your issuer](#connect-to-your-issuer) for the HTTPS setup.
 
 <LiveCode>
 
@@ -94,7 +93,7 @@ const local = createJwksKeyResolver(parsed.value);
 let requests = 0;
 const remote = createRemoteJwksKeyResolver({
   url: `${issuer}/.well-known/jwks.json`,
-  // Demo transport. Omit this property to fetch a real issuer's HTTPS URL.
+  // Each transport call counts as one JWKS fetch.
   transport: async (url) => {
     requests++;
     console.log('JWKS request:', url);
@@ -118,17 +117,14 @@ for (const [label, key] of [
   ['Remote JWKS', remote],
 ] as const) {
   const result = await verifyJwt(token, { ...policy, key });
-  console.log(label, result);
   if (!result.ok) throw new Error(`${label}: ${result.code}`);
   console.log(`${label} claims:`, result.value.claims);
 }
 
 // Reuse the resolver for subsequent requests to use its cached JWKS.
-console.log(
-  'Cached verification:',
-  await verifyJwt(token, { ...policy, key: remote }),
-);
-console.log('JWKS requests after two remote verifications:', requests);
+const cached = await verifyJwt(token, { ...policy, key: remote });
+if (!cached.ok) throw new Error(cached.code);
+console.log('JWKS requests after two verifications', requests);
 
 // A valid signature does not make this token valid for a different audience.
 const rejected = await verifyJwt(token, {
@@ -136,7 +132,10 @@ const rejected = await verifyJwt(token, {
   key: remote,
   claims: { issuer, audience: 'api://another-service' },
 });
-console.log('Wrong audience (expected audience_mismatch):', rejected);
+if (rejected.ok || rejected.code !== 'audience_mismatch') {
+  throw new Error('Expected audience_mismatch');
+}
+console.log('Wrong audience', rejected.code);
 ```
 
 </LiveCode>
@@ -154,7 +153,7 @@ acting on those claims.
 ## Connect to your issuer
 
 Configure one `createRemoteJwksKeyResolver` per issuer at application startup.
-Use the issuer's documented JWKS URL and omit the demo's `transport` property.
+Use the issuer's documented JWKS URL and omit `transport`.
 The resolver uses `fetch`. Pass the received compact JWT string to `verifyJwt`
 with that resolver as `key`, as in the example above.
 
@@ -162,13 +161,17 @@ For an HTTP API, obtain the token from the request's `Authorization: Bearer …`
 header. Your issuer and audience come from configuration. Reuse the resolver
 across requests so its key cache and refresh cooldown can work.
 
-| Situation                                 | Resolver behavior                                                                 |
-| ----------------------------------------- | --------------------------------------------------------------------------------- |
-| First verification                        | Fetches the JWKS when verification reaches key resolution.                        |
-| Another request within freshness lifetime | Uses the cached set.                                                              |
-| Unknown `kid`                             | Attempts a refresh if the cooldown permits it. Otherwise returns `key_not_found`. |
-| Expired cached set                        | Requires a refresh. If it cannot fetch a fresh set, returns `jwks_unavailable`.   |
-| Key rotation                              | A refresh replaces the set. Publish a new key with a new `kid`.                   |
+| Event         | Resolver action    |
+| ------------- | ------------------ |
+| First lookup  | Fetch keys         |
+| Fresh cache   | Reuse keys         |
+| Unknown `kid` | Refresh if allowed |
+| Expired cache | Require fresh keys |
+| Rotation      | Replace on refresh |
+
+During cooldown, an unknown `kid` returns `key_not_found`. If an expired
+set cannot be refreshed, the resolver returns `jwks_unavailable`. Publish
+each new key with a fresh `kid`.
 
 The default fetch deadline is 5 seconds, response limit is 64 KiB, key limit is
 32, and refresh cooldown is 30 seconds. The cooldown suppresses new fetches,
@@ -212,13 +215,17 @@ pretty-printing increase the response size.
 At publication time, measure the exact response with
 `new TextEncoder().encode(text).byteLength`. Choose a fixed budget with room
 for rotation. For the compact example, 70,000 bytes would cover the overlap.
-Apply that budget to the API you use.
 
-| Input                  | Setting                                                           |
-| ---------------------- | ----------------------------------------------------------------- |
-| Original text or bytes | `parseJwks(text, { maxBytes: 70_000 })`                           |
-| Already parsed object  | `validateJwks(value, { maxBytes: 70_000 })` measures compact JSON |
-| Issuer endpoint        | `createRemoteJwksKeyResolver({ url, maxResponseBytes: 70_000 })`  |
+Use `{ maxBytes: 70_000 }` with either local API. The remote resolver
+takes `{ url, maxResponseBytes: 70_000 }`.
+
+| API                       | Bytes counted  |
+| ------------------------- | -------------- |
+| `parseJwks`               | Original input |
+| `validateJwks`            | Compact JSON   |
+| [Remote resolver][remote] | HTTP body      |
+
+[remote]: ../api/fn/createRemoteJwksKeyResolver
 
 The local APIs return `limit_exceeded` above the byte limit. A remote resolver
 returns `jwks_malformed` with the configured cap in `details.maxResponseBytes`
@@ -254,19 +261,21 @@ import against a fresh set needs no fetch and leaves the refresh cooldown in pla
 
 ## Handle rejected tokens
 
-A JOSE verification failure has `result.code` at the top level:
-`{ ok: false, code, message, details? }`. The examples print that result so you can
-inspect the code and details. In an application, handle the relevant category:
+When `verifyJwt` returns `ok: false`, branch on `result.code`. Reject a token
+that fails its checks. If the key source or provider fails, the token
+remains unverified.
 
-| Codes                                                           | Application response                                                           |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `expired`, `not_yet_valid`, `issued_in_future`, `token_too_old` | Reject the token under the configured time policy.                             |
-| `issuer_mismatch`, `audience_mismatch`, `token_type_mismatch`   | Reject a token for a different issuer, application or token profile.           |
-| `invalid_signature`, malformed-token codes                      | Reject the token.                                                              |
-| `key_not_found`, `key_unsuitable`, `ambiguous_key`              | Check the issuer's key publication and your key-selection configuration.       |
-| `unsupported_algorithm`                                         | Check the runtime's native support for the requested operation.                |
-| `jwks_unavailable`, `jwks_malformed`, `aborted`                 | Handle the key-source failure or cancellation. Verification has not succeeded. |
-| `invalid_options`                                               | Fix your application's verification settings.                                  |
+| Failure               | Response       |
+| --------------------- | -------------- |
+| Timing[^timing]       | Reject token   |
+| Profile[^profile]     | Reject token   |
+| Token data[^token]    | Reject token   |
+| Selection[^selection] | Check `kid`    |
+| Resolver[^resolver]   | Check provider |
+| Algorithm[^algorithm] | Check support  |
+| Key set[^jwks]        | Check source   |
+| Cancellation[^cancel] | Stop waiting   |
+| Settings[^options]    | Fix options    |
 
 Parsing limits, algorithm admission and the `typ` policy apply first. A wrong
 ML-DSA or ECDSA signature length then yields `invalid_signature` before key
@@ -274,7 +283,7 @@ resolution, even for a missing or unsuitable key. This avoids a remote fetch
 and preserves the refresh cooldown. RSA signature length depends on the
 modulus, so RSA key resolution and suitability checks still come first.
 
-Use [JOSE error codes](../reference/errors.md#joseerrorcode) for the complete list.
+See [JWT verification errors](../reference/errors.md#verifyjwterrorcode) for the full list.
 Signing and resolver construction throw a `ResultError` for invalid configuration.
 
 ## Adjust claims policy
@@ -282,14 +291,23 @@ Signing and resolver construction throw a `ResultError` for invalid configuratio
 `exp` is required by default. Present `exp`, `nbf` and `iat` values must be JSON
 numbers. Expiry is reached when the verification time is at or after `exp`.
 
-| Option in `claims`      | Default and use                                                                              |
-| ----------------------- | -------------------------------------------------------------------------------------------- |
-| `issuer`, `audience`    | Required. Accept a configured string or list of strings.                                     |
-| `requiredClaims`        | `['exp']`. Add claims your token profile requires. Supplying a list replaces this default.   |
-| `clockToleranceSeconds` | `0`. Accepts 0–600 seconds for time checks.                                                  |
-| `maxAgeSeconds`         | Omitted. When supplied, also requires `iat`.                                                 |
-| `futureIssuedAt`        | `'reject'`. Use `'allow'` only when your token profile permits it.                           |
-| `now`                   | Current time. Supply a function returning a valid `Date` for a controlled verification time. |
+| Claim option         | Default      |
+| -------------------- | ------------ |
+| `issuer`, `audience` | Required     |
+| `requiredClaims`     | `['exp']`    |
+| `maxAgeSeconds`      | Unset        |
+| `futureIssuedAt`     | `'reject'`   |
+| `now`                | System clock |
+
+Supply a string or list of strings for each issuer and audience check.
+A custom `requiredClaims` list replaces the default. Include `exp` to keep
+requiring an expiry.
+
+`clockToleranceSeconds` defaults to 0 and accepts 0 to 600 seconds.
+Setting `maxAgeSeconds` also
+requires `iat`. Use `futureIssuedAt: 'allow'` only if your profile permits
+future issue times. For a fixed clock, pass a function returning a valid
+`Date` as `now`.
 
 The API also exposes `{ unchecked: true }` for issuer, audience and token-type
 policies when an application deliberately delegates those checks. The examples
@@ -333,10 +351,12 @@ const result = await verifyCompactJws(token, {
   key: keys.publicKey,
   tokenType: { absent: true },
 });
-console.log('Compact JWS:', token);
-console.log('Verification:', result);
-if (result.ok)
-  console.log('Payload:', new TextDecoder().decode(result.value.payload));
+if (!result.ok) throw new Error(result.code);
+
+console.log('Compact JWS', token);
+console.log('Verified algorithm', result.value.header.alg);
+const message = new TextDecoder().decode(result.value.payload);
+console.log('Verified payload', message);
 ```
 
 </LiveCode>
@@ -355,17 +375,24 @@ bounds still apply; `maxBytes` measures the compact JSON data's UTF-8 spelling,
 not the lost original response size. An object cannot reveal duplicate members
 that `JSON.parse` already discarded. Keep raw bytes when that check matters.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
+import { generateKeyPair } from 'micro509/keys';
 import { parseJwks, validateJwks } from 'micro509/jose';
 
-const original = { keys: [{ kty: 'oct', k: 'AA', kid: 'inspection-only' }] };
+const pair = await generateKeyPair({ kind: 'ecdsa', curve: 'P-256' });
+const publicJwk = await pair.exportPublicJwk();
+const original = { keys: [publicJwk] };
 const checked = validateJwks(original);
 if (!checked.ok) throw new Error(checked.code);
+
+// Mutating the input cannot remove a key from the validated snapshot.
 original.keys.length = 0;
 if (checked.value.keys.length !== 1) throw new Error('snapshot changed');
-console.log('Owned snapshot keys:', checked.value.keys.length);
+console.log('Original key count', original.keys.length);
+console.log('Key retained by the snapshot', checked.value.keys[0]);
+
 const duplicate = '{"keys":[],"keys":[]}';
 if (parseJwks(duplicate).ok) throw new Error('duplicate accepted');
 console.log(
@@ -387,13 +414,20 @@ or token verification; use `TextEncoder`/`TextDecoder` explicitly for text.
 <LiveCode>
 
 ```ts
+import { randomBytes } from 'micro509/crypto';
 import { base64UrlEncode, base64UrlDecode } from 'micro509/jose';
 
-const bytes = crypto.getRandomValues(new Uint8Array(32));
+// These bytes encode as +/8= in standard Base64 and -_8 in base64url.
+const example = Uint8Array.of(0xfb, 0xff);
+console.log('URL-safe alphabet', base64UrlEncode(example));
+
+// Encode a fresh 128-bit nonce for use in a URL.
+const bytes = randomBytes(16);
 const encoded = base64UrlEncode(bytes);
 const decoded = base64UrlDecode(encoded);
 console.log('URL-safe:', encoded);
-console.log('Round-trip bytes:', decoded?.length);
+if (!decoded) throw new Error('Expected valid base64url');
+console.log('Decoded bytes', Array.from(decoded));
 console.log('Padding rejected:', base64UrlDecode(encoded + '=') === undefined);
 ```
 
@@ -406,13 +440,17 @@ non-empty `algorithms` list. Adding library support does not expand an existing
 `['RS256']` policy. RSA keys are bound to their hash at generation/import; an
 RS256 key cannot be reused for RS384 by changing only the token option.
 
-| Algorithm | Key                     | Hash    | Signature encoding   |
-| --------- | ----------------------- | ------- | -------------------- |
-| RS256     | RSA, at least 2048 bits | SHA-256 | RSA signature octets |
-| RS384     | RSA, at least 2048 bits | SHA-384 | RSA signature octets |
-| RS512     | RSA, at least 2048 bits | SHA-512 | RSA signature octets |
-| ES256     | ECDSA P-256             | SHA-256 | 64-byte raw R \|\| S |
-| ES384     | ECDSA P-384             | SHA-384 | 96-byte raw R \|\| S |
+| `alg` | Key   | Hash    |
+| ----- | ----- | ------- |
+| RS256 | RSA   | SHA-256 |
+| RS384 | RSA   | SHA-384 |
+| RS512 | RSA   | SHA-512 |
+| ES256 | P-256 | SHA-256 |
+| ES384 | P-384 | SHA-384 |
+
+RSA keys must be at least 2048 bits. JWS stores the RSA signature
+bytes directly. ECDSA signatures contain raw `R || S`, 64 bytes for ES256 and
+96 bytes for ES384.
 
 These profiles follow [RFC 7518 §§3.3–3.4](https://www.rfc-editor.org/rfc/rfc7518.html#section-3.3).
 ECDSA JWS signatures never use ASN.1 DER or the generic verifier's encoding retry.
@@ -459,29 +497,32 @@ Signing input errors throw coded `ResultError`s as documented above.
 ## Use ML-DSA
 
 Use a runtime with [native ML-DSA support](../reference/runtimes.md#ml-dsa-in-jose).
+On Cloudflare Workers, enable `webcrypto_modern_algorithms`.
 Generate or import the signing key with WebCrypto and pass its private
 `CryptoKey` to `signCompactJws` or `signJwt`. Each algorithm uses pure ML-DSA
 with an empty context over the original JWS signing input
 ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964.html)).
 
-| Algorithm | Public key bytes | Signature bytes |
-| --------- | ---------------: | --------------: |
-| ML-DSA-44 |             1312 |            2420 |
-| ML-DSA-65 |             1952 |            3309 |
-| ML-DSA-87 |             2592 |            4627 |
+Both sizes are in bytes.
+
+| Variant   | Public key | Signature |
+| --------- | ---------: | --------: |
+| ML-DSA-44 |       1312 |      2420 |
+| ML-DSA-65 |       1952 |      3309 |
+| ML-DSA-87 |       2592 |      4627 |
 
 Check the [JWKS byte budget](#size-a-jwks-for-rotation) before rotation.
 Publish only the public JWK. It needs `kty: 'AKP'`, the exact `alg` and a
 canonical unpadded base64url `pub`. A key carrying `priv` is never selected.
 The resolver imports a non-extractable key with only the `verify` usage.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import {
   createJwksKeyResolver,
+  parseJwks,
   signCompactJws,
-  validateJwks,
   verifyCompactJws,
 } from 'micro509/jose';
 
@@ -491,14 +532,24 @@ const keys = await crypto.subtle.generateKey(algorithm, false, [
   'verify',
 ]);
 if (!('privateKey' in keys)) throw new Error('Expected a key pair');
+
+// JSON serialization drops the undefined fields that workerd 2026-12-08
+// adds to public AKP keys. parseJwks reads the resulting wire format.
 const publicJwk = await crypto.subtle.exportKey('jwk', keys.publicKey);
-const set = validateJwks({ keys: [publicJwk] });
-if (!set.ok) throw new Error(set.code);
+const publishedKeys = JSON.stringify({ keys: [publicJwk] });
+console.log('Published ML-DSA key', publicJwk);
+
+// The sender signs the order with the private key.
 const token = await signCompactJws({
   algorithm,
   privateKey: keys.privateKey,
   payload: new TextEncoder().encode('Order 42'),
 });
+
+// The recipient reads the published JWKS and verifies the signature.
+const set = parseJwks(publishedKeys);
+if (!set.ok) throw new Error(set.code);
+
 const result = await verifyCompactJws(token, {
   algorithms: [algorithm],
   key: createJwksKeyResolver(set.value),
@@ -527,3 +578,31 @@ limits. Configure these bounds through [`JoseLimits`](../api/jose.md).
 Continue with the [JOSE API reference](../api/jose.md),
 [public-key import](./keys.md#import-and-export), or
 [certificate-chain verification](./verification.md) for X.509 trust validation.
+
+[^timing]: `expired`, `not_yet_valid`, `issued_in_future` and `token_too_old`
+    indicate a failure of the configured [time checks](#adjust-claims-policy).
+
+[^profile]: `issuer_mismatch`, `audience_mismatch` and `token_type_mismatch`
+    mean the token does not match your application's [expected profile](#choose-your-verification-inputs).
+
+[^token]: Reject `invalid_signature` and parsing failures such as
+    `malformed_token`, `invalid_encoding` and `invalid_json`.
+
+[^selection]: For `key_not_found`, `key_unsuitable` or `ambiguous_key`, check
+    the issuer's published keys, their identifiers and your selection policy.
+
+[^resolver]: `key_resolution_failed` can come from the resolver or from
+    WebCrypto failing to import the selected key. Check both.
+
+[^algorithm]: For `unsupported_algorithm`, check the resolver's supported
+    algorithms and the [runtime's native support](../reference/runtimes.md).
+    A token outside your allowlist instead gives `algorithm_not_allowed`.
+
+[^jwks]: For `jwks_unavailable`, check the endpoint and refresh cooldown.
+    For `jwks_malformed`, check the document and its [size limits](#size-a-jwks-for-rotation).
+
+[^cancel]: `aborted` means the caller cancelled key resolution. The token
+    remains unverified.
+
+[^options]: `invalid_options` means the application supplied unusable settings,
+    such as an empty algorithm list.

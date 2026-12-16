@@ -18,15 +18,13 @@ native operation runs through the TypeScript implementation.
 
 ## Encrypt and decrypt a message
 
-The example uses a disposable demo password and RFC 9106's 64 MiB Argon2id
-parameter set. `memoryKiB` is measured in **KiB**, `passes` is the number of passes
-through that memory, and `parallelism` is the number of lanes. The 32-byte output
-becomes an AES-256-GCM key.
+RFC 9106's second recommended Argon2id profile uses 64 MiB of memory
+(`memoryKiB: 65536`), three passes and four lanes. Its 32-byte output
+becomes the AES-256-GCM key.
 
-Each run prints a compact encrypted record with base64url-encoded binary fields.
-It serializes and reloads that JSON, validates its fields, derives the key again,
-and verifies the recovered message. It also modifies the ciphertext to demonstrate
-AES-GCM authentication. Neither the password nor derived key is printed or saved.
+To decrypt the message later, the reader needs the password and the saved
+record. The record carries the Argon2 parameters, salt, IV and ciphertext.
+Changing even one ciphertext byte makes AES-GCM authentication fail.
 
 <LiveCode>
 
@@ -72,16 +70,20 @@ try {
     key,
     new TextEncoder().encode(message),
   );
-  const saved = JSON.stringify({
-    format: 1,
-    kdf: parameters,
-    passwordEncoding: 'UTF-8',
-    salt: encode(salt),
-    cipher: 'AES-256-GCM',
-    iv: encode(iv),
-    ciphertext: encode(new Uint8Array(ciphertext)),
-  });
-  console.log('Saved record:', saved);
+  const saved = JSON.stringify(
+    {
+      format: 1,
+      kdf: parameters,
+      passwordEncoding: 'UTF-8',
+      salt: encode(salt),
+      cipher: 'AES-256-GCM',
+      iv: encode(iv),
+      ciphertext: encode(new Uint8Array(ciphertext)),
+    },
+    null,
+    2,
+  );
+  console.log('Saved record', saved);
 
   // Later: reload the saved JSON and use the same password.
   const record = loadRecord(saved);
@@ -230,23 +232,31 @@ memory or too many passes returns `limit_exceeded` before derivation starts.
 Limits apply per call. Four simultaneous 64 MiB derivations can use about
 256 MiB for Argon2 alone. Set a separate concurrency limit for your application.
 
-| Result code          | What to do                                                                                                         |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `invalid_parameters` | Check input types, integer ranges and parameter relationships. Memory must be at least eight times the lane count. |
-| `limit_exceeded`     | Reject the record or explicitly approve a higher resource budget.                                                  |
-| `unsupported`        | Check the runtime, variant and version, or choose a backend that implements them.                                  |
-| `derivation_failed`  | Report a derivation failure. Backend exception text is omitted from the result.                                    |
+| Failure              | Check               |
+| -------------------- | ------------------- |
+| `invalid_parameters` | Types and ranges    |
+| `limit_exceeded`     | Resource budget     |
+| `unsupported`        | Variant and version |
+| `derivation_failed`  | Backend             |
+
+Memory in KiB must be at least eight times the lane count. Reject requests
+above budget unless you explicitly approve a higher limit. For unsupported
+parameters, check which backend implements the requested version and
+variant. Derivation failures omit the backend's exception text.
 
 ## Open an existing format
 
-The format defines the password preprocessing and parameters. Applying the demo's
-parameters to an existing file will derive a different key.
+Use the password preprocessing and KDF parameters recorded by the file format.
+Changing either derives a different key.
 
-| Format                  | Inputs to prepare                                                                                                                                                                                            |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Bitwarden / Vaultwarden | Apply the format's account-identifier normalization and SHA-256 salt preprocessing. Convert its memory setting from MiB to KiB.                                                                              |
-| KDBX                    | Supply the precomputed composite key as `password`, the recorded salt and Argon2 version, and convert its memory value from bytes to KiB. Both recorded versions are supported.                              |
-| PKCS#8 / PFX            | Use the existing [encrypted-key](./keys.md#encrypted-pkcs8) and [PKCS](./pkcs.md) APIs for their container-specific KDFs and encryption. `deriveArgon2` does not add an Argon2 encoding to those containers. |
+- **Bitwarden and Vaultwarden** require account-identifier normalization
+  and SHA-256 salt preprocessing. Convert memory from MiB to KiB.
+- **KDBX** uses the precomputed composite key as `password`. Supply the
+  recorded salt and Argon2 version. Convert memory from bytes to KiB.
+  Both recorded versions are supported.
+- **PKCS#8 and PFX** use their own KDF and encryption formats. Use the
+  [encrypted-key](./keys.md#encrypted-pkcs-8) and [PKCS](./pkcs.md) APIs.
+  `deriveArgon2` does not add an Argon2 encoding to these containers.
 
 For format vectors and preprocessing examples, see the
 [Argon2 implementation notes](https://github.com/kjanat/micro509/blob/master/docs/ARGON2.md).

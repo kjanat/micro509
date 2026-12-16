@@ -22,6 +22,7 @@ export {
 export type {
 	CertificateMaterial,
 	CreateCertificateErrorCode,
+	CreateCertificateFromIssuerInput,
 	CreateCertificateInput,
 	CreateSelfSignedCertificateBase,
 	CreateSelfSignedCertificateInput,
@@ -67,6 +68,7 @@ export {
 	parseAuthorityInfoAccessMethodOid,
 } from '#micro509/x509/extensions/access';
 export {
+	encodeAlternativeNames,
 	encodeSubjectAltName,
 	parseSubjectAltNames as decodeSubjectAltNames,
 } from '#micro509/x509/extensions/alternative-names';
@@ -80,6 +82,7 @@ export {
 	parseBasicConstraints as decodeBasicConstraints,
 	parseNameConstraints as decodeNameConstraints,
 } from '#micro509/x509/extensions/constraints';
+export { EXTENSION_CRITICALITY } from '#micro509/x509/extensions/criticality';
 export {
 	decodeExtension,
 	decodeExtensionMap,
@@ -149,6 +152,7 @@ export type {
 	UnsupportedNameConstraintForm,
 	UserNoticePolicyQualifierInfo,
 } from '#micro509/x509/extensions/model';
+export { KEY_USAGES, KNOWN_EXTENDED_KEY_USAGES } from '#micro509/x509/extensions/model';
 export {
 	encodeCertificatePolicies,
 	encodeInhibitAnyPolicy,
@@ -195,7 +199,11 @@ export {
 } from '#micro509/x509/names/display';
 export type { NameEncoderErrorCode } from '#micro509/x509/names/encode';
 export { encodeName, encodeRelativeDistinguishedName } from '#micro509/x509/names/encode';
-export { getNameFieldOid, parseNameFieldOid } from '#micro509/x509/names/fields';
+export {
+	getNameFieldOid,
+	parseNameFieldAlias,
+	parseNameFieldOid,
+} from '#micro509/x509/names/fields';
 export type {
 	GeneralName,
 	NameAttribute,
@@ -209,4 +217,14 @@ export type {
 	SubjectAltName,
 } from '#micro509/x509/names/model';
 export { parseDistinguishedNameDer } from '#micro509/x509/names/read';
+export type {
+	GeneralNameTagNumber,
+	GeneralNameType,
+	GeneralNameWireTag,
+} from '#micro509/x509/names/tags';
+export {
+	GENERAL_NAME_TAGS,
+	generalNameTypeByTagNumber,
+	generalNameTypeByWireTag,
+} from '#micro509/x509/names/tags';
 export { parseCertificateFromSource, parseCertificatesFromSource } from '#micro509/x509/source';

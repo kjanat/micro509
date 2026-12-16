@@ -31,3 +31,5 @@ export {
 export type { HmacSha256ErrorCode, HmacSha256Result } from '#micro509/crypto/hmac';
 export { importHmacSha256Key, signHmacSha256, verifyHmacSha256 } from '#micro509/crypto/hmac';
 export { verifySignature } from '#micro509/crypto/verify';
+export type { Sha2DigestName } from '#micro509/internal/crypto/digest-names';
+export { normalizeSha2Digest } from '#micro509/internal/crypto/digest-names';

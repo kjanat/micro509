@@ -4,6 +4,7 @@
  * @module
  */
 
+import type { EXTENSION_CRITICALITY } from '#micro509/x509/extensions/criticality';
 import type {
 	GeneralName,
 	ParsedRelativeDistinguishedName,
@@ -26,7 +27,7 @@ export interface KnownParsedExtensionAccumulator {
 	readonly keyUsage?: ParsedBitFlags<KeyUsage>;
 	/** Extended Key Usage purposes (serverAuth, clientAuth, etc.). */
 	readonly extendedKeyUsage?: readonly ExtendedKeyUsage[];
-	/** Subject Alternative Names (dns, ip, email, uri, srv, directoryName). */
+	/** Subject alternative names in the certificate or CSR. */
 	readonly subjectAltNames?: readonly SubjectAltName[];
 	/** Issuer Alternative Names (RFC 5280 §4.2.1.7, same GeneralNames syntax). */
 	readonly issuerAltNames?: readonly SubjectAltName[];
@@ -60,6 +61,12 @@ export type MutableKnownParsedExtensionAccumulator = {
 	-readonly [Key in keyof KnownParsedExtensionAccumulator]: KnownParsedExtensionAccumulator[Key];
 };
 
+/** Fixed criticality or a default callers may override. */
+export type ExtensionCriticality =
+	| { readonly kind: 'required' }
+	| { readonly kind: 'forbidden' }
+	| { readonly kind: 'configurable'; readonly default: boolean; readonly customOnly?: true };
+
 /**
  * Full lifecycle definition for a known X.509 extension: decode, encode,
  * and apply-to-accumulator during parsing.
@@ -72,6 +79,10 @@ export interface ExtensionDefinition<TParsed, TInput = TParsed> {
 	readonly oid: string;
 	/** Contexts where this extension is valid (`'certificate'`, `'csr'`, or both). */
 	readonly contexts: readonly ExtensionRegistryContext[];
+	/** Registry field used for typed criticality overrides. */
+	readonly field: keyof KnownParsedExtensionAccumulator;
+	/** Certificate and CSR builders enforce this policy for typed and raw values. */
+	readonly criticality: ExtensionCriticality;
 	/** Whether the extension is marked critical by default when encoding. */
 	readonly defaultCritical: boolean;
 	/** When true, the extension is computed by the builder (e.g. SKI, AKI) rather than user-supplied. */
@@ -127,23 +138,22 @@ export interface ParsedBitFlags<T extends string> {
 	readonly nonZeroPadding: boolean;
 }
 
-/**
- * RFC 5280 §4.2.1.3 Key Usage bit flag.
- *
- * Each value corresponds to one bit in the KeyUsage BIT STRING.
- *
- * @see {@link https://datatracker.ietf.org/doc/html/rfc5280#section-4.2.1.3 RFC 5280 §4.2.1.3}
- */
-export type KeyUsage =
-	| 'digitalSignature'
-	| 'nonRepudiation'
-	| 'keyEncipherment'
-	| 'dataEncipherment'
-	| 'keyAgreement'
-	| 'keyCertSign'
-	| 'cRLSign'
-	| 'encipherOnly'
-	| 'decipherOnly';
+/** Supported Key Usage flags in RFC 5280 §4.2.1.3 bit order. */
+export const KEY_USAGES = [
+	'digitalSignature',
+	'nonRepudiation',
+	'keyEncipherment',
+	'dataEncipherment',
+	'keyAgreement',
+	'keyCertSign',
+	'cRLSign',
+	'encipherOnly',
+	'decipherOnly',
+] as const;
+Object.freeze(KEY_USAGES);
+
+/** One bit of the Key Usage extension. */
+export type KeyUsage = (typeof KEY_USAGES)[number];
 
 /**
  * Revocation reason flags for CRL Distribution Points and Issuing Distribution Points
@@ -431,10 +441,29 @@ export interface InhibitAnyPolicy {
  *
  * Every field is optional. Omitted extensions are not encoded. Built-in
  * extensions (SKI, AKI, basicConstraints defaults) are handled automatically
- * by the builder.
+ * by the builder. A raw basicConstraints value replaces the implicit default.
+ * A CSR requests extensions independently. Certificate issuance additionally
+ * enforces the relationship between cA, pathLength and keyCertSign.
  */
 export interface CertificateExtensionsInput {
-	/** Subject Alternative Names (dns, ip, email, uri, srv, directoryName). */
+	/**
+	 * Override defaults for configurable typed extensions. Certificate profile rules still apply.
+	 * A CA may set basicConstraints to non-critical only for a key reserved for uses
+	 * other than checking certificate signatures (RFC 5280 §4.2.1.9). Include key usage
+	 * for certificate or CRL signing (§4.2.1.3).
+	 * An empty certificate subject requires a critical SAN. Otherwise the SAN defaults to
+	 * non-critical. Before marking it critical, check that the intended verifier can process
+	 * every name. For example, micro509 decodes UPNs but rejects them in a critical SAN.
+	 */
+	readonly critical?: {
+		readonly [Field in keyof typeof EXTENSION_CRITICALITY as (typeof EXTENSION_CRITICALITY)[Field] extends {
+			readonly kind: 'configurable';
+			readonly customOnly?: never;
+		}
+			? Field
+			: never]?: boolean;
+	};
+	/** Subject alternative names in the certificate or CSR. */
 	readonly subjectAltNames?: readonly SubjectAltName[];
 	/** Key Usage flags (digitalSignature, keyCertSign, etc.). */
 	readonly keyUsage?: readonly KeyUsage[];
@@ -721,14 +750,19 @@ export type AuthorityInformationAccessInput =
 			readonly location: GeneralName;
 	  };
 
-/** Well-known Extended Key Usage purpose strings (RFC 5280 §4.2.1.12). */
-export type KnownExtendedKeyUsage =
-	| 'serverAuth'
-	| 'clientAuth'
-	| 'codeSigning'
-	| 'emailProtection'
-	| 'timeStamping'
-	| 'ocspSigning';
+/** Named Extended Key Usage purposes (RFC 5280 §4.2.1.12). */
+export const KNOWN_EXTENDED_KEY_USAGES = [
+	'serverAuth',
+	'clientAuth',
+	'codeSigning',
+	'emailProtection',
+	'timeStamping',
+	'ocspSigning',
+] as const;
+Object.freeze(KNOWN_EXTENDED_KEY_USAGES);
+
+/** A known Extended Key Usage name. */
+export type KnownExtendedKeyUsage = (typeof KNOWN_EXTENDED_KEY_USAGES)[number];
 
 /** Extended Key Usage purpose identified by a custom OID. */
 export interface CustomExtendedKeyUsage {
@@ -739,17 +773,7 @@ export interface CustomExtendedKeyUsage {
 }
 
 /** Extended Key Usage — either a well-known purpose string or a custom OID. */
-export type ExtendedKeyUsage =
-	| 'serverAuth'
-	| 'clientAuth'
-	| 'codeSigning'
-	| 'emailProtection'
-	| 'timeStamping'
-	| 'ocspSigning'
-	| {
-			readonly type: 'oid';
-			readonly value: string;
-	  };
+export type ExtendedKeyUsage = KnownExtendedKeyUsage | CustomExtendedKeyUsage;
 
 /**
  * The name component of a CRL Distribution Point, mirroring RFC 5280 §4.2.1.13

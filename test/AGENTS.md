@@ -25,26 +25,42 @@ test/
 
 ## WHERE TO LOOK
 
-| Task                       | File                                                       | Notes                                                                                                          |
-| -------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Shared helpers             | `helpers/`                                                 | common DER helpers and synthetic builders                                                                      |
-| Chain validation coverage  | `verify.test.ts`                                           | largest spec-like suite                                                                                        |
-| CRL coverage               | `crl.test.ts`, `revocation.test.ts`                        | direct CRL semantics and orchestration                                                                         |
-| OCSP coverage              | `ocsp.test.ts`, `ocsp-fixtures.test.ts`                    | parser/validator plus focused fixtures                                                                         |
-| PKCS coverage              | `pkcs7.test.ts`, `pkcs7-signeddata.test.ts`, `pfx.test.ts` | SignedData lifecycle, signer pairing, PFX bundles                                                              |
-| Docs example execution     | `guide-examples.test.ts`                                   | runs twice: generated output varies, fixed-fixture output matches                                              |
-| README example execution   | `readme-examples.test.ts`                                  | every README ts fence executes and compiles with zero diagnostics                                              |
-| TLS client recipe          | `peer-authentication.test.ts`                              | runs the `recipes.md` client-auth function on chains from a real `node:tls` handshake                          |
-| JOSE coverage              | `jose-*.test.ts`                                           | codec, JWS, JWT claims, JWKS, remote JWKS over a local `Bun.serve` fixture, interop with `jose`                |
-| Identity coverage          | `identity.test.ts`, `identity-fixtures.test.ts`            | RFC 9525 semantics and fixture corpus                                                                          |
-| Parse hardening            | `parse.test.ts`, `malformed-der.test.ts`                   | malformed input and parser boundaries                                                                          |
-| Decode refusal boundaries  | `refusal-boundaries.test.ts`                               | `unsupported` and `limit_exceeded` through revocation, PKCS#7, keys, RSA-PSS                                   |
-| Differential interop       | `differential.test.ts`                                     | compares normalized results to OpenSSL                                                                         |
-| PKITS subset               | `pkits.test.ts`                                            | fixed-time conformance subset                                                                                  |
-| Caller signature verifiers | `signature-verifiers.test.ts`                              | `signatureVerifiers` across chains, CRL, OCSP, CSR, CMS and `verifySignature`; RFC 5280 §6.1.4 (e) inheritance |
-| Internal-only checks       | `internals.test.ts`                                        | safe place for `#micro509/*` internals                                                                         |
-| Per-RFC conformance        | `rfc/*.test.ts`                                            | describes mirror RFC sections                                                                                  |
-| Spec tooling               | `spec-reader.test.ts`, `spec-lookup-gate.test.ts`          | `bun spec` parsing and search; the spec-lookup PreToolUse gate                                                 |
+### Keys and certificates
+
+- [Key pairs and RSA rebinding](keys.test.ts), [provider loss](key-provider.test.ts)
+  and [import diagnostics](key-import-diagnostics.test.ts).
+- [Issuer DER](certificate.test.ts), [CSR encoding](csr.test.ts) and
+  [extension defaults and criticality](extension-registry.test.ts).
+- [Chain validation](verify.test.ts), [service identity](identity.test.ts)
+  and [RFC 9525 fixtures](identity-fixtures.test.ts).
+- [CRLs](crl.test.ts), [revocation](revocation.test.ts),
+  [OCSP](ocsp.test.ts) and [OCSP fixtures](ocsp-fixtures.test.ts).
+- [Caller signature verifiers](signature-verifiers.test.ts) cover chains,
+  CRLs, OCSP, CSR, CMS, detached signatures and parameter inheritance.
+
+### Formats and interoperability
+
+- [Parsing](parse.test.ts), [malformed DER](malformed-der.test.ts) and
+  [decode refusals](refusal-boundaries.test.ts) for `unsupported` and
+  `limit_exceeded` across revocation, PKCS#7, keys and RSA-PSS.
+- [PKCS#7](pkcs7.test.ts), [signer pairing](pkcs7-signeddata.test.ts)
+  and [PFX bundles](pfx.test.ts).
+- `jose-*.test.ts` covers codecs, JWS, JWT claims, JWKS,
+  [local HTTP fixtures](jose-remote-jwks.test.ts) and
+  [interop with jose](jose-interop.test.ts).
+- [OpenSSL comparisons](differential.test.ts), [PKITS](pkits.test.ts)
+  and [per-RFC suites](rfc/).
+
+### Examples and tooling
+
+- [LiveCode](guide-examples.test.ts) runs each example twice. Generated
+  values must change. Only fixed reference data uses
+  `data-output="deterministic"` and must match across runs.
+- [README examples](readme-examples.test.ts) compile and execute every
+  TypeScript fence. The [TLS client recipe](peer-authentication.test.ts)
+  uses a real `node:tls` handshake.
+- [DER helpers and builders](helpers/), [internal checks](internals.test.ts),
+  [spec reader](spec-reader.test.ts) and [lookup gate](spec-lookup-gate.test.ts).
 
 ## LOCAL CONVENTIONS
 
@@ -73,7 +89,11 @@ test/
 
 ## ANTI-PATTERNS
 
-- No mocks.
+- No mocks. Exercise native rejections with real WebCrypto operations.
+  For an unavailable runtime, `key-provider.test.ts` temporarily removes the
+  WebCrypto global in serial tests and restores its descriptor in `finally`.
+  Never replace provider methods. Test rare DOMException classifications
+  directly at the error boundary.
 - No `await expect()`.
 - Do not overfit to OpenSSL text output.
 - Do not hide expected failure reasons behind generic booleans when a typed code exists.

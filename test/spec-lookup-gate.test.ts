@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import path from 'node:path';
 import { projectRoot } from '#test/helpers';
-import type { Decision } from '../.claude/hooks/spec-lookup-gate.ts';
+import type { Decision } from '../scripts/spec/lookup-gate.ts';
 import {
 	decide,
 	EXCLUDE_GLOB,
@@ -9,7 +9,7 @@ import {
 	render,
 	splitHeredocs,
 	tokenize,
-} from '../.claude/hooks/spec-lookup-gate.ts';
+} from '../scripts/spec/lookup-gate.ts';
 
 type Verdict = 'pass' | 'deny' | 'rewrite';
 

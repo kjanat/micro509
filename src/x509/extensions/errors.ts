@@ -15,6 +15,7 @@ import { throwMicro509Error } from '#micro509/result/result';
 
 /** Machine-readable reason an extension encoder rejected its construction input. */
 export type ExtensionEncoderErrorCode =
+	| 'alternative_names_empty'
 	| 'authority_info_access_empty'
 	| 'authority_info_access_ocsp_not_uri'
 	| 'certificate_policies_empty'
@@ -45,6 +46,7 @@ export type ExtensionEncoderErrorCode =
 	| 'extension_must_be_non_critical'
 	| 'extension_not_supported_in_context'
 	| 'invalid_bmp_string'
+	| 'invalid_extension_criticality_override'
 	| 'invalid_general_name_content'
 	| 'invalid_general_name_tag'
 	| 'invalid_ia5_string'
@@ -58,6 +60,7 @@ export type ExtensionEncoderErrorCode =
 	| 'invalid_srv_name_constraint'
 	| 'invalid_uri_name_constraint'
 	| 'invalid_visible_string'
+	| 'key_cert_sign_requires_ca'
 	| 'key_usage_empty'
 	| 'limit_exceeded'
 	| 'malformed_known_extension_value'
@@ -73,7 +76,8 @@ export type ExtensionEncoderErrorCode =
 	| 'policy_mappings_any_policy'
 	| 'policy_mappings_empty'
 	| 'reserved_policy_qualifier_oid'
-	| 'smtp_utf8_mailbox_ascii_local_part';
+	| 'smtp_utf8_mailbox_ascii_local_part'
+	| 'unknown_extended_key_usage';
 
 /** Throws a {@link ResultError} for an extension encoder input-validation failure. */
 export function throwExtensionEncoderError(

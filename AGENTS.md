@@ -9,6 +9,53 @@ It is ESM-only, functional, strict-typed, and Bun-first in tooling.
 
 PRERELEASE. NO DOWNSTREAM USERS.
 
+## Correct the foundation before extending it
+
+- If an existing contract, abstraction or assumption looks wrong, raise it as
+  soon as you notice it. Show the failing behavior, trace the cause through its
+  callers and propose a concrete correction with the compatibility impact.
+- Before 1.0, challenge compatibility decisions that would preserve incorrect
+  behavior. If a change needs a decision, surface it before building on that
+  behavior. Continue independent work while the decision is pending.
+- Fix an approved issue at its source, migrate affected callers and examples,
+  and test the public entry points. Avoid workarounds that hide the defect.
+- Before resolving a reviewer's comment, reply in the same thread with the
+  change and how you verified it. If you cannot reply, leave the thread open.
+
+## Verify standards decisions
+
+Delegate standards questions to the `spec-lookup` subagent before making or
+reviewing a standards-dependent decision. Include the artifact, operation and
+profile. Read the [research procedure](.claude/skills/spec-lookup/SKILL.md).
+Check the returned evidence against the implementation and add regression
+coverage for corrections. Report missing evidence explicitly. This applies
+even when the local hook is unavailable.
+
+## Write documentation for the reader
+
+- Give each example one question to answer. Use descriptive names, separate
+  steps with blank lines and show the result that answers the question.
+  Explain why a step matters or what a field means. Skip narration of obvious
+  syntax, console formatting, build mechanics and editorial decisions.
+- Examples may include complete, working credentials. Show example private
+  keys, passwords and tokens in full when readers need them to inspect a
+  format, run the code or compare results.
+- Tie warnings to a specific risk, its consequence and the action a reader
+  can take.
+- Make every LiveCode rerun visibly different. Print a meaningful value
+  produced by that run, such as a generated key, signature, nonce, serial
+  number or ciphertext, alongside the result. A constant success flag, length
+  or error code alone hides the work the example did.
+- Reserve `data-output="deterministic"` for examples that must reproduce
+  fixed external fixtures or published vectors. If an example generates data,
+  show it. Run the example twice and compare the actual console output.
+- Keep tables scannable. Link to configuration or use a Markdown footnote for
+  details that would widen a row. Check the rendered result on narrow screens.
+- Avoid middle dots in documentation and UI labels. Use parentheses for
+  secondary details and `×` for multiplication.
+- Run the examples and read their output. Check that the normal case works
+  and that each expected failure produces the documented error.
+
 ## POSITIONING (WHY THIS LIBRARY)
 
 The practical middle for X.509/PKI in JavaScript: modern workflows, pure
@@ -65,8 +112,8 @@ micro509/
 │   ├── verify/        # chain validation + policy + identity checks
 │   ├── revocation/    # CRL/OCSP lifecycles
 │   ├── kdf/           # Argon2 inputs, dispatch and portable implementation
-│   ├── keys/          # key import/export and generation
-│   ├── crypto/        # detached sign/verify + ECDSA signature encoding
+│   ├── keys/          # key import/export, generation, pair checks and RSA digest rebinding
+│   ├── crypto/        # detached sign/verify, SHA-2 names and ECDSA signature encoding
 │   ├── der/           # public DER encode/decode surface (micro509/der)
 │   ├── pem/           # PEM encode/decode boundary
 │   ├── pkcs/          # PKCS-7 and PKCS#12 workflows
@@ -94,23 +141,34 @@ micro509/
 
 ## WHERE TO LOOK
 
-| Task                              | Location                                                                            | Notes                                                         |
-| --------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Public API surface                | `src/index.ts`                                                                      | root barrel for `micro509`                                    |
-| Domain entrypoints                | `src/x509.ts`, `src/verify.ts`, `src/revocation.ts`, `src/keys.ts`, `src/crypto.ts` | domain-specific high-level entry surfaces                     |
-| Package entry routing             | `package.json`                                                                      | `exports`, `imports`, scripts                                 |
-| Chain validation                  | `src/verify/workflow.ts`, `src/verify/path.ts`                                      | candidate path building, policy composition                   |
-| Certificate/CSR parsing           | `src/x509/certificate/read.ts`, `src/x509/csr/read.ts`                              | DER/PEM parse boundary + extension decoding                   |
-| Revocation                        | `src/revocation/crl/`, `src/revocation/ocsp/`, `src/revocation/chain.ts`            | CRL + OCSP creation, parse, validate, verify                  |
-| JOSE (JWE/JWS/JWT/JWKS)           | `src/jose.ts`, `src/jose/`, `src/jose/jwe.ts`                                       | `jws.ts` tokens, `jwt.ts` claims, `jwks.ts`, `remote-jwks.ts` |
-| Key import/export                 | `src/keys/`                                                                         | PKCS#1/8, SEC1, SPKI, JWK flows                               |
-| DER codec surface                 | `src/der/der.ts`                                                                    | public DER encode/decode (`micro509/der`)                     |
-| Extension model/builders          | `src/x509/extensions/`                                                              | typed extension schema and encoder helpers                    |
-| Test helpers and internals probes | `test/helpers/`, `test/internals.test.ts`                                           | shared DER helpers, internal probing through imports          |
-| Standards scope                   | `docs/PKIX-SCOPE.md`                                                                | claim boundaries                                              |
-| Docs site                         | `site/.vitepress/config.ts`, `site/guide/`, `site/api/`                             | VitePress config, authored guides, generated API              |
-| Reusable CI actions               | `.github/actions/`                                                                  | shared setup + release version validation                     |
-| SSH keys                          | `src/ssh/public-line.ts`, `src/ssh/private-key.ts`, `src/ssh/wire.ts`               | optional `micro509/ssh`; builds on JWK key APIs               |
+### Public API
+
+Check [package routing](package.json) and the [root exports](src/index.ts)
+first. Each domain has a barrel under `src/`. Start with the
+[domain map](src/AGENTS.md) for entry points and ownership.
+
+- **Validation** covers [workflow](src/verify/workflow.ts),
+  [paths](src/verify/path.ts) and [extensions](src/x509/extensions/).
+- **Parsing** starts with [certificates](src/x509/certificate/read.ts)
+  and [CSRs](src/x509/csr/read.ts).
+- **Revocation** connects [CRLs](src/revocation/crl/),
+  [OCSP](src/revocation/ocsp/) and [chains](src/revocation/chain.ts).
+- **Formats** include [DER](src/der/der.ts) and [key imports](src/keys/).
+- **JOSE** covers [JWT](src/jose/jwt.ts), [JWS](src/jose/jws.ts),
+  [JWE](src/jose/jwe.ts) and [JWKS](src/jose/jwks.ts).
+- **SSH** handles [public](src/ssh/public-line.ts) and
+  [private](src/ssh/private-key.ts) keys with [wire codecs](src/ssh/wire.ts).
+- **Results** share [error contracts](src/result/result.ts).
+
+[Remote JWKS](src/jose/remote-jwks.ts) handles HTTP and caching.
+The SSH module uses the same JWK import helpers as the keys domain.
+
+### Tests and documentation
+
+- [Test map](test/AGENTS.md), [helpers](test/helpers/) and
+  [internal checks](test/internals.test.ts).
+- [Standards scope](docs/PKIX-SCOPE.md) and [site map](site/AGENTS.md).
+- [Reusable setup and release checks](.github/actions/).
 
 ## CONVENTIONS
 
@@ -144,17 +202,6 @@ Avoid the following in this project:
 - Over-claiming RFC support outside `docs/PKIX-SCOPE.md`
 - Editing `docs/rfc` — it is vendored text, not project prose
 - Committing or un-ignoring `docs/itu/**` or `docs/ms/**`; ITU-T and Microsoft Open Specifications source is redistribution-restricted and stays gitignored (`.gitignore`)
-
-## CODE MAP
-
-| Symbol                 | Type          | Location            | Refs                                      |
-| ---------------------- | ------------- | ------------------- | ----------------------------------------- |
-| `src/index.ts`         | barrel export | root surface        | Re-exports all stable API slices          |
-| `src/x509.ts`          | domain barrel | X.509 feature slice | Certificate, CSR, parse, extension APIs   |
-| `src/verify.ts`        | domain barrel | verification slice  | Path, policy, identity, name constraints  |
-| `src/revocation.ts`    | domain barrel | revocation slice    | CRL/OCSP orchestration                    |
-| `src/der.ts`           | domain barrel | DER slice           | public DER encode/decode surface          |
-| `src/result/result.ts` | result ADT    | shared model        | central `Result`/`Micro509Error` contract |
 
 ## COMMANDS
 

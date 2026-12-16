@@ -18,6 +18,7 @@ import { OIDS } from '#micro509/internal/asn1/oids';
 import { decodeIpAddress } from '#micro509/internal/shared/ip';
 import { readDirectoryNameTlv } from '#micro509/x509/names/directory';
 import type { GeneralName, SubjectAltName } from '#micro509/x509/names/model';
+import { generalNameTypeByWireTag } from '#micro509/x509/names/tags';
 
 /** Decode a SEQUENCE OF GeneralName. */
 export function parseGeneralNames(source: Uint8Array, element: DerElement): readonly GeneralName[] {
@@ -48,32 +49,32 @@ function requireNonEmptyIa5(element: DerElement, alternative: string): string {
 
 /** Decode a single GeneralName from its implicit context tag. */
 export function parseGeneralName(source: Uint8Array, element: DerElement): GeneralName {
-	switch (element.tag) {
-		case 0xa0:
+	const type = generalNameTypeByWireTag(element.tag);
+	switch (type) {
+		case 'otherName':
 			return parseOtherName(source, element);
-		case 0x81:
-			return { type: 'email' as const, value: requireNonEmptyIa5(element, 'rfc822Name') };
-		case 0x82:
-			return { type: 'dns' as const, value: requireNonEmptyIa5(element, 'dNSName') };
-		case 0x86:
+		case 'email':
+			return { type, value: requireNonEmptyIa5(element, 'rfc822Name') };
+		case 'dns':
+			return { type, value: requireNonEmptyIa5(element, 'dNSName') };
+		case 'uri':
 			return {
-				type: 'uri' as const,
+				type,
 				value: requireNonEmptyIa5(element, 'uniformResourceIdentifier'),
 			};
-		case 0x87:
-			return { type: 'ip' as const, value: decodeIpAddress(element.value) };
-		case 0xa3:
-			return { type: 'x400Address' as const, value: source.slice(element.start, element.end) };
-		case 0xa4:
+		case 'ip':
+			return { type, value: decodeIpAddress(element.value) };
+		case 'directoryName':
 			return {
-				type: 'directoryName' as const,
+				type,
 				derHex: toHex(readDirectoryNameTlv(element)),
 			};
-		case 0xa5:
-			return { type: 'ediPartyName' as const, value: source.slice(element.start, element.end) };
-		case 0x88:
-			return { type: 'registeredID' as const, value: decodeObjectIdentifier(element.value) };
-		default:
+		case 'x400Address':
+		case 'ediPartyName':
+			return { type, value: source.slice(element.start, element.end) };
+		case 'registeredID':
+			return { type, value: decodeObjectIdentifier(element.value) };
+		case undefined:
 			throw new Error(`Invalid GeneralName tag: ${element.tag}`);
 	}
 }

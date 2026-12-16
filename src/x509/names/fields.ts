@@ -94,8 +94,34 @@ export const DN_ATTRIBUTE_KEYWORDS: Readonly<Record<string, string>> = {
 /** Reverse lookup table: OID string → friendly {@linkcode NameFieldKey}. */
 const NAME_FIELD_KEYS_BY_OID = new Map<string, NameFieldKey>();
 
+const NAME_FIELD_ALIASES = new Map<string, NameFieldKey>([
+	['countryname', 'country'],
+	['localityname', 'locality'],
+	['stateorprovincename', 'state'],
+	['streetaddress', 'street'],
+	['organizationname', 'organization'],
+	['organizationalunitname', 'organizationalUnit'],
+	['s', 'state'],
+	['t', 'title'],
+	['e', 'emailAddress'],
+	['email', 'emailAddress'],
+]);
+
 for (const key of NAME_OBJECT_ORDER) {
-	NAME_FIELD_KEYS_BY_OID.set(getNameFieldOid(key), key);
+	const oid = getNameFieldOid(key);
+	NAME_FIELD_KEYS_BY_OID.set(oid, key);
+	NAME_FIELD_ALIASES.set(key.toLowerCase(), key);
+	const keyword = DN_ATTRIBUTE_KEYWORDS[oid];
+	if (keyword !== undefined) NAME_FIELD_ALIASES.set(keyword.toLowerCase(), key);
+}
+
+/**
+ * Resolve a DN keyword, attribute name or field key, ignoring case and outer
+ * whitespace. Unknown aliases return undefined. Use {@linkcode parseNameFieldOid}
+ * for dotted-decimal OIDs.
+ */
+export function parseNameFieldAlias(alias: string): NameFieldKey | undefined {
+	return NAME_FIELD_ALIASES.get(alias.trim().toLowerCase());
 }
 
 /**

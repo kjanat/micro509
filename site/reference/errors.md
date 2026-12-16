@@ -68,14 +68,17 @@ Returned by `deriveArgon2` from `micro509/kdf`.
 
 ### MatchCertificatePrivateKeyErrorCode
 
-| Code                      | Meaning                                                                             |
-| ------------------------- | ----------------------------------------------------------------------------------- |
-| `key_mismatch`            | Right algorithm, different key                                                      |
-| `key_type_mismatch`       | Private key algorithm differs from the SPKI's                                       |
-| `limit_exceeded`          | Certificate exceeds a micro509 decoding limit, see `ParseCertificateErrorCode`      |
-| `malformed_certificate`   | Certificate source failed to parse                                                  |
-| `unsupported`             | Certificate holds a value micro509 does not decode, see `ParseCertificateErrorCode` |
-| `unsupported_private_key` | Key type has no supported SPKI derivation                                           |
+| Code                    | Meaning                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------- |
+| `key_mismatch`          | Right algorithm, different key                                                      |
+| `key_type_mismatch`     | Private key algorithm differs from the SPKI's                                       |
+| `limit_exceeded`        | Certificate exceeds a micro509 decoding limit, see `ParseCertificateErrorCode`      |
+| `malformed_certificate` | Certificate source failed to parse                                                  |
+| `unsupported`           | Certificate holds a value micro509 does not decode, see `ParseCertificateErrorCode` |
+| `key_not_extractable`   | The private key disallows export for SPKI comparison                                |
+| `key_unsuitable`        | The supplied handle is a public or secret key                                       |
+| `unsupported_algorithm` | This private key algorithm has no supported public-key derivation                   |
+| `provider_failure`      | WebCrypto could not derive or export the public key                                 |
 
 ### CreateCertificateErrorCode
 
@@ -103,6 +106,7 @@ Returned by `deriveArgon2` from `micro509/kdf`.
 
 | Code                                                    | Meaning                                                                                                                                                                    |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `alternative_names_empty`                               | GeneralNames requires at least one entry                                                                                                                                   |
 | `authority_info_access_empty`                           | AIA input has no access descriptions                                                                                                                                       |
 | `authority_info_access_ocsp_not_uri`                    | An OCSP access method requires a URI location                                                                                                                              |
 | `certificate_policies_empty`                            | certificatePolicies lists no policies                                                                                                                                      |
@@ -122,7 +126,7 @@ Returned by `deriveArgon2` from `micro509/kdf`.
 | `duplicate_extension_oid`                               | Same extension OID supplied twice                                                                                                                                          |
 | `duplicate_policy_oid`                                  | Same policy OID listed twice                                                                                                                                               |
 | `edwards_key_usage_forbids_agreement_bit`               | Ed25519/Ed448 keyUsage asserts an agreement or cipher bit                                                                                                                  |
-| `edwards_key_usage_forbids_key_cert_sign`               | End-entity Edwards certificate asserts `keyCertSign`/`cRLSign`                                                                                                             |
+| `edwards_key_usage_forbids_key_cert_sign`               | End-entity Edwards certificate asserts `keyCertSign`                                                                                                                       |
 | `edwards_key_usage_requires_key_cert_sign`              | Edwards CA keyUsage missing `keyCertSign`                                                                                                                                  |
 | `edwards_key_usage_requires_signing_bit`                | Edwards keyUsage missing a signing bit ([RFC 9295 §3][rfc9295-section-3])                                                                                                  |
 | `email_name_constraint_names_mailbox`                   | rfc822Name constraint names a mailbox ([RFC 9549 §2.2][rfc9549-section-2.2])                                                                                               |
@@ -134,6 +138,7 @@ Returned by `deriveArgon2` from `micro509/kdf`.
 | `extension_not_supported_in_context`                    | Extension not allowed in this certificate/CSR context                                                                                                                      |
 | `invalid_bmp_string`                                    | BMPString explicitText outside the X.680 BMPString repertoire                                                                                                              |
 | `invalid_general_name_content`                          | x400Address or ediPartyName contents fail their schema or encoding                                                                                                         |
+| `invalid_extension_criticality_override`                | Unknown, fixed or custom-only extension field, or a non-boolean flag                                                                                                       |
 | `invalid_general_name_tag`                              | GeneralName tag outside the nine [RFC 5280 §4.2.1.6][rfc5280-section-4.2.1.6] alternatives                                                                                 |
 | `invalid_ia5_string`                                    | Non-ASCII input for an IA5String value                                                                                                                                     |
 | `invalid_idn`                                           | Domain name is not valid IDNA2008 ([RFC 5891 §4][rfc5891-section-4])                                                                                                       |
@@ -146,6 +151,7 @@ Returned by `deriveArgon2` from `micro509/kdf`.
 | `invalid_srv_name_constraint`                           | SRVName constraint not \_Service.Name, \_Service or Name ([RFC 4985][rfc4985])                                                                                             |
 | `invalid_uri_name_constraint`                           | URI constraint not an FQDN or a leading-period domain ([RFC 5280 §4.2.1.10][rfc5280-section-4.2.1.10])                                                                     |
 | `invalid_visible_string`                                | VisibleString explicitText outside printable ASCII                                                                                                                         |
+| `key_cert_sign_requires_ca`                             | Certificate key usage asserts `keyCertSign` without `cA: true`                                                                                                             |
 | `key_usage_empty`                                       | keyUsage asserts no bits                                                                                                                                                   |
 | `limit_exceeded`                                        | An OID arc encodes in more than 64 octets, or GeneralName contents nest deeper than 64 levels, a micro509 limit                                                            |
 | `malformed_known_extension_value`                       | `customExtensions` payload with a known OID fails to decode as it                                                                                                          |
@@ -162,6 +168,7 @@ Returned by `deriveArgon2` from `micro509/kdf`.
 | `policy_mappings_empty`                                 | Mappings list is empty                                                                                                                                                     |
 | `reserved_policy_qualifier_oid`                         | Custom qualifier uses a reserved qualifier OID                                                                                                                             |
 | `smtp_utf8_mailbox_ascii_local_part`                    | ASCII Local-part must use rfc822Name ([RFC 9598 §3][rfc9598-section-3])                                                                                                    |
+| `unknown_extended_key_usage`                            | Unknown extended key usage name. Pass custom purposes as explicit OIDs.                                                                                                    |
 
 ## micro509/experimental
 
@@ -185,8 +192,8 @@ an alternate that the policy would exclude. No partial results are returned. See
 
 ### VerifyErrorCode
 
-Meanings are tabled in the [verification guide](../guide/verification.md#error-codes);
-both tables are enforced against `VERIFY_ERROR_CODES` by tests.
+The [verification guide](../guide/verification.md#error-codes) groups these
+codes by the check that failed.
 
 `authority_key_identifier_mismatch`, `ca_required`, `certificate_expired`,
 `certificate_revoked`, `common_name_fallback_suppressed`,
@@ -349,12 +356,26 @@ cannot settle the status as `good`.
 
 ## micro509/keys
 
+### KeyOperationErrorCode
+
+Shared by the key APIs. Each operation exposes the applicable subset.
+
+| Code                  | Meaning                                                                  |
+| --------------------- | ------------------------------------------------------------------------ |
+| `key_mismatch`        | The comparison or challenge established a mismatch                       |
+| `key_type_mismatch`   | The algorithms or parameters differ                                      |
+| `key_unsuitable`      | The handle has the wrong role, lacks a usage or cannot fit the operation |
+| `key_not_extractable` | The operation needs export permission                                    |
+| `provider_failure`    | WebCrypto could not complete the operation                               |
+
 ### ImportKeyErrorCode
 
-| Code             | Meaning                                                                                  |
-| ---------------- | ---------------------------------------------------------------------------------------- |
-| `limit_exceeded` | The input exceeds `maxInputChars` or a DER decoding limit (OID arc, tag number or depth) |
-| `malformed`      | Invalid `maxInputChars`, or key material fails to parse or match the request             |
+| Code               | Meaning                                                                                  |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| `limit_exceeded`   | The input exceeds `maxInputChars` or a DER decoding limit (OID arc, tag number or depth) |
+| `malformed`        | Invalid `maxInputChars`, or key material fails to parse or match the request             |
+| `backend_rejected` | The provider declined the key import without a clear cause                               |
+| `provider_failure` | WebCrypto could not complete an operation during import                                  |
 
 ### ImportEncryptedKeyErrorCode
 
@@ -364,6 +385,27 @@ cannot settle the status as `good`.
 | `kdf_iterations_exceeded` | PBKDF2 iteration count exceeds `maxKdfIterations` (2,000,000 default)                                                                                   |
 | `limit_exceeded`          | A micro509 limit: an OBJECT IDENTIFIER sub-identifier encoded in more than 64 octets, a tag number of 2^53 or more, or DER nested deeper than 64 levels |
 | `malformed`               | Envelope fails to parse before any decryption, including a PBKDF2 `iterationCount` outside 1 to 4294967295 whatever `maxKdfIterations` allows           |
+| `backend_rejected`        | The provider declined the key import without a clear cause                                                                                              |
+| `provider_failure`        | WebCrypto could not complete an operation during import                                                                                                 |
+
+### VerifyKeyPairErrorCode
+
+| Code                | Meaning                                                                                                   |
+| ------------------- | --------------------------------------------------------------------------------------------------------- |
+| `decryption_failed` | OAEP rejected the ciphertext with `OperationError`. A wrong key and a provider failure can look identical |
+| `key_mismatch`      | Verification returned false or the recovered plaintext differed                                           |
+| `key_type_mismatch` | The algorithms, curves or bound digests differ                                                            |
+| `key_unsuitable`    | Wrong role, missing usage, unsupported operation or insufficient RSA capacity                             |
+| `provider_failure`  | WebCrypto could not perform the check                                                                     |
+
+### RebindRsaHashErrorCode
+
+| Code                  | Meaning                                                       |
+| --------------------- | ------------------------------------------------------------- |
+| `key_not_extractable` | The requested change requires exporting a non-extractable key |
+| `key_unsuitable`      | Expected RSA-PSS, RSASSA-PKCS1-v1_5 or RSA-OAEP               |
+| `provider_failure`    | WebCrypto could not export or reimport the key                |
+| `unsupported_hash`    | The requested digest is outside SHA-256, SHA-384 and SHA-512  |
 
 ### EncryptRsaOaepErrorCode
 
@@ -371,25 +413,31 @@ cannot settle the status as `good`.
 | ------------------ | ------------------------------------------------------ |
 | `invalid_key`      | Key is not an RSA-OAEP public key with `encrypt` usage |
 | `message_too_long` | Plaintext exceeds the OAEP capacity of the key         |
+| `provider_failure` | WebCrypto failed after key and message length checks   |
 
 ### DecryptRsaOaepErrorCode
 
 | Code                | Meaning                                                        |
 | ------------------- | -------------------------------------------------------------- |
-| `decryption_failed` | Deliberately opaque: wrong key, wrong label, or bad ciphertext |
+| `decryption_failed` | WebCrypto reported an opaque OAEP rejection (`OperationError`) |
 | `invalid_key`       | Key is not an RSA-OAEP private key with `decrypt` usage        |
+| `provider_failure`  | WebCrypto reported a distinct operational failure              |
 
 ## micro509/ssh
 
 ### SshErrorCode
 
-| Code              | Meaning                                                                                                                                         |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `invalid_options` | An import policy option has an invalid type or value                                                                                            |
-| `key_mismatch`    | Key types disagree, or the private key does not match the embedded public key                                                                   |
-| `limit_exceeded`  | A micro509 limit: input above 16 KiB (public line) or 32 KiB (private file), a field above its length bound, or an RSA modulus above 16384 bits |
-| `malformed`       | Structurally invalid line, file, `mpint`, padding, check integers or trailing data                                                              |
-| `unsupported`     | Encrypted file, several keys, other key type or curve, RSA below `minRsaModulusBits`, compressed point without `acceptCompressedEcPoints`       |
+| Code                | Meaning                                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_options`   | An import policy option has an invalid type or value                                                                                            |
+| `key_mismatch`      | Key types disagree, or the private key does not match the embedded public key                                                                   |
+| `limit_exceeded`    | A micro509 limit: input above 16 KiB (public line) or 32 KiB (private file), a field above its length bound, or an RSA modulus above 16384 bits |
+| `malformed`         | Structurally invalid line, file, `mpint`, padding, check integers or trailing data                                                              |
+| `unsupported`       | Encrypted file, several keys, other key type or curve, RSA below `minRsaModulusBits`, compressed point without `acceptCompressedEcPoints`       |
+| `backend_rejected`  | The provider declined the key import without a clear cause                                                                                      |
+| `provider_failure`  | WebCrypto could not complete an operation during import                                                                                         |
+| `key_type_mismatch` | The imported handles have incompatible algorithms or parameters                                                                                 |
+| `key_unsuitable`    | The imported key cannot perform the challenge                                                                                                   |
 
 ### SshExportErrorCode
 
@@ -399,6 +447,7 @@ cannot settle the status as `good`.
 | `invalid_key`           | Key has the wrong type for the operation                                               |
 | `not_extractable`       | Key is not extractable                                                                 |
 | `unsupported_algorithm` | Key is not RSA, ECDSA P-256/384/521 or Ed25519                                         |
+| `provider_failure`      | WebCrypto failed during key export, fingerprinting or random number generation         |
 
 ## micro509/pem
 
@@ -434,6 +483,7 @@ cannot settle the status as `good`.
 | `unsupported`               | A certBag certificate's TeletexString name value holds an octet outside the X.690 §8.23.5.2 initial state, which micro509 does not decode                                                                         |
 | `unsupported_mac_algorithm` | The MAC is neither the SHA-256 [RFC 7292][rfc7292] MAC nor a supported PBMAC1 variant                                                                                                                             |
 | `weak_mac_key_length`       | PBMAC1 PBKDF2 `keyLength` is below 20 octets                                                                                                                                                                      |
+| `provider_failure`          | WebCrypto failed during PBES2 key derivation or decryption                                                                                                                                                        |
 
 ### CreatePfxErrorCode
 
@@ -546,18 +596,20 @@ A compact serialization is refused before any signature is checked.
 
 ### KeyResolutionErrorCode
 
-A signing key cannot be resolved for a token.
+A signing key cannot be resolved for a token. For ML-DSA, check
+[runtime support and the Workers compatibility flag](./runtimes.md#ml-dsa-in-jose).
+A provider can support signature verification while lacking AKP key import.
 
-| Code                    | Meaning                                                                           |
-| ----------------------- | --------------------------------------------------------------------------------- |
-| `aborted`               | The caller cancelled key resolution                                               |
-| `ambiguous_key`         | More than one key matches the token                                               |
-| `jwks_malformed`        | The JWK Set is not a valid document, or its response or key count exceeds a limit |
-| `jwks_unavailable`      | The JWK Set endpoint could not be read, or is in cooldown                         |
-| `key_not_found`         | No key in the set matches the token `kid`                                         |
-| `key_resolution_failed` | The key resolver threw, or returned something that is not a key resolution        |
-| `key_unsuitable`        | The matching key cannot verify the algorithm                                      |
-| `unsupported_algorithm` | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm   |
+| Code                    | Meaning                                                                            |
+| ----------------------- | ---------------------------------------------------------------------------------- |
+| `aborted`               | The caller cancelled key resolution                                                |
+| `ambiguous_key`         | More than one key matches the token                                                |
+| `jwks_malformed`        | The JWK Set is not a valid document, or its response or key count exceeds a limit  |
+| `jwks_unavailable`      | The JWK Set endpoint could not be read, or is in cooldown                          |
+| `key_not_found`         | No key in the set matches the token `kid`                                          |
+| `key_resolution_failed` | Key resolution failed, including an operational failure importing the selected JWK |
+| `key_unsuitable`        | The matching key cannot verify the algorithm                                       |
+| `unsupported_algorithm` | A WebCrypto operation is unavailable or the resolver rejects the algorithm         |
 
 ### JwsPolicyErrorCode
 
@@ -606,9 +658,9 @@ Failure codes of `verifyCompactJws`: `JwsParseErrorCode`, `KeyResolutionErrorCod
 | `jwks_malformed`                | The JWK Set is not a valid document, or its response or key count exceeds a limit          |
 | `jwks_unavailable`              | The JWK Set endpoint could not be read, or is in cooldown                                  |
 | `key_not_found`                 | No key in the set matches the token `kid`                                                  |
-| `key_resolution_failed`         | The key resolver threw, or returned something that is not a key resolution                 |
+| `key_resolution_failed`         | Key resolution failed, including an operational failure importing the selected JWK         |
 | `key_unsuitable`                | The matching key cannot verify the algorithm                                               |
-| `unsupported_algorithm`         | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm            |
+| `unsupported_algorithm`         | A WebCrypto operation is unavailable or the resolver rejects the algorithm                 |
 | `limit_exceeded`                | A configured size, depth or node bound was exceeded                                        |
 | `malformed_token`               | The token is not three dot-separated segments                                              |
 | `token_too_large`               | The token exceeds `maxTokenLength`                                                         |
@@ -643,9 +695,9 @@ Failure codes of `verifyJwt`: `VerifyJwsErrorCode` and `JwtClaimsErrorCode`.
 | `jwks_malformed`                | The JWK Set is not a valid document, or its response or key count exceeds a limit          |
 | `jwks_unavailable`              | The JWK Set endpoint could not be read, or is in cooldown                                  |
 | `key_not_found`                 | No key in the set matches the token `kid`                                                  |
-| `key_resolution_failed`         | The key resolver threw, or returned something that is not a key resolution                 |
+| `key_resolution_failed`         | Key resolution failed, including an operational failure importing the selected JWK         |
 | `key_unsuitable`                | The matching key cannot verify the algorithm                                               |
-| `unsupported_algorithm`         | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm            |
+| `unsupported_algorithm`         | A WebCrypto operation is unavailable or the resolver rejects the algorithm                 |
 | `limit_exceeded`                | A configured size, depth or node bound was exceeded                                        |
 | `malformed_token`               | The token is not three dot-separated segments                                              |
 | `missing_claim`                 | A required claim is absent                                                                 |
@@ -706,9 +758,9 @@ Every code a JOSE API reports: `VerifyJwtErrorCode` and `JweErrorCode`.
 | `jwks_malformed`                | The JWK Set is not a valid document, or its response or key count exceeds a limit          |
 | `jwks_unavailable`              | The JWK Set endpoint could not be read, or is in cooldown                                  |
 | `key_not_found`                 | No key in the set matches the token `kid`                                                  |
-| `key_resolution_failed`         | The key resolver threw, or returned something that is not a key resolution                 |
+| `key_resolution_failed`         | Key resolution failed, including an operational failure importing the selected JWK         |
 | `key_unsuitable`                | The matching key cannot verify the algorithm                                               |
-| `unsupported_algorithm`         | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm            |
+| `unsupported_algorithm`         | A WebCrypto operation is unavailable or the resolver rejects the algorithm                 |
 | `limit_exceeded`                | A configured size, depth or node bound was exceeded                                        |
 | `malformed_token`               | The token is not three dot-separated segments                                              |
 | `missing_claim`                 | A required claim is absent                                                                 |

@@ -63,8 +63,9 @@ export async function generateKeyPair(
 /**
  * Give existing WebCrypto keys the same export helpers as {@linkcode generateKeyPair}.
  *
- * Supply a matching pair. This wrapper preserves the original keys and their
- * extractability without checking that the keys match.
+ * This only attaches export methods. Each key keeps its original `extractable`
+ * flag. If the keys came from separate sources, call {@linkcode verifyKeyPair}
+ * first to check that they work together.
  *
  * @example
  * ```ts

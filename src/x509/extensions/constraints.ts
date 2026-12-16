@@ -20,7 +20,6 @@ import {
 	DEFAULT_MAX_DER_DEPTH,
 	explicitContext,
 	implicitConstructedContext,
-	implicitPrimitiveContext,
 	integerFromNumber,
 	objectIdentifier,
 	readRootElement,
@@ -46,6 +45,7 @@ import type {
 import { readDirectoryNameTlv } from '#micro509/x509/names/directory';
 import { decodeSrvName, otherNameValueDer, readOtherName } from '#micro509/x509/names/general';
 import { parseUriNameConstraint } from '#micro509/x509/names/profile';
+import { GENERAL_NAME_TAGS, generalNameTypeByWireTag } from '#micro509/x509/names/tags';
 
 /**
  * DER-encode a {@linkcode BasicConstraints} value.
@@ -124,7 +124,7 @@ function encodeGeneralSubtree(subtree: GeneralSubtree): Uint8Array {
 function encodeNameConstraintForm(form: NameConstraintForm): Uint8Array {
 	switch (form.type) {
 		case 'dns':
-			return implicitPrimitiveContext(2, encodeIa5Content(toAsciiDnsName(form.value)));
+			return tlv(GENERAL_NAME_TAGS.dns.wireTag, encodeIa5Content(toAsciiDnsName(form.value)));
 		case 'email':
 			if (form.value.includes('@')) {
 				throwExtensionEncoderError(
@@ -132,7 +132,7 @@ function encodeNameConstraintForm(form: NameConstraintForm): Uint8Array {
 					'An rfc822Name constraint names a host or a domain, not a particular mailbox (RFC 9549 §2.2)',
 				);
 			}
-			return implicitPrimitiveContext(1, encodeIa5Content(toAsciiMailbox(form.value)));
+			return tlv(GENERAL_NAME_TAGS.email.wireTag, encodeIa5Content(toAsciiMailbox(form.value)));
 		case 'uri':
 			if (parseUriNameConstraint(form.value) === undefined) {
 				throwExtensionEncoderError(
@@ -140,7 +140,7 @@ function encodeNameConstraintForm(form: NameConstraintForm): Uint8Array {
 					'A uniformResourceIdentifier constraint is a fully qualified domain name, with a leading period for its subdomains (RFC 5280 §4.2.1.10)',
 				);
 			}
-			return implicitPrimitiveContext(6, encodeIa5Content(form.value));
+			return tlv(GENERAL_NAME_TAGS.uri.wireTag, encodeIa5Content(form.value));
 		case 'ip': {
 			const total = form.addressBytes.length + form.maskBytes.length;
 			if (form.addressBytes.length !== form.maskBytes.length || (total !== 8 && total !== 32)) {
@@ -149,13 +149,13 @@ function encodeNameConstraintForm(form: NameConstraintForm): Uint8Array {
 					'IP name constraint must be 8 octets (IPv4) or 32 octets (IPv6)',
 				);
 			}
-			return implicitPrimitiveContext(7, concatBytes([form.addressBytes, form.maskBytes]));
+			return tlv(GENERAL_NAME_TAGS.ip.wireTag, concatBytes([form.addressBytes, form.maskBytes]));
 		}
 		case 'directoryName':
-			return implicitConstructedContext(4, decodeDirectoryNameHex(form.derHex));
+			return tlv(GENERAL_NAME_TAGS.directoryName.wireTag, decodeDirectoryNameHex(form.derHex));
 		case 'srv':
-			return implicitConstructedContext(
-				0,
+			return tlv(
+				GENERAL_NAME_TAGS.otherName.wireTag,
 				concatBytes([
 					objectIdentifier(OIDS.idOnDnsSrv),
 					explicitContext(0, tlv(0x16, encodeIa5Content(toAsciiSrvNameConstraint(form.value)))),
@@ -215,7 +215,11 @@ export function parseNameConstraints(bytes: Uint8Array): NameConstraints<ParsedN
 	const sequenceElement = requireElement(
 		readRootElement(bytes, {
 			maxDepth: DEFAULT_MAX_DER_DEPTH,
-			allowOpaqueConstructedTags: [0xa0, 0xa3, 0xa5],
+			allowOpaqueConstructedTags: [
+				GENERAL_NAME_TAGS.otherName.wireTag,
+				GENERAL_NAME_TAGS.x400Address.wireTag,
+				GENERAL_NAME_TAGS.ediPartyName.wireTag,
+			],
 		}),
 		'nameConstraints sequence',
 	);
@@ -304,32 +308,29 @@ function parseNameConstraintGeneralName(
 	source: Uint8Array,
 	element: DerElement,
 ): ParsedNameConstraintForm | undefined {
-	switch (element.tag) {
-		case 0xa0: {
+	const type = generalNameTypeByWireTag(element.tag);
+	switch (type) {
+		case 'otherName': {
 			const { typeId, value } = readOtherName(source, element);
 			return typeId === OIDS.idOnDnsSrv
 				? { type: 'srv', value: decodeSrvName(value) }
-				: { type: 'otherName', typeId, value: otherNameValueDer(source, value) };
+				: { type, typeId, value: otherNameValueDer(source, value) };
 		}
-		case 0x81:
-			return { type: 'email', value: decodeString(0x16, element.value) };
-		case 0x82:
-			return { type: 'dns', value: decodeString(0x16, element.value) };
-		case 0xa3:
-			return { type: 'x400Address', value: new Uint8Array(element.value) };
-		case 0x86:
-			return { type: 'uri', value: decodeString(0x16, element.value) };
-		case 0x87: {
+		case 'email':
+		case 'dns':
+		case 'uri':
+			return { type, value: decodeString(0x16, element.value) };
+		case 'ip': {
 			if (element.value.length === 8) {
 				return {
-					type: 'ip',
+					type,
 					addressBytes: element.value.slice(0, 4),
 					maskBytes: element.value.slice(4, 8),
 				};
 			}
 			if (element.value.length === 32) {
 				return {
-					type: 'ip',
+					type,
 					addressBytes: element.value.slice(0, 16),
 					maskBytes: element.value.slice(16, 32),
 				};
@@ -338,15 +339,17 @@ function parseNameConstraintGeneralName(
 				`Invalid IP name constraint: expected 8 (IPv4) or 32 (IPv6) bytes, got ${String(element.value.length)}`,
 			);
 		}
-		case 0xa4:
+		case 'directoryName':
 			return {
-				type: 'directoryName',
+				type,
 				derHex: toHex(readDirectoryNameTlv(element)),
 			};
-		case 0xa5:
-			return { type: 'ediPartyName', value: new Uint8Array(element.value) };
-		case 0x88:
-			return { type: 'registeredID', value: decodeObjectIdentifier(element.value) };
+		case 'x400Address':
+		case 'ediPartyName':
+			return { type, value: new Uint8Array(element.value) };
+		case 'registeredID':
+			return { type, value: decodeObjectIdentifier(element.value) };
+		case undefined:
+			throw new Error(`Unsupported name constraint GeneralName tag: ${String(element.tag)}`);
 	}
-	throw new Error(`Unsupported name constraint GeneralName tag: ${String(element.tag)}`);
 }

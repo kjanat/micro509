@@ -1,55 +1,45 @@
 # Independent JWT migration fixtures
 
-The corpus is [site/assets/fixtures/jose-migration.json](../../site/assets/fixtures/jose-migration.json).
-The runnable consumer recipe is [test/jose-migration-fixtures.test.ts](../../test/jose-migration-fixtures.test.ts).
+Run the same 21 cases through micro509 and `jose` 6, then use `jose` to
+verify a token signed by micro509. The [fixtures](../../site/assets/fixtures/jose-migration.json)
+include the public keys, expected results and a fixed clock of
+`1900000000` seconds since the Unix epoch.
 
-It contains 21 synthetic cases, public verification keys, expected verdicts and
-claims, a fixed verification clock (`1900000000` seconds), generation provenance
-and a micro509-produced reverse token. No private keys or production credentials
-are stored. The fixture identities use reserved `.example` names. Do not use
-these tokens or public keys as production trust.
+## Run the comparison in your application
 
-Most tokens are signed with jose 5.10.0. Deliberate duplicate/padded header cases
-are signed over their exact bytes with WebCrypto rather than placeholder
-signatures; the generator records this provenance. The PS256 rejection case has
-a real signature, which a separate test verifies with PS256 enabled. The
-unsecured `none` case is deliberate. Both libraries can use the same platform
-crypto provider: these fixtures establish independent JOSE serialization,
-parsing, claim policy and integration behavior, not provider diversity.
+1. Install `jose` 6 as a development dependency with `bun add -d jose@6`.
+2. Copy the fixtures and [consumer test](../../test/jose-migration-fixtures.test.ts)
+   into the same test directory. Change `#micro509/*` imports to `micro509/*`
+   and the JSON import to `./jose-migration.json`.
+3. Run `bun test path/to/jose-migration-fixtures.test.ts`.
+4. To check middleware, replace the micro509 verification call with your
+   application's verification function. Keep the independent verifier,
+   fixture tokens and clock unchanged.
 
-To use this in a consumer suite:
+## What the cases cover
 
-1. Keep micro509 in production dependencies and add the independent oracle in
-   development dependencies: `bun add -d 'jose-v5@npm:jose@5.10.0'`.
-2. Copy the JSON corpus and test into your test directory. Change `#micro509/*`
-   imports to `micro509/*`, and change the JSON import to `./jose-migration.json`.
-3. Replace the call to `verifyJwt` with your integration boundary when testing
-   middleware, retaining the independent fixture tokens and fixed clock.
-4. Run `bun test path/to/jose-migration-fixtures.test.ts`. Retain both directions;
-   switching both the fixture signer and verifier to micro509 removes the
-   independent comparison.
+The fixtures cover Unicode, wrong keys, altered payloads and signatures,
+issuer and audience checks, time boundaries, missing claims and application
+schema failures. They also cover PS256, unsigned tokens and invalid encodings.
+The Unicode name must reach your application as `café 🦊`. Use the verified
+claims directly to preserve UTF-8.
 
-Cases cover Unicode, tampered payload/signature, a genuinely different signing
-key, unknown issuer, audience mismatch, missing/expired claims, exact expiry and
-not-before boundaries, future iat, schema-only failures, unsupported PS256,
-unsecured tokens, malformed segments/base64url/UTF-8, duplicate JSON and padding.
-The valid Unicode claims must reach the application as `café 🦊`; never decode a
-payload with `JSON.parse(atob(...))`.
+By default, micro509 requires `exp`, rejects future `iat` values and refuses
+duplicate members and padded base64url. The `jose` verifier accepts those
+fixtures by default. The policy comparison exercises the explicit opt-outs in
+micro509 and the corresponding `requiredClaims` and `maxTokenAge` checks
+in `jose`.
 
-The test deliberately records differences: micro509 requires exp and rejects
-future iat by default, and refuses duplicates and padded base64url. jose's default
-policy accepts the corresponding independently signed fixtures. The policy
-alignment test demonstrates the explicit opt-outs in micro509 and the matching
-`requiredClaims`/`maxTokenAge` checks in jose. Do not change expected acceptance to
-rejection simply to make a migration green.
+## Regenerate the fixtures in the micro509 repository
 
-The primary and secondary keys are generated once per regeneration and reused
-within this synthetic corpus. Wrong-key cases use a distinct secondary key;
-this is not a global production key cache. Runtime-generated test suites may
-similarly share a pair per suite, but must isolate trust and lifecycle in real
-applications.
+The generator uses the same `jose` dependency as the verifier and records
+the installed version in `provenance.producer`. It signs the regular tokens
+with `jose` and the reverse token with micro509.
 
-Regenerate in the repository with:
+WebCrypto signs the exact bytes of duplicate and padded headers. A second
+key signs the wrong-key case. To distinguish an algorithm policy rejection
+from a bad signature, the test also verifies the PS256 token with PS256
+enabled. The `none` case is deliberately unsigned.
 
 ```sh
 bun install --frozen-lockfile
@@ -58,7 +48,6 @@ bunx kfmt site/assets/fixtures/jose-migration.json
 bun test test/jose-migration-fixtures.test.ts
 ```
 
-Regeneration creates new ephemeral keys and signatures while keeping the clock,
-scenario semantics and expected claims fixed. Review fixture deltas and run the
-independent verifier after regeneration. The production package publishes
-`dist/`; neither fixtures nor oracle dependencies become runtime dependencies.
+Regeneration creates new keys and signatures. Keep the clock, cases and
+expected claims fixed when comparing results. The browser loads the fixtures
+and runs micro509. The test suite also runs the independent verifier.

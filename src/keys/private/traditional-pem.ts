@@ -5,7 +5,7 @@ import type { AesCbcCipher, AesCbcProfile } from '#micro509/internal/crypto/aes-
 import { AES_BLOCK_BYTES, aesCbcByName } from '#micro509/internal/crypto/aes-cbc';
 import { md5 } from '#micro509/internal/crypto/hash';
 import { getCrypto } from '#micro509/internal/crypto/webcrypto';
-import { wrongPasswordError } from '#micro509/internal/password/errors';
+import { decryptPasswordProtectedData } from '#micro509/internal/password/decrypt';
 import { base64Decode } from '#micro509/internal/shared/base64';
 import type { ImportEcKeyInput, ImportRsaKeyInput } from '#micro509/keys/algorithms';
 import type { ImportEncryptedKeyResult } from '#micro509/keys/private/encrypted';
@@ -191,18 +191,12 @@ async function decryptTraditionalPem(
 		);
 	}
 	const iv = hexToBytes(ivHex);
-	const key = await importTraditionalPemAesKey(password, iv.slice(0, 8), cipher, ['decrypt']);
-	try {
-		return new Uint8Array(
-			await getCrypto().subtle.decrypt(
-				{ name: 'AES-CBC', iv: toArrayBuffer(iv) },
-				key,
-				toArrayBuffer(base64Decode(parsed.base64Body)),
-			),
-		);
-	} catch {
-		throw wrongPasswordError('Invalid password or encrypted PEM content');
-	}
+	return await decryptPasswordProtectedData(
+		() => importTraditionalPemAesKey(password, iv.slice(0, 8), cipher, ['decrypt']),
+		iv,
+		base64Decode(parsed.base64Body),
+		'Invalid password or encrypted PEM content',
+	);
 }
 
 /** Derive and import an AES-CBC key for legacy PEM encryption using OpenSSL `EVP_BytesToKey`. */

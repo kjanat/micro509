@@ -57,10 +57,9 @@ export async function importSpkiDerOrThrow(
 		() => resolveKeyImportInput(parsedSpki, algorithm, 'spki'),
 	);
 	const webCryptoAlgorithm = toImportAlgorithm(importInput);
-	const subtle = getCrypto().subtle;
 	const usages = publicKeyUsages(importInput);
 	const keyData = new Uint8Array(der);
-	return await importBackendStage('spki', () =>
+	return await importBackendStage('spki', (subtle) =>
 		subtle.importKey('spki', keyData, webCryptoAlgorithm, true, usages),
 	);
 }

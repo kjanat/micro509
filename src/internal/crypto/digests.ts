@@ -1,10 +1,8 @@
 /** SHA digest sizes and identifiers. Callers select the profiles their protocol admits. @module */
 
 import { OIDS } from '#micro509/internal/asn1/oids';
-
-const DIGEST_BYTES = { 'SHA-1': 20, 'SHA-256': 32, 'SHA-384': 48, 'SHA-512': 64 } as const;
-type DigestName = keyof typeof DIGEST_BYTES;
-type Sha2Name = Exclude<DigestName, 'SHA-1'>;
+import type { DigestName, Sha2DigestName } from '#micro509/internal/crypto/digest-names';
+import { DIGEST_BYTES, isSha2DigestName } from '#micro509/internal/crypto/digest-names';
 
 interface DigestProfile<Name extends DigestName> {
 	readonly name: Name;
@@ -25,7 +23,7 @@ function digest<Name extends DigestName>(
 }
 
 type Sha2Profiles = {
-	readonly [Name in Sha2Name]: DigestProfile<Name> & {
+	readonly [Name in Sha2DigestName]: DigestProfile<Name> & {
 		readonly rsaOid: string;
 		readonly ecdsaOid: string;
 	};
@@ -50,7 +48,7 @@ const sha2: Sha2Profiles = {
 };
 
 /** SHA-2 profiles with fixed RSA PKCS#1 v1.5 and ECDSA signature OIDs. */
-export type Sha2Digest = Sha2Profiles[Sha2Name];
+export type Sha2Digest = Sha2Profiles[Sha2DigestName];
 
 /** Digest and HMAC parameters indexed by WebCrypto hash name. */
 export const DIGESTS: Sha2Profiles & { readonly 'SHA-1': DigestProfile<'SHA-1'> } = {
@@ -64,7 +62,7 @@ const sha2Digests = Object.values(sha2);
 
 /** Look up only the SHA-2 hashes with signature profiles. */
 export function sha2ByName(name: unknown): Sha2Digest | undefined {
-	return sha2Digests.find((digest) => digest.name === name);
+	return isSha2DigestName(name) ? sha2[name] : undefined;
 }
 
 /** Resolve an ASN.1 digest identifier, including SHA-1 for legacy formats. */

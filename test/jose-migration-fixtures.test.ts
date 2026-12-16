@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { errors, importJWK, jwtVerify } from 'jose-v5';
+import { errors, importJWK, jwtVerify } from 'jose';
 import { verifyJwt } from '#micro509/jose';
 import { importPublicJwk } from '#micro509/keys';
 import { unwrap } from '#micro509/result';

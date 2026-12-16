@@ -22,34 +22,17 @@ import type {
 	CertificateExtensionsInput,
 	ExtensionRegistryContext,
 	KeyUsage,
+	KnownParsedExtensionAccumulator,
 } from '#micro509/x509/extensions/model';
 import {
 	AUTHORITY_INFO_ACCESS_EXTENSION_DEFINITION,
 	BASIC_CONSTRAINTS_EXTENSION_DEFINITION,
+	CERT_CSR_EXTENSION_DEFINITIONS,
 	getExtensionDefinition,
 	KEY_USAGE_EXTENSION_DEFINITION,
 	SUBJECT_ALT_NAME_EXTENSION_DEFINITION,
 } from '#micro509/x509/extensions/registry';
 import type { SubjectAltName } from '#micro509/x509/names/model';
-
-/**
- * RFC 5280 §4.2.1.9: pathLenConstraint requires the keyUsage extension to assert keyCertSign.
- * Absent, empty, or keyCertSign-less keyUsage is rejected. Known extensions supplied through
- * customExtensions participate in the effective view.
- */
-export function assertPathLengthKeyUsage(input: CertificateExtensionsInput | undefined): void {
-	const basicConstraints = resolveEffectiveBasicConstraints(input);
-	if (basicConstraints?.pathLength === undefined) {
-		return;
-	}
-	const keyUsage = resolveEffectiveKeyUsage(input);
-	if (keyUsage === undefined || keyUsage.length === 0 || !keyUsage.includes('keyCertSign')) {
-		throwExtensionEncoderError(
-			'path_length_requires_key_cert_sign',
-			'basicConstraints pathLength requires the keyUsage keyCertSign bit',
-		);
-	}
-}
 
 /** RFC 9295 §3: an end-entity id-Ed25519 or id-Ed448 certificate needs one of these. */
 const EDWARDS_END_ENTITY_KEY_USAGE = ['nonRepudiation', 'digitalSignature', 'cRLSign'] as const;
@@ -182,39 +165,37 @@ function readSubjectKeyAlgorithmOid(subjectPublicKeyInfo: Uint8Array): string | 
 }
 
 /**
- * RFC 5280 §4.2.1.9: basicConstraints is critical in a CA certificate whose key
- * validates signatures on certificates. Both conjuncts live in other extensions,
- * so the rule sits here rather than in the basicConstraints profile hook.
- *
- * §4.2.1.3 restricts a key only through a keyUsage extension that reaches the
- * wire, so an absent keyUsage, and an empty one the builder therefore omits,
- * leave the key free to validate certificate signatures. Only an emitted keyUsage
- * without keyCertSign takes the certificate out of the clause's scope.
- *
- * Only a custom extension can carry the wrong criticality; the typed field is
- * always emitted with the registry default.
+ * Check the final certificate's basic constraints and key usage together
+ * (RFC 5280 §4.2.1.3 and §4.2.1.9). A CSR can request either independently.
  */
-export function assertCaBasicConstraintsCritical(
-	input: CertificateExtensionsInput | undefined,
-): void {
+export function assertCertificateKeyUsage(input: CertificateExtensionsInput | undefined): void {
+	const constraints = resolveEffectiveBasicConstraints(input);
+	const usage = resolveEffectiveKeyUsage(input);
+	const signsCertificates = usage?.includes('keyCertSign') === true;
+	if (signsCertificates && !constraints?.ca) {
+		throwExtensionEncoderError(
+			'key_cert_sign_requires_ca',
+			'keyUsage keyCertSign requires basicConstraints with cA set to true',
+		);
+	}
+	if (constraints?.pathLength !== undefined && !signsCertificates) {
+		throwExtensionEncoderError(
+			'path_length_requires_key_cert_sign',
+			'basicConstraints pathLength requires the keyUsage keyCertSign bit',
+		);
+	}
+	// A CA key reserved for other uses can have non-critical constraints.
+	// RFC 5280 §4.2.1.3 requires keyUsage for certificate and CRL signers.
+	if (!signsCertificates) return;
 	const custom = input?.customExtensions?.find((extension) =>
 		oidEquals(extension.oid, OIDS.basicConstraints),
 	);
-	if (custom === undefined || custom.critical === true) {
-		return;
-	}
-	const basicConstraints = BASIC_CONSTRAINTS_EXTENSION_DEFINITION.decode(
-		new Uint8Array(custom.value),
-	);
-	if (!basicConstraints.ca) {
-		return;
-	}
-	const keyUsage = resolveEffectiveKeyUsage(input);
-	const mayValidateCertificates =
-		keyUsage === undefined || keyUsage.length === 0 || keyUsage.includes('keyCertSign');
-	if (mayValidateCertificates) {
-		assertExtensionCriticality('basicConstraints', true, false);
-	}
+	const critical =
+		custom === undefined
+			? (input?.critical?.basicConstraints ??
+				BASIC_CONSTRAINTS_EXTENSION_DEFINITION.defaultCritical)
+			: (custom.critical ?? false);
+	assertExtensionCriticality('basicConstraints', true, critical);
 }
 
 /**
@@ -270,13 +251,47 @@ function throwNoRevAvailConflict(conflict: string): never {
 }
 
 /**
+ * Reject invalid JavaScript overrides and resolve contextual defaults once,
+ * before either builder encodes extensions. Raw values carry their own flag.
+ */
+export function resolveCriticalityOverrides(
+	input: CertificateExtensionsInput,
+	subjectIsEmpty: boolean,
+): Partial<Record<keyof KnownParsedExtensionAccumulator, boolean>> {
+	const overrides: Partial<Record<keyof KnownParsedExtensionAccumulator, boolean>> = {};
+	for (const [field, value] of Object.entries(input.critical ?? {})) {
+		if (value === undefined) continue;
+		const definition = CERT_CSR_EXTENSION_DEFINITIONS.find((entry) => entry.field === field);
+		if (
+			definition?.criticality.kind !== 'configurable' ||
+			definition.criticality.customOnly ||
+			typeof value !== 'boolean'
+		) {
+			throwExtensionEncoderError(
+				'invalid_extension_criticality_override',
+				`Invalid criticality override for ${field}`,
+			);
+		}
+		overrides[definition.field] = value;
+	}
+	if (subjectIsEmpty) {
+		assertEmptySubjectHasCriticalSubjectAltName(input);
+		overrides.subjectAltNames = true;
+	}
+	return overrides;
+}
+
+/**
  * RFC 5280 §4.2.1.6: an empty subject DN requires a subjectAltName extension
  * present, marked critical, and carrying at least one non-empty GeneralName.
  */
-export function assertEmptySubjectHasCriticalSubjectAltName(
+function assertEmptySubjectHasCriticalSubjectAltName(
 	input: CertificateExtensionsInput | undefined,
 ): void {
-	if (input?.subjectAltNames?.some(subjectAltNameHasIdentity) === true) {
+	if (
+		input?.critical?.subjectAltNames !== false &&
+		input?.subjectAltNames?.some(subjectAltNameHasIdentity) === true
+	) {
 		return;
 	}
 	const criticalCustomSan = input?.customExtensions?.some(
@@ -305,7 +320,7 @@ function oidEquals(candidate: string, known: string): boolean {
 }
 
 /** First customExtensions value whose OID canonically matches `oid`. */
-function findCustomExtensionValue(
+export function findCustomExtensionValue(
 	input: CertificateExtensionsInput | undefined,
 	oid: string,
 ): Uint8Array | undefined {
@@ -388,7 +403,7 @@ function resolveEffectiveBasicConstraints(
 function resolveEffectiveKeyUsage(
 	input: CertificateExtensionsInput | undefined,
 ): readonly KeyUsage[] | undefined {
-	if (input?.keyUsage !== undefined) {
+	if (input?.keyUsage !== undefined && input.keyUsage.length > 0) {
 		return input.keyUsage;
 	}
 	const custom = findCustomExtensionValue(input, OIDS.keyUsage);

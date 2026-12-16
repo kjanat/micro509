@@ -1,8 +1,8 @@
 import { expect, it } from 'bun:test';
-import { base64url } from 'jose-v5';
+import { base64url } from 'jose';
 import { base64UrlDecode, base64UrlEncode } from '#micro509/jose';
 
-it('decodes jose 5 base64url output through the public API for empty input and every remainder', () => {
+it('decodes jose base64url output through the public API for empty input and every remainder', () => {
 	for (let length = 0; length <= 32; length++) {
 		const bytes = Uint8Array.from({ length }, (_, index) => (index * 37 + 251) & 255);
 		const independent = base64url.encode(bytes);

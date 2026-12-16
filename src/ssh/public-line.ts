@@ -32,9 +32,8 @@
  */
 
 import { base64Decode, base64Encode } from '#micro509/internal/shared/base64';
-import { exportPrivateJwk, exportPublicJwk } from '#micro509/keys/jwk';
 import { unwrap } from '#micro509/result/result';
-import { importPublicMaterial, publicMaterialFromJwk } from '#micro509/ssh/jwk';
+import { exportSshJwk, importPublicMaterial, publicMaterialFromJwk } from '#micro509/ssh/jwk';
 import type {
 	ImportedSshPublicKey,
 	ResolvedImportOptions,
@@ -46,6 +45,7 @@ import {
 	assertComment,
 	assertExportable,
 	assertImportedComment,
+	decodeSshBytes,
 	exportFail,
 	resolveImportOptions,
 	textOf,
@@ -83,7 +83,7 @@ async function decodePublicKeyLine(
 	if (keyType === undefined) {
 		return sshFail('unsupported', 'Unsupported SSH key type');
 	}
-	const blob = base64Decode(encoded);
+	const blob = decodeSshBytes(() => base64Decode(encoded));
 	const material = decodePublicBlob(blob, options);
 	if (keyTypeOf(material) !== keyType) {
 		return sshFail('key_mismatch', 'Line key type disagrees with the key blob');
@@ -156,10 +156,7 @@ export async function exportSshPublicKey(
 	const comment = options.comment === undefined ? '' : options.comment;
 	assertComment(comment);
 	assertExportable(publicKey, 'public');
-	const material = publicMaterialFromJwk(
-		await exportPublicJwk(publicKey),
-		publicKey.algorithm.name,
-	);
+	const material = publicMaterialFromJwk(await exportSshJwk(publicKey), publicKey.algorithm.name);
 	const line = `${keyTypeOf(material)} ${base64Encode(encodePublicBlob(material))}`;
 	return comment === '' ? line : `${line} ${comment}`;
 }
@@ -183,7 +180,7 @@ export async function sshFingerprintSha256(key: CryptoKey | Uint8Array): Promise
 		exportFail('invalid_key', 'Expected a public or private key');
 	}
 	assertExportable(key, key.type);
-	const jwk = key.type === 'private' ? await exportPrivateJwk(key) : await exportPublicJwk(key);
+	const jwk = await exportSshJwk(key);
 	const material = publicMaterialFromJwk(jwk, key.algorithm.name);
 	return await sha256Fingerprint(encodePublicBlob(material));
 }

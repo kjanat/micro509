@@ -197,7 +197,7 @@ export type SubjectAltName =
 	| {
 			/** Raw {@linkcode GeneralName} builder input, encoded under its wire tag. */
 			readonly type: 'unknown';
-			/** ASN.1 context tag number. */
+			/** Complete DER wire tag, e.g. 0x82 for DNS. Validated by the encoder. */
 			readonly tag: number;
 			/** Raw content bytes of the element. */
 			readonly value: Uint8Array;

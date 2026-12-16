@@ -26,7 +26,7 @@
  * @module micro509/keys
  */
 
-export type { EcNamedCurve } from '#micro509/internal/crypto/prime-ec';
+export type { EcNamedCurve } from '#micro509/internal/crypto/curve-parameters';
 export type { KdfLimitOptions } from '#micro509/internal/password/budget';
 export type {
 	Pbes2EncryptionOptions,
@@ -60,6 +60,7 @@ export type {
 	ImportKeyResult,
 	ImportKeyStage,
 } from '#micro509/keys/import';
+export { KEY_IMPORT_REASONS } from '#micro509/keys/import';
 export {
 	exportPrivateJwk,
 	exportPublicJwk,
@@ -83,6 +84,9 @@ export {
 	encryptRsaOaep,
 	encryptRsaOaepOrThrow,
 } from '#micro509/keys/oaep';
+export type { KeyOperationErrorCode } from '#micro509/keys/operation';
+export type { VerifyKeyPairErrorCode, VerifyKeyPairResult } from '#micro509/keys/pair';
+export { verifyKeyPair } from '#micro509/keys/pair';
 export type {
 	ImportEncryptedKeyErrorCode,
 	ImportEncryptedKeyFailure,
@@ -136,6 +140,8 @@ export {
 	importEncryptedSec1Pem,
 	importEncryptedSec1PemOrThrow,
 } from '#micro509/keys/private/traditional-pem';
+export type { RebindRsaHashErrorCode, RebindRsaHashResult } from '#micro509/keys/rsa-hash';
+export { rebindRsaHash } from '#micro509/keys/rsa-hash';
 export { exportSpkiDer, importSpkiDer, importSpkiDerOrThrow } from '#micro509/keys/spki';
 export {
 	exportSpkiPem,

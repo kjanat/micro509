@@ -1,6 +1,7 @@
 /** RFC 8410 curve identifiers. Recognition does not imply WebCrypto support. @module */
 
 import { OIDS } from '#micro509/internal/asn1/oids';
+import { ED25519_NAME } from '#micro509/internal/crypto/curve-parameters';
 
 interface SafeCurve {
 	readonly name: string;
@@ -10,7 +11,7 @@ interface SafeCurve {
 
 /** Ed25519 uses the same identifier for keys and signatures. */
 export const ED25519: SafeCurve & { readonly keyBytes: number } = {
-	name: 'Ed25519',
+	name: ED25519_NAME,
 	oid: OIDS.ed25519,
 	family: 'edwards',
 	keyBytes: 32,

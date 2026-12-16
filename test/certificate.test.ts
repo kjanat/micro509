@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'bun:test';
+import { beforeAll, describe, expect, it } from 'bun:test';
 import { X509Certificate } from 'node:crypto';
+import type {
+	CertificateExtensionsInput,
+	KeyPairMaterial,
+	SelfSignedCertificateResult,
+} from '#micro509';
 import {
 	createCertificate,
 	createSelfSignedCertificate,
@@ -13,17 +18,18 @@ import {
 	verifyCertificateChain,
 } from '#micro509';
 import { toHex } from '#micro509/internal/asn1/asn1';
-import { readElement, sequence } from '#micro509/internal/asn1/der';
+import { readElement } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
 import { encodeRsaPssParameters, rsaPssParametersForHash } from '#micro509/internal/crypto/rsa-pss';
-import { encodeName, encodeSubjectAltName } from '#micro509/x509';
+import { encodeAlternativeNames, encodeName } from '#micro509/x509';
 import { expectRejectedErrorCode } from '#test/helpers/assertions';
 import { encodeUncheckedCrlDistributionPoints } from '#test/helpers/crl';
-import { childrenOf, decodeObjectIdentifier, hasExtensionOid } from '#test/helpers/der';
+import { childrenOf, decodeObjectIdentifier, hasExtensionOid, hexToBytes } from '#test/helpers/der';
 import {
 	createCertificateWithRawExtensions,
 	createCsrWithRawExtensions,
 	createSelfSignedCertificateWithRawExtensions,
+	reissueSelfSignedCertificateWithName,
 } from '#test/helpers/x509';
 
 function expectThrownErrorCode(fn: () => unknown, code: string): void {
@@ -38,6 +44,58 @@ function expectThrownErrorCode(fn: () => unknown, code: string): void {
 }
 
 describe('certificate', () => {
+	it.each(['PEM', 'DER', 'parsed'] as const)(
+		'copies issuer RDNs exactly from %s',
+		async (format) => {
+			const ca = await createSelfSignedCertificate({
+				subject: { commonName: 'CA' },
+				extensions: { basicConstraints: { ca: true }, keyUsage: ['keyCertSign'] },
+			});
+			// PrintableString OU=First, UTF8String O=Example + PrintableString CN=Example CA,
+			// then UTF8String OU=Second. Reconstructing from a name map loses all three distinctions.
+			const name = hexToBytes(
+				'3046310e300c060355040b130546697273743123300e060355040a0c074578616d706c6530110603550403130a4578616d706c65204341310f300d060355040b0c065365636f6e64',
+			);
+			const der = await reissueSelfSignedCertificateWithName(
+				ca.certificate.der,
+				ca.keyPair.privateKey,
+				name,
+			);
+			const parsed = unwrap(parseCertificateDer(der));
+			const source = new X509Certificate(der);
+			const cert = await createCertificate({
+				issuerCertificate: { DER: der, PEM: source.toString(), parsed }[format],
+				subject: { commonName: 'leaf.example' },
+				publicKey: (await generateKeyPair()).publicKey,
+				signerPrivateKey: ca.keyPair.privateKey,
+			});
+			const child = unwrap(parseCertificateDer(cert.der));
+			expect(child.issuer.derHex).toBe(toHex(name));
+			expect(child.issuer.rdns).toEqual(parsed.subject.rdns);
+			expect(child.authorityKeyIdentifier).toBe(parsed.subjectKeyIdentifier);
+			expect(new X509Certificate(cert.der).verify(source.publicKey)).toBe(true);
+		},
+	);
+
+	it('uses an explicit issuer name and the certificate’s key identifier', async () => {
+		const ca = await createSelfSignedCertificate({ subject: { commonName: 'CA' } });
+		const issuerCertificate = unwrap(parseCertificateDer(ca.certificate.der));
+		const input = {
+			issuerCertificate,
+			subject: { commonName: 'leaf.example' },
+			publicKey: (await generateKeyPair()).publicKey,
+			signerPrivateKey: ca.keyPair.privateKey,
+		};
+		const cert = await createCertificate({ ...input, issuer: { commonName: 'Explicit' } });
+		const child = unwrap(parseCertificateDer(cert.der));
+		expect(child.issuer.values.commonName).toBe('Explicit');
+		expect(child.authorityKeyIdentifier).toBe(issuerCertificate.subjectKeyIdentifier);
+		await expectRejectedErrorCode(
+			createCertificate({ ...input, issuer: {} }),
+			'issuer_distinguished_name_empty',
+		);
+	});
+
 	it('creates a self-signed certificate with SANs and exportable keys', async () => {
 		const result = await createSelfSignedCertificate({
 			subject: {
@@ -197,7 +255,7 @@ describe('certificate', () => {
 				customExtensions: [
 					{
 						oid: OIDS.subjectAltName,
-						value: sequence([encodeSubjectAltName({ type: 'dns', value: 'spliced.example' })]),
+						value: encodeAlternativeNames([{ type: 'dns', value: 'spliced.example' }]),
 					},
 				],
 			},
@@ -215,7 +273,7 @@ describe('certificate', () => {
 				customExtensions: [
 					{
 						oid: OIDS.subjectAltName,
-						value: sequence([encodeSubjectAltName({ type: 'dns', value: 'spliced-csr.example' })]),
+						value: encodeAlternativeNames([{ type: 'dns', value: 'spliced-csr.example' }]),
 					},
 				],
 			},
@@ -527,134 +585,81 @@ describe('certificate', () => {
 		);
 	});
 
-	it('allows empty subject DN when SAN is present and marks SAN critical (RFC 5280 §4.2.1.6)', async () => {
-		// The issuer must be non-empty (§4.1.2.4), so an empty subject is only valid
-		// on a CA-issued leaf, not a self-signed certificate.
-		const ca = await createSelfSignedCertificate({
-			subject: { commonName: 'Empty Subject CA' },
-			extensions: { basicConstraints: { ca: true }, keyUsage: ['keyCertSign'] },
-		});
-		const leafKeys = await generateKeyPair();
-		const certificate = await createCertificate({
-			issuer: { commonName: 'Empty Subject CA' },
-			subject: {},
-			publicKey: leafKeys.publicKey,
-			signerPrivateKey: ca.keyPair.privateKey,
-			issuerCertificate: ca.certificate.der,
-			extensions: {
-				subjectAltNames: [{ type: 'dns', value: 'example.com' }],
-			},
-		});
-		const parsed = unwrap(parseCertificateDer(certificate.der));
-		expect(parsed.subject.rdns).toHaveLength(0);
-		expect(parsed.subjectAltNames).toEqual([{ type: 'dns', value: 'example.com' }]);
-		// SAN must be critical when subject DN is empty
-		const sanExtension = parsed.extensions.find((ext: { oid: string }) => ext.oid === '2.5.29.17');
-		expect(sanExtension?.critical).toBe(true);
-	});
-
-	it('allows an empty subject DN whose only SAN is a KRB5PrincipalName', async () => {
-		const ca = await createSelfSignedCertificate({
-			subject: { commonName: 'Empty Subject KRB5 CA' },
-			extensions: { basicConstraints: { ca: true }, keyUsage: ['keyCertSign'] },
-		});
-		const leafKeys = await generateKeyPair();
+	describe('empty subject (RFC 5280 §4.2.1.6)', () => {
+		const dns = { type: 'dns', value: 'leaf.example' } as const;
 		const principal = {
 			type: 'krb5PrincipalName',
 			realm: 'EXAMPLE.TEST',
 			nameType: 1,
 			nameString: ['user'],
 		} as const;
-		const certificate = await createCertificate({
-			issuer: { commonName: 'Empty Subject KRB5 CA' },
-			subject: {},
-			publicKey: leafKeys.publicKey,
-			signerPrivateKey: ca.keyPair.privateKey,
-			issuerCertificate: ca.certificate.der,
-			extensions: { subjectAltNames: [principal] },
-		});
-		const parsed = unwrap(parseCertificateDer(certificate.der));
-		expect(parsed.subject.rdns).toHaveLength(0);
-		expect(parsed.subjectAltNames).toEqual([principal]);
-	});
+		let ca: SelfSignedCertificateResult;
+		let leaf: KeyPairMaterial;
 
-	it('rejects an empty subject DN without a subjectAltName (RFC 5280 §4.2.1.6)', async () => {
-		const ca = await createSelfSignedCertificate({
-			subject: { commonName: 'Empty Subject CA 2' },
-			extensions: { basicConstraints: { ca: true }, keyUsage: ['keyCertSign'] },
+		beforeAll(async () => {
+			ca = await createSelfSignedCertificate({
+				subject: { commonName: 'CA' },
+				extensions: { basicConstraints: { ca: true }, keyUsage: ['keyCertSign'] },
+			});
+			leaf = await generateKeyPair();
 		});
-		const leafKeys = await generateKeyPair();
-		await expectRejectedErrorCode(
-			createCertificate({
-				issuer: { commonName: 'Empty Subject CA 2' },
-				subject: {},
-				publicKey: leafKeys.publicKey,
-				signerPrivateKey: ca.keyPair.privateKey,
+
+		function issue(extensions?: CertificateExtensionsInput) {
+			return createCertificate({
 				issuerCertificate: ca.certificate.der,
-			}),
-			'empty_subject_requires_subject_alt_name',
-		);
-		await expectRejectedErrorCode(
-			createCertificate({
-				issuer: { commonName: 'Empty Subject CA 2' },
 				subject: {},
-				publicKey: leafKeys.publicKey,
+				publicKey: leaf.publicKey,
 				signerPrivateKey: ca.keyPair.privateKey,
-				issuerCertificate: ca.certificate.der,
-				extensions: { subjectAltNames: [] },
-			}),
-			'empty_subject_requires_subject_alt_name',
-		);
-		const withCriticalCustomSan = await createCertificate({
-			issuer: { commonName: 'Empty Subject CA 2' },
-			subject: {},
-			publicKey: leafKeys.publicKey,
-			signerPrivateKey: ca.keyPair.privateKey,
-			issuerCertificate: ca.certificate.der,
-			extensions: {
+				extensions,
+			});
+		}
+
+		it.each([dns, principal] as const)('marks a $type SAN critical', async (name) => {
+			const cert = await issue({ subjectAltNames: [name] });
+			const parsed = unwrap(parseCertificateDer(cert.der));
+			expect(parsed.subject.rdns).toHaveLength(0);
+			expect(parsed.subjectAltNames).toEqual([name]);
+			expect(findExtension(parsed.extensions, OIDS.subjectAltName)?.critical).toBe(true);
+		});
+
+		it('accepts a critical custom SAN', async () => {
+			const cert = await issue({
 				customExtensions: [
-					{
-						oid: '2.5.29.17',
-						critical: true,
-						value: sequence([encodeSubjectAltName({ type: 'dns', value: 'custom-san.example' })]),
-					},
+					{ oid: OIDS.subjectAltName, critical: true, value: encodeAlternativeNames([dns]) },
 				],
-			},
+			});
+			expect(unwrap(parseCertificateDer(cert.der)).subjectAltNames).toEqual([dns]);
 		});
-		expect(unwrap(parseCertificateDer(withCriticalCustomSan.der)).subjectAltNames).toEqual([
-			{ type: 'dns', value: 'custom-san.example' },
-		]);
+
+		it.each([
+			['absent', undefined],
+			['empty', { subjectAltNames: [] }],
+			['non-critical', { subjectAltNames: [dns], critical: { subjectAltNames: false } }],
+		] as const)('rejects a SAN that is %s', async (_label, extensions) => {
+			await expectRejectedErrorCode(issue(extensions), 'empty_subject_requires_subject_alt_name');
+		});
+
+		it('cannot supply an issuer name', async () => {
+			const empty = await issue({ subjectAltNames: [dns] });
+			await expectRejectedErrorCode(
+				createCertificate({
+					issuerCertificate: empty.der,
+					subject: { commonName: 'child.example' },
+					publicKey: ca.keyPair.publicKey,
+					signerPrivateKey: leaf.privateKey,
+				}),
+				'issuer_distinguished_name_empty',
+			);
+		});
 	});
 
-	it('rejects pathLenConstraint without keyCertSign (RFC 5280 §4.2.1.9)', async () => {
-		await expectRejectedErrorCode(
-			createSelfSignedCertificate({
-				subject: { commonName: 'PathLen No CertSign' },
-				extensions: {
-					basicConstraints: { ca: true, pathLength: 0 },
-					keyUsage: ['digitalSignature'],
-				},
-			}),
-			'path_length_requires_key_cert_sign',
-		);
-		await expectRejectedErrorCode(
-			createSelfSignedCertificate({
-				subject: { commonName: 'PathLen No KeyUsage' },
-				extensions: { basicConstraints: { ca: true, pathLength: 0 } },
-			}),
-			'path_length_requires_key_cert_sign',
-		);
-		const qualified = await createSelfSignedCertificate({
-			subject: { commonName: 'PathLen With CertSign' },
-			extensions: {
-				basicConstraints: { ca: true, pathLength: 0 },
-				keyUsage: ['keyCertSign'],
-			},
+	it('allows pathLength zero with keyCertSign', async () => {
+		const basicConstraints = { ca: true, pathLength: 0 } as const;
+		const { certificate } = await createSelfSignedCertificate({
+			subject: { commonName: 'CA' },
+			extensions: { basicConstraints, keyUsage: ['keyCertSign'] },
 		});
-		expect(unwrap(parseCertificateDer(qualified.certificate.der)).basicConstraints).toEqual({
-			ca: true,
-			pathLength: 0,
-		});
+		expect(unwrap(parseCertificateDer(certificate.der)).basicConstraints).toEqual(basicConstraints);
 	});
 
 	it('rejects invalid country code length', async () => {

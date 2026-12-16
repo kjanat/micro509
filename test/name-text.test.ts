@@ -15,6 +15,7 @@ import {
 	encodeName,
 	getNameFieldOid,
 	parseCertificatePemOrThrow,
+	parseNameFieldAlias,
 	parseNameFieldOid,
 	relativeDistinguishedNameToString,
 	subjectAltNameLabel,
@@ -27,6 +28,29 @@ function directoryName(name: Parameters<typeof encodeName>[0]): SubjectAltName {
 }
 
 describe('distinguished-name field OIDs', () => {
+	it.each(NAME_OBJECT_ORDER)('accepts the builder field %s as its own alias', (field) => {
+		expect(parseNameFieldAlias(field)).toBe(field);
+	});
+
+	it.each([
+		[' CN ', 'commonName'],
+		['ST', 'state'],
+		['stateOrProvinceName', 'state'],
+		['ou', 'organizationalUnit'],
+		['organizationName', 'organization'],
+		['SN', 'surname'],
+		['E', 'emailAddress'],
+	] as const)('resolves "%s" to %s', (alias, field) => {
+		expect(parseNameFieldAlias(alias)).toBe(field);
+	});
+
+	it.each(['DC', 'UID', 'constructor', OIDS.commonName, ''])(
+		'ignores unsupported alias "%s"',
+		(input) => {
+			expect(parseNameFieldAlias(input)).toBeUndefined();
+		},
+	);
+
 	it('round-trips every builder field through its attribute OID', () => {
 		expect(getNameFieldOid('organization')).toBe(OIDS.organizationName);
 		expect(parseNameFieldOid(OIDS.stateOrProvinceName)).toBe('state');

@@ -2,7 +2,9 @@ import { describe, expect, it, test } from 'bun:test';
 import { X509Certificate } from 'node:crypto';
 import type { ImportKeyErrorDetails, KeyPairMaterial } from '#micro509';
 import {
+	certificateMatchesPrivateKey,
 	createCertificate,
+	createSelfSignedCertificate,
 	decryptRsaOaep,
 	decryptRsaOaepOrThrow,
 	derivePublicKey,
@@ -24,6 +26,7 @@ import {
 	exportSpkiDer,
 	exportSpkiPem,
 	generateKeyPair,
+	getSubjectPublicKey,
 	importEncryptedPkcs1Pem,
 	importEncryptedPkcs1PemOrThrow,
 	importEncryptedPkcs8Der,
@@ -45,6 +48,8 @@ import {
 	importSpkiDer,
 	importSpkiPem,
 	inspectEncryptedPkcs8Der,
+	matchCertificatePrivateKey,
+	parseCertificateDer,
 	pemEncode,
 	unwrap,
 } from '#micro509';
@@ -62,8 +67,17 @@ import {
 import { md5 } from '#micro509/internal/crypto/hash';
 import { encodePbes2AlgorithmIdentifier, encryptPbes2 } from '#micro509/internal/password/pbes2';
 import { base64Encode } from '#micro509/internal/shared/base64';
-import { importPrivateKeyPemOrThrow, wrapKeyPair } from '#micro509/keys';
-import { hexToBytes } from '#test/helpers/der';
+import {
+	importPrivateKeyPemOrThrow,
+	rebindRsaHash,
+	verifyKeyPair,
+	wrapKeyPair,
+} from '#micro509/keys';
+import { checkOaepResponse } from '#micro509/keys/pair';
+import { rsaRebindDer } from '#micro509/keys/rsa-der';
+import { reimportRsaExport } from '#micro509/keys/rsa-hash';
+import { expectRejectedErrorCode, expectRejectedWith } from '#test/helpers/assertions';
+import { childAt, hexToBytes } from '#test/helpers/der';
 import * as legacyOaep from './fixtures/rsa-oaep-sha1.mjs';
 
 /** Minimal shape every `import*` Result satisfies, success or failure. */
@@ -156,6 +170,307 @@ async function encryptTraditionalRsaFixture(der: Uint8Array, password: string): 
 		'-----END RSA PRIVATE KEY-----',
 	].join('\n');
 }
+
+describe('key pair verification', () => {
+	it.each([
+		['ECDSA P-256', { kind: 'ecdsa', curve: 'P-256' }],
+		['ECDSA P-384', { kind: 'ecdsa', curve: 'P-384' }],
+		['ECDSA P-521', { kind: 'ecdsa', curve: 'P-521' }],
+		['RSA-PSS', { kind: 'rsa', scheme: 'pss' }],
+		['RSASSA-PKCS1-v1_5', { kind: 'rsa', scheme: 'pkcs1-v1_5' }],
+		['Ed25519', { kind: 'ed25519' }],
+		['RSA-OAEP', { kind: 'rsa', scheme: 'oaep' }],
+	] as const)(
+		'checks a non-extractable %s key against matching and unrelated public keys',
+		async (label, algorithm) => {
+			const first = await generateKeyPair(algorithm);
+			const other = await generateKeyPair(algorithm);
+			const pem = await first.exportPkcs8Pem();
+			const privateKey = await importPrivateKeyPemOrThrow(pem, algorithm, { extractable: false });
+			expect(privateKey.extractable).toBe(false);
+			const publicKey = await crypto.subtle.importKey(
+				'spki',
+				toArrayBuffer(await first.exportSpkiDer()),
+				first.publicKey.algorithm,
+				false,
+				first.publicKey.usages,
+			);
+			expect(publicKey.extractable).toBe(false);
+			expect(unwrap(await verifyKeyPair(publicKey, privateKey))).toBeUndefined();
+			expect(await verifyKeyPair(other.publicKey, privateKey)).toMatchObject({
+				ok: false,
+				code: label === 'RSA-OAEP' ? 'decryption_failed' : 'key_mismatch',
+			});
+		},
+	);
+
+	it.each([
+		['SHA-384', { ok: true, value: undefined }],
+		['SHA-512', { ok: false, code: 'key_unsuitable' }],
+	] as const)('checks the 1024-bit RSA-OAEP challenge limit with %s', async (hash, expected) => {
+		const { publicKey, privateKey } = await crypto.subtle.generateKey(
+			{ name: 'RSA-OAEP', modulusLength: 1024, hash, publicExponent: Uint8Array.of(1, 0, 1) },
+			false,
+			['encrypt', 'decrypt'],
+		);
+		expect(await verifyKeyPair(publicKey, privateKey)).toMatchObject(expected);
+	});
+
+	// Deliberately undersized keys exercise the encoding limits, not generation defaults.
+	it.each([
+		['RSASSA-PKCS1-v1_5', 'SHA-256', { ok: true }],
+		['RSASSA-PKCS1-v1_5', 'SHA-384', { ok: false, code: 'key_unsuitable' }],
+		['RSASSA-PKCS1-v1_5', 'SHA-512', { ok: false, code: 'key_unsuitable' }],
+		['RSA-PSS', 'SHA-512', { ok: false, code: 'key_unsuitable' }],
+	] as const)('checks 512-bit %s capacity with %s', async (name, hash, expected) => {
+		const { publicKey, privateKey } = await crypto.subtle.generateKey(
+			{ name, modulusLength: 512, hash, publicExponent: Uint8Array.of(1, 0, 1) },
+			false,
+			['sign', 'verify'],
+		);
+		expect(await verifyKeyPair(publicKey, privateKey)).toMatchObject(expected);
+	});
+
+	it('checks 1024-bit RSA-PSS/SHA-512 when a digest-sized salt cannot fit', async () => {
+		const { publicKey, privateKey } = await crypto.subtle.generateKey(
+			{
+				name: 'RSA-PSS',
+				modulusLength: 1024,
+				hash: 'SHA-512',
+				publicExponent: Uint8Array.of(1, 0, 1),
+			},
+			false,
+			['sign', 'verify'],
+		);
+		expect(await verifyKeyPair(publicKey, privateKey)).toEqual({ ok: true, value: undefined });
+	});
+
+	it.each([
+		['OperationError', 'decryption_failed'],
+		['UnknownError', 'provider_failure'],
+		['InvalidStateError', 'provider_failure'],
+	] as const)('reports an OAEP decryption %s as %s', async (name, code) => {
+		const response = Promise.reject(new DOMException('decryption failed', name));
+		expect(await checkOaepResponse(Uint8Array.of(1), response)).toMatchObject({ ok: false, code });
+	});
+
+	it('rejects a wrong OAEP response even when decryption succeeded', async () => {
+		const response = Promise.resolve(Uint8Array.of(2).buffer);
+		expect(await checkOaepResponse(Uint8Array.of(1), response)).toMatchObject({
+			code: 'key_mismatch',
+		});
+	});
+
+	it('preserves wrap-only OAEP usages without granting a challenge operation', async () => {
+		const keys = await crypto.subtle.generateKey(
+			{
+				name: 'RSA-OAEP',
+				hash: 'SHA-256',
+				modulusLength: 2048,
+				publicExponent: Uint8Array.of(1, 0, 1),
+			},
+			true,
+			['wrapKey', 'unwrapKey'],
+		);
+		const publicKey = unwrap(await rebindRsaHash(keys.publicKey, 'SHA-384'));
+		const privateKey = unwrap(await rebindRsaHash(keys.privateKey, 'SHA-384'));
+		expect(publicKey.usages).toEqual(['wrapKey']);
+		expect(privateKey.usages).toEqual(['unwrapKey']);
+		expect(await verifyKeyPair(publicKey, privateKey)).toMatchObject({ code: 'key_unsuitable' });
+	});
+
+	it('checks a certificate against a non-extractable PSS key with an explicit SPKI import', async () => {
+		const algorithm = { kind: 'rsa', scheme: 'pss', hash: 'SHA-384' } as const;
+		const { keyPair, certificate } = await createSelfSignedCertificate({
+			subject: { commonName: 'pair.example' },
+			algorithm,
+			signature: { kind: 'rsa-pss' },
+		});
+		const parsed = unwrap(parseCertificateDer(certificate.der));
+		const privateKey = await importPrivateKeyPemOrThrow(await keyPair.exportPkcs8Pem(), algorithm, {
+			extractable: false,
+		});
+		expect(await certificateMatchesPrivateKey(parsed, keyPair.privateKey)).toBe(true);
+		expect(unwrap(await matchCertificatePrivateKey(parsed, keyPair.privateKey))).toBeUndefined();
+		expect(await matchCertificatePrivateKey(parsed, privateKey)).toMatchObject({
+			code: 'key_not_extractable',
+		});
+		const defaults = unwrap(await getSubjectPublicKey(parsed));
+		expect(await verifyKeyPair(defaults, privateKey)).toMatchObject({ code: 'key_type_mismatch' });
+		const publicKey = unwrap(await getSubjectPublicKey(parsed, algorithm));
+		expect(unwrap(await verifyKeyPair(publicKey, privateKey))).toBeUndefined();
+		const pair = wrapKeyPair(publicKey, privateKey);
+		expect(pair.privateKey).toBe(privateKey);
+		expect(pair.privateKey.extractable).toBe(false);
+		expect(await pair.exportSpkiDer()).toEqual(parsed.subjectPublicKeyInfoDer);
+	});
+
+	it('reports a signing digest outside the supported SHA-2 profiles as unsuitable', async () => {
+		const { publicKey, privateKey } = await crypto.subtle.generateKey(
+			{
+				name: 'RSA-PSS',
+				hash: 'SHA-1',
+				modulusLength: 2048,
+				publicExponent: Uint8Array.of(1, 0, 1),
+			},
+			false,
+			['sign', 'verify'],
+		);
+		expect(await verifyKeyPair(publicKey, privateKey)).toMatchObject({ code: 'key_unsuitable' });
+	});
+
+	it('rejects reversed keys', async () => {
+		const pair = await generateKeyPair();
+		expect(await verifyKeyPair(pair.privateKey, pair.publicKey)).toMatchObject({
+			code: 'key_unsuitable',
+		});
+	});
+
+	it.each([
+		['algorithm', { kind: 'ed25519' }],
+		['curve', { kind: 'ecdsa', curve: 'P-384' }],
+	] as const)(
+		'reports an incompatible %s before attempting verification',
+		async (_label, algorithm) => {
+			const { privateKey } = await generateKeyPair({ kind: 'ecdsa', curve: 'P-256' });
+			const { publicKey } = await generateKeyPair(algorithm);
+			expect(await verifyKeyPair(publicKey, privateKey)).toMatchObject({
+				code: 'key_type_mismatch',
+			});
+		},
+	);
+});
+
+describe('RSA digest rebinding', () => {
+	// OpenSSL-generated RSA-2048 material, independent of micro509 key generation.
+	const der = Uint8Array.from(atob(legacyOaep.pkcs8), (char) => char.charCodeAt(0));
+	// Independent AlgorithmIdentifier fixtures from the 2017 WebCrypto
+	// export rules. Both specify SHA-256 and MGF1-SHA-256. PSS adds a 32-byte salt.
+	const hashes =
+		'a00f300d06096086480165030402010500' +
+		'a11c301a06092a864886f70d010108300d06096086480165030402010500';
+	it.each([
+		['RSA-PSS', `304106092a864886f70d01010a3034${hashes}a203020120`],
+		['RSA-OAEP', `303c06092a864886f70d010107302f${hashes}`],
+	] as const)('reimports hash-bound %s containers under a different digest', async (name, hex) => {
+		const bound = hexToBytes(hex);
+		const publicKey = await derivePublicKey(unwrap(await importPkcs8Der(der)));
+		const spki = await exportSpkiDer(publicKey);
+		const exportedPublic = new Uint8Array(sequence([bound, childAt(spki, 1)]));
+		const exportedPrivate = new Uint8Array(sequence([childAt(der, 0), bound, childAt(der, 2)]));
+		const publicInput = rsaRebindDer(exportedPublic, 'spki', name);
+		const privateInput = rsaRebindDer(exportedPrivate, 'pkcs8', name);
+		expect(spki).toEqual(publicInput);
+		expect(privateInput).toEqual(der);
+		expect(rsaRebindDer(privateInput, 'pkcs8', name)).toBe(privateInput);
+		expect(() => rsaRebindDer(exportedPublic, 'spki', 'RSASSA-PKCS1-v1_5')).toThrow();
+
+		const algorithm = { name, hash: 'SHA-384' };
+		const signing = name === 'RSA-PSS';
+		// Exercise the real rejection and retry with both 2017 wrappers.
+		const importedPublic = await reimportRsaExport('spki', exportedPublic, algorithm, [
+			signing ? 'verify' : 'encrypt',
+		]);
+		const importedPrivate = await reimportRsaExport('pkcs8', exportedPrivate, algorithm, [
+			signing ? 'sign' : 'decrypt',
+		]);
+		expect(exportedPrivate).toEqual(new Uint8Array(exportedPrivate.length));
+		expect(importedPublic.algorithm).toMatchObject({ name, hash: { name: 'SHA-384' } });
+		expect(importedPrivate.algorithm).toMatchObject({ name, hash: { name: 'SHA-384' } });
+		expect(unwrap(await verifyKeyPair(importedPublic, importedPrivate))).toBeUndefined();
+
+		// The native importer must reject an invalid inner private key even
+		// after the wrapper changes. The export still has to be cleared.
+		const invalid = new Uint8Array(sequence([childAt(der, 0), bound, hexToBytes('040100')]));
+		const rejected = reimportRsaExport('pkcs8', invalid, algorithm, [signing ? 'sign' : 'decrypt']);
+		await expectRejectedWith(rejected, DOMException);
+		expect(invalid).toEqual(new Uint8Array(invalid.length));
+	});
+
+	describe.each(['pkcs1-v1_5', 'pss', 'oaep'] as const)('RSA %s', (scheme) => {
+		it.each(['SHA-256', 'SHA-384', 'SHA-512'] as const)(
+			'rebinds both roles to %s',
+			async (hash) => {
+				const original = unwrap(
+					await importPkcs8Der(der, {
+						kind: 'rsa',
+						scheme,
+						hash: hash === 'SHA-256' ? 'SHA-512' : 'SHA-256',
+					}),
+				);
+				const originalPublic = await derivePublicKey(original);
+				const privateKey = unwrap(await rebindRsaHash(original, hash));
+				const publicKey = unwrap(await rebindRsaHash(originalPublic, hash));
+				for (const [before, after] of [
+					[original, privateKey],
+					[originalPublic, publicKey],
+				] as const) {
+					expect(after.algorithm).toMatchObject({
+						name: before.algorithm.name,
+						hash: { name: hash },
+					});
+					expect(after.type).toBe(before.type);
+					expect(after.extractable).toBe(before.extractable);
+					expect(after.usages).toEqual(before.usages);
+					expect(unwrap(await rebindRsaHash(after, hash))).toBe(after);
+				}
+				// Compare the RSA material. A provider can encode the bound hash
+				// in the enclosing AlgorithmIdentifier.
+				expect(childAt(await exportSpkiDer(publicKey), 1)).toEqual(
+					childAt(await exportSpkiDer(originalPublic), 1),
+				);
+				expect(childAt(await exportPkcs8Der(privateKey), 2)).toEqual(
+					childAt(await exportPkcs8Der(original), 2),
+				);
+				expect(unwrap(await verifyKeyPair(publicKey, privateKey))).toBeUndefined();
+				expect(await verifyKeyPair(originalPublic, privateKey)).toMatchObject({
+					code: 'key_type_mismatch',
+				});
+				const data = Uint8Array.of(1, 2, 3);
+				if (scheme === 'oaep') {
+					const ciphertext = await encryptRsaOaepOrThrow(publicKey, data);
+					expect(await decryptRsaOaepOrThrow(privateKey, ciphertext)).toEqual(data);
+					expect(await decryptRsaOaep(original, ciphertext)).toMatchObject({
+						code: 'decryption_failed',
+					});
+				} else {
+					const params =
+						scheme === 'pss' ? { name: 'RSA-PSS', saltLength: 32 } : { name: 'RSASSA-PKCS1-v1_5' };
+					const signature = await crypto.subtle.sign(params, privateKey, data);
+					expect(await crypto.subtle.verify(params, publicKey, signature, data)).toBe(true);
+					expect(await crypto.subtle.verify(params, originalPublic, signature, data)).toBe(false);
+				}
+			},
+		);
+	});
+
+	it('rejects a non-RSA key', async () => {
+		const { privateKey } = await generateKeyPair({ kind: 'ecdsa' });
+		expect(await rebindRsaHash(privateKey, 'sha384')).toMatchObject({ code: 'key_unsuitable' });
+	});
+
+	it('only requires extraction for a digest change', async () => {
+		const keys = await generateKeyPair({ kind: 'rsa' });
+		const privateKey = await importPrivateKeyPemOrThrow(await keys.exportPkcs8Pem(), undefined, {
+			extractable: false,
+		});
+		const publicKey = await crypto.subtle.importKey(
+			'spki',
+			toArrayBuffer(await keys.exportSpkiDer()),
+			keys.publicKey.algorithm,
+			false,
+			['verify'],
+		);
+		expect(unwrap(await rebindRsaHash(publicKey, 'sha256'))).toBe(publicKey);
+		expect(await rebindRsaHash(publicKey, 'sha512')).toMatchObject({ code: 'key_not_extractable' });
+		expect(unwrap(await rebindRsaHash(privateKey, 'sha256'))).toBe(privateKey);
+		expect(unwrap(await verifyKeyPair(keys.publicKey, privateKey))).toBeUndefined();
+		expect(await rebindRsaHash(privateKey, 'sha512')).toMatchObject({
+			code: 'key_not_extractable',
+		});
+		expect(await rebindRsaHash(privateKey, 'sha1')).toMatchObject({ code: 'unsupported_hash' });
+	});
+});
 
 describe('keys', () => {
 	it('wraps imported keys with all six export helpers', async () => {
@@ -685,9 +1000,7 @@ describe('keys', () => {
 
 	it('derivePublicKey rejects public and non-extractable keys', async () => {
 		const ec = await generateKeyPair({ kind: 'ecdsa', curve: 'P-256' });
-		expect(derivePublicKey(ec.publicKey)).rejects.toThrow(
-			'derivePublicKey requires a private CryptoKey',
-		);
+		await expectRejectedErrorCode(derivePublicKey(ec.publicKey), 'key_unsuitable');
 
 		const nonExtractable = await crypto.subtle.generateKey(
 			{ name: 'ECDSA', namedCurve: 'P-256' },
@@ -697,8 +1010,9 @@ describe('keys', () => {
 		if (!('privateKey' in nonExtractable)) {
 			throw new Error('expected an asymmetric key pair');
 		}
-		expect(derivePublicKey(nonExtractable.privateKey)).rejects.toThrow(
-			'Cannot derive public key from a non-extractable private key',
+		await expectRejectedErrorCode(
+			derivePublicKey(nonExtractable.privateKey),
+			'key_not_extractable',
 		);
 	});
 
@@ -1421,6 +1735,7 @@ describe('keys: coverage — malformed inputs', () => {
 			expect(wrongHash.ok).toBe(false);
 			if (!wrongHash.ok) expect(wrongHash.code).toBe('decryption_failed');
 			const publicKey = await derivePublicKey(privateKey);
+			expect(unwrap(await verifyKeyPair(publicKey, privateKey))).toBeUndefined();
 			const publicJwk = await exportPublicJwk(publicKey);
 			expect(publicJwk.alg).toBe('RSA-OAEP');
 			const imported = unwrap(

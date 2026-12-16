@@ -3,10 +3,12 @@ import { execFileSync } from 'node:child_process';
 import { importPrivateKeyPem as rootImport } from '#micro509';
 import {
 	bitString,
+	concatBytes,
 	integerFromNumber,
 	objectIdentifier,
 	octetString,
 	sequence,
+	tlv,
 } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
 import { signJwt, verifyJwt } from '#micro509/jose';
@@ -17,6 +19,7 @@ import {
 	exportEncryptedSec1Pem,
 	exportPkcs1Der,
 	exportPkcs1Pem,
+	exportPkcs8Der,
 	exportSec1Der,
 	exportSec1Pem,
 	generateKeyPair,
@@ -46,9 +49,49 @@ import {
 import { pemEncode } from '#micro509/pem';
 import { isResultError, unwrap } from '#micro509/result';
 import { callUntyped } from '#test/helpers/assertions';
-import { hexToBytes } from '#test/helpers/der';
+import { childAt, hexToBytes } from '#test/helpers/der';
 import { joseTestKeys } from '#test/helpers/jose';
 import { openSslAvailable } from '#test/oracles/openssl-availability';
+
+it.each(['P-256', 'P-384', 'P-521'] as const)(
+	'checks both the x coordinate and y parity of a compressed %s public key in OneAsymmetricKey',
+	async (curve) => {
+		const pair = await generateKeyPair({ kind: 'ecdsa', curve });
+		const pkcs8 = await exportPkcs8Der(pair.privateKey);
+		const point = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
+		const x = point.subarray(1, (point.length + 1) / 2);
+		const parity = Number(point.at(-1)) & 1;
+		function withPoint(prefix: number, coordinate: Uint8Array) {
+			return sequence([
+				integerFromNumber(1),
+				childAt(pkcs8, 1),
+				childAt(pkcs8, 2),
+				tlv(0x81, concatBytes([Uint8Array.of(0, prefix), coordinate])),
+			]);
+		}
+
+		const matching = withPoint(2 + parity, x);
+		expect(unwrap(await importPkcs8Der(matching)).type).toBe('private');
+		const protectedKey = unwrap(
+			await importPrivateKeyPem(pemEncode('PRIVATE KEY', matching), undefined, {
+				extractable: false,
+			}),
+		);
+		expect(protectedKey.extractable).toBe(false);
+
+		for (const invalid of [
+			withPoint(3 - parity, x),
+			withPoint(2 + parity, new Uint8Array(x.length)),
+			withPoint(2 + parity, x.subarray(1)),
+			withPoint(5, x),
+		]) {
+			expect(await importPkcs8Der(invalid)).toMatchObject({
+				code: 'malformed',
+				details: { reason: 'public_key_mismatch' },
+			});
+		}
+	},
+);
 
 const [rsa] = await joseTestKeys();
 const ec = await generateKeyPair({ kind: 'ecdsa', curve: 'P-256' });
@@ -66,7 +109,7 @@ it('bounds the original private PEM before scanning, including metadata and whit
 		const options = { maxInputChars: pem.length, extractable: false };
 		expect(unwrap(await importPrivateKeyPem(pem, undefined, options)).extractable).toBe(false);
 		expect((await importPrivateKeyPemOrThrow(pem, undefined, options)).extractable).toBe(false);
-		expect(await importPrivateKeyPem(pem + ' ', undefined, options)).toMatchObject({
+		expect(await importPrivateKeyPem(`${pem} `, undefined, options)).toMatchObject({
 			code: 'limit_exceeded',
 			details: { stage: 'pem', reason: 'input_too_large' },
 		});
@@ -183,10 +226,8 @@ it('imports non-extractable private keys from every supported PEM container on r
 		const deriveError: unknown = await derivePublicKey(nonExtractable).catch(
 			(error: unknown) => error,
 		);
-		expect(deriveError).toHaveProperty(
-			'message',
-			'Cannot derive public key from a non-extractable private key',
-		);
+		expect(isResultError(deriveError)).toBe(true);
+		expect(deriveError).toHaveProperty('code', 'key_not_extractable');
 		expect(unwrap(await importPrivateKeyPem(pem)).extractable).toBe(true);
 		expect(
 			(await importPrivateKeyPemOrThrow(pem, undefined, { extractable: true })).extractable,

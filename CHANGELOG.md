@@ -16,8 +16,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Certificate issuance rejects `keyCertSign` without `basicConstraints.ca: true`
+  with `key_cert_sign_requires_ca`. A raw basic constraints extension replaces
+  the implicit default. A CA key reserved for other uses can have non-critical
+  basic constraints. CSRs can request CA extensions independently of the
+  issuer's final key usage and criticality checks.
+- OpenSSH import reports `backend_rejected` when WebCrypto refuses a private
+  JWK before the pair check. Conflicting fields and failed signature checks
+  still report `key_mismatch`.
+- PKCS#8 import recognizes matching compressed EC points in the optional
+  public key of an RFC 5958 `OneAsymmetricKey`.
+- **Breaking**. `matchCertificatePrivateKey` replaces `unsupported_private_key`
+  with `key_unsuitable`, `key_not_extractable`, `unsupported_algorithm` and
+  `provider_failure`. `certificateMatchesPrivateKey` returns `false` for the
+  two mismatch codes and throws a typed `ResultError` for other failures.
+  `derivePublicKey` also throws typed errors.
+- **Breaking**. Update exhaustive switches over key and SSH import errors
+  to handle `provider_failure` and `backend_rejected`. SSH pair checks also
+  preserve `key_unsuitable` and `key_type_mismatch`. SSH export and fingerprint
+  operations report `provider_failure` through `ResultError`.
+- **Breaking**. Handle `provider_failure` from RSA-OAEP encryption and
+  decryption. Both `OrThrow` helpers throw a typed `ResultError`.
+  Only oversized plaintext gives `message_too_long`. An OAEP ciphertext
+  rejection stays opaque (`decryption_failed`).
+- The ML-DSA guide and smoke tests now exercise public JWK serialization on
+  Cloudflare Workers with `webcrypto_modern_algorithms` enabled.
+- Encrypted key and PFX imports distinguish provider failures from password
+  rejection. JOSE reports an inconclusive JWK import as `key_resolution_failed`.
+
 ### Added
 
+- `micro509/keys` exports the shared `KeyOperationErrorCode` type and the
+  frozen `KEY_IMPORT_REASONS` table. `micro509/ssh` exports the frozen
+  `SSH_ERROR_CODES` list.
+- Certificate and CSR builders accept `extensions.critical` for key usage,
+  extended key usage, subject alternative names, basic constraints,
+  certificate policies, policy mappings and CRL distribution points.
+- When a critical SAN contains a name the verifier cannot process,
+  `unrecognized_critical_extension` now identifies the first such name type
+  in `details.unprocessedSubjectAltNameType`. `details.actual` still gives the OID.
+- `createCertificate` accepts `CreateCertificateFromIssuerInput` to copy an
+  issuer certificate's exact subject DER. `CreateCertificateInput` still
+  requires an explicit issuer.
+- `micro509/x509` exports `parseNameFieldAlias`, `encodeAlternativeNames`,
+  `GENERAL_NAME_TAGS`, `generalNameTypeByTagNumber`, `generalNameTypeByWireTag`,
+  `EXTENSION_CRITICALITY`, `KEY_USAGES` and
+  `KNOWN_EXTENDED_KEY_USAGES`.
+- `micro509/keys` exports `verifyKeyPair` for operational checks including
+  non-extractable keys, and `rebindRsaHash` for PKCS#1 v1.5, PSS and OAEP.
+  Rebinding accepts both generic and hash-bound WebCrypto exports.
+  `micro509/crypto` exports `normalizeSha2Digest`.
 - `micro509/keys` exports `wrapKeyPair(publicKey, privateKey)` so you can use
   an existing WebCrypto key pair with `createSelfSignedCertificate`.
 - The npm package exports the OID registration tree as `micro509/oids.json`.

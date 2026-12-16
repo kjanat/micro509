@@ -24,7 +24,6 @@
         "deno": "catalog:deno",
         "importmapify": "catalog:deno",
         "jose": "^6.2.17",
-        "jose-v5": "npm:jose@5",
         "playwright": "^1.65.1",
         "publint": "catalog:build",
         "runner-run": "catalog:",
@@ -870,8 +869,6 @@
     "importmapify": ["importmapify@2.0.0", "", { "dependencies": { "dreamcli": "npm:@kjanat/dreamcli@^5.4.0" }, "bin": { "importmapify": "dist/mod.mjs" } }, "sha512-ZwCNIsoBui54kTJZZQQas3vD0tO/2l1f913+J0gLBbob4GL+QVIn+ZqKMQXJ3wHNMjK/Xcu3Q8KelYKIHcgRnQ=="],
 
     "jose": ["jose@6.3.1", "", {}, "sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg=="],
-
-    "jose-v5": ["jose@5.10.0", "", {}, "sha512-s+3Al/p9g32Iq+oqXxkW//7jk2Vig6FF1CFqzVXoTUXt2qz89YWbL+OwS17NFYEvxC35n0FKeGO2LGYSxeM2Gg=="],
 
     "js-tokens": ["js-tokens@10.0.2", "", {}, "sha512-DXL98F5NsFBwDz7kcb4UUlrg9ePDgBCPjK4inUYi5gahxsTrKNW8Oh6F3WAuh7hntbP41EL/DkUYccRsDfLQLQ=="],
 
