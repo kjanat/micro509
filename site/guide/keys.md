@@ -48,7 +48,10 @@ keys can perform complementary WebCrypto operations. Neither key needs to
 be extractable. A successful result has `ok: true` and `value: undefined`.
 
 - ECDSA, Ed25519, RSA-PSS and PKCS#1 v1.5 sign and verify a fresh 32-byte
-  challenge. PSS caps the salt at the largest size the modulus permits.
+  challenge. PSS uses a digest-sized salt or the largest salt that fits,
+  whichever is smaller. For 1024-bit RSA with SHA-512, that is 62 bytes.
+  [RFC 8017 §9.1](https://www.rfc-editor.org/rfc/rfc8017#section-9.1) permits
+  varying the salt length, including a zero-length salt.
   Certificate signing still requires its explicit, digest-sized PSS profile.
   If the modulus cannot fit even the encoded digest and minimum padding,
   PSS and PKCS#1 v1.5 checks return `key_unsuitable`.
@@ -77,6 +80,12 @@ Use `rebindRsaHash` from `micro509/keys` for PKCS#1 v1.5, PSS and OAEP.
 A matching digest returns the same handle. Changing it needs an extractable
 key and preserves the material, scheme, role and usages. A non-extractable
 key returns `key_not_extractable` if a change is needed.
+
+Use rebinding to correct an import that picked the wrong digest for a protocol.
+[RFC 8017 §7.1](https://www.rfc-editor.org/rfc/rfc8017#section-7.1) and
+[§9.1](https://www.rfc-editor.org/rfc/rfc8017#section-9.1) recommend keeping
+the hash and mask generation function fixed for each OAEP or PSS key.
+When migrating to a different digest, use a new key pair.
 
 <LiveCode>
 

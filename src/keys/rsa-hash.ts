@@ -24,6 +24,9 @@ export type RebindRsaHashResult =
 
 /**
  * Bind an RSA-PSS, RSASSA-PKCS1-v1_5 or RSA-OAEP key to a SHA-2 digest.
+ * Use this to correct an import binding. RFC 8017 §§7.1 and 9.1 recommend
+ * keeping the hash and mask generation function fixed per OAEP or PSS key.
+ *
  * Reimport preserves the key material, scheme and usages. A matching digest
  * returns the original key, even when it cannot be exported. Both peers must
  * agree on the new digest. Keep the original binding to verify earlier

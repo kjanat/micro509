@@ -15,7 +15,11 @@ import {
 	sha2SignatureByOid,
 } from '#micro509/internal/crypto/digests';
 import { primeEcByName, primeEcByOid } from '#micro509/internal/crypto/prime-ec';
-import { rsaOaepCapacity, rsaPssMaxSaltLength } from '#micro509/internal/crypto/rsa';
+import {
+	rsaOaepCapacity,
+	rsaPkcs1DigestFits,
+	rsaPssMaxSaltLength,
+} from '#micro509/internal/crypto/rsa';
 import { rsaPssParametersForHash } from '#micro509/internal/crypto/rsa-pss';
 import {
 	getVerifySignatureConfigResult,
@@ -42,6 +46,25 @@ describe('primitive metadata and protocol boundaries', () => {
 		const rsa = { modulusLength: 1025, hash: { name: 'SHA-384' } };
 		expect(rsaPssMaxSaltLength({ ...rsa, name: 'RSA-PSS' }, 'SHA-384')).toBe(78);
 		expect(rsaOaepCapacity({ ...rsa, name: 'RSA-OAEP' })).toBe(31);
+	});
+
+	// RFC 8017 §9.2, Note 1 gives DER DigestInfo lengths of 51, 67 and 83 octets.
+	it.each([
+		['SHA-256', 62],
+		['SHA-384', 78],
+		['SHA-512', 94],
+	] as const)('checks the PKCS#1 v1.5 %s minimum of %i bytes', (hash, minBytes) => {
+		const rsa = { name: 'RSASSA-PKCS1-v1_5', modulusLength: (minBytes - 1) * 8 };
+		expect(rsaPkcs1DigestFits(rsa, hash)).toBe(false);
+		const exact = { ...rsa, modulusLength: rsa.modulusLength + 1 };
+		expect(rsaPkcs1DigestFits(exact, hash)).toBe(true);
+	});
+
+	it('allows an empty PSS salt exactly when emBits can fit the hash and 9 fixed bits', () => {
+		const rsa = { name: 'RSA-PSS', modulusLength: 521 };
+		expect(rsaPssMaxSaltLength(rsa, 'SHA-512')).toBe(-1);
+		const exact = { ...rsa, modulusLength: 522 };
+		expect(rsaPssMaxSaltLength(exact, 'SHA-512')).toBe(0);
 	});
 
 	it('does not assume capacity for an OAEP key missing modulus or hash metadata', () => {
