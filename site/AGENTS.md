@@ -20,13 +20,11 @@ site/
 
 ## WHERE TO LOOK
 
-| Task                  | Location                            | Notes                                       |
-| --------------------- | ----------------------------------- | ------------------------------------------- |
-| Site config           | `.vitepress/config.ts`              | VitePress theme config, plugins, edit links |
-| Landing page          | `index.md`                          | home hero and feature claims                |
-| User guides           | `guide/*.md`                        | workflow-focused docs by domain             |
-| Reference pages       | `reference/*.md`                    | scope, algorithms, runtime support          |
-| API docs input/output | `.vitepress/api-gen.ts`, `api/*.md` | generated during site build/dev             |
+- [Site config](.vitepress/config.ts) registers plugins and sets up navigation.
+- [Home](index.md), [workflow guides](guide/) and [reference pages](reference/)
+  contain authored content.
+- [API plugin](../packages/vitepress-api-docs/) and
+  [doc renderer](../packages/doc-render/) generate `api/` during dev and build.
 
 ## CONVENTIONS
 

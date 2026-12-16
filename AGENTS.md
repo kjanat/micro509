@@ -132,23 +132,34 @@ micro509/
 
 ## WHERE TO LOOK
 
-| Task                              | Location                                                                            | Notes                                                         |
-| --------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Public API surface                | `src/index.ts`                                                                      | root barrel for `micro509`                                    |
-| Domain entrypoints                | `src/x509.ts`, `src/verify.ts`, `src/revocation.ts`, `src/keys.ts`, `src/crypto.ts` | domain-specific high-level entry surfaces                     |
-| Package entry routing             | `package.json`                                                                      | `exports`, `imports`, scripts                                 |
-| Chain validation                  | `src/verify/workflow.ts`, `src/verify/path.ts`                                      | candidate path building, policy composition                   |
-| Certificate/CSR parsing           | `src/x509/certificate/read.ts`, `src/x509/csr/read.ts`                              | DER/PEM parse boundary + extension decoding                   |
-| Revocation                        | `src/revocation/crl/`, `src/revocation/ocsp/`, `src/revocation/chain.ts`            | CRL + OCSP creation, parse, validate, verify                  |
-| JOSE (JWE/JWS/JWT/JWKS)           | `src/jose.ts`, `src/jose/`, `src/jose/jwe.ts`                                       | `jws.ts` tokens, `jwt.ts` claims, `jwks.ts`, `remote-jwks.ts` |
-| Key import/export                 | `src/keys/`                                                                         | PKCS#1/8, SEC1, SPKI, JWK flows                               |
-| DER codec surface                 | `src/der/der.ts`                                                                    | public DER encode/decode (`micro509/der`)                     |
-| Extension model/builders          | `src/x509/extensions/`                                                              | typed extension schema and encoder helpers                    |
-| Test helpers and internals probes | `test/helpers/`, `test/internals.test.ts`                                           | shared DER helpers, internal probing through imports          |
-| Standards scope                   | `docs/PKIX-SCOPE.md`                                                                | claim boundaries                                              |
-| Docs site                         | `site/.vitepress/config.ts`, `site/guide/`, `site/api/`                             | VitePress config, authored guides, generated API              |
-| Reusable CI actions               | `.github/actions/`                                                                  | shared setup + release version validation                     |
-| SSH keys                          | `src/ssh/public-line.ts`, `src/ssh/private-key.ts`, `src/ssh/wire.ts`               | optional `micro509/ssh`; builds on JWK key APIs               |
+### Public API
+
+Check [package routing](package.json) and the [root exports](src/index.ts)
+first. Each domain has a barrel under `src/`. Start with the
+[domain map](src/AGENTS.md) for entry points and ownership.
+
+- **Validation** covers [workflow](src/verify/workflow.ts),
+  [paths](src/verify/path.ts) and [extensions](src/x509/extensions/).
+- **Parsing** starts with [certificates](src/x509/certificate/read.ts)
+  and [CSRs](src/x509/csr/read.ts).
+- **Revocation** connects [CRLs](src/revocation/crl/),
+  [OCSP](src/revocation/ocsp/) and [chains](src/revocation/chain.ts).
+- **Formats** include [DER](src/der/der.ts) and [key imports](src/keys/).
+- **JOSE** covers [JWT](src/jose/jwt.ts), [JWS](src/jose/jws.ts),
+  [JWE](src/jose/jwe.ts) and [JWKS](src/jose/jwks.ts).
+- **SSH** handles [public](src/ssh/public-line.ts) and
+  [private](src/ssh/private-key.ts) keys with [wire codecs](src/ssh/wire.ts).
+- **Results** share [error contracts](src/result/result.ts).
+
+[Remote JWKS](src/jose/remote-jwks.ts) handles HTTP and caching.
+The SSH module uses the same JWK import helpers as the keys domain.
+
+### Tests and documentation
+
+- [Test map](test/AGENTS.md), [helpers](test/helpers/) and
+  [internal checks](test/internals.test.ts).
+- [Standards scope](docs/PKIX-SCOPE.md) and [site map](site/AGENTS.md).
+- [Reusable setup and release checks](.github/actions/).
 
 ## CONVENTIONS
 
@@ -182,17 +193,6 @@ Avoid the following in this project:
 - Over-claiming RFC support outside `docs/PKIX-SCOPE.md`
 - Editing `docs/rfc` — it is vendored text, not project prose
 - Committing or un-ignoring `docs/itu/**` or `docs/ms/**`; ITU-T and Microsoft Open Specifications source is redistribution-restricted and stays gitignored (`.gitignore`)
-
-## CODE MAP
-
-| Symbol                 | Type          | Location            | Refs                                      |
-| ---------------------- | ------------- | ------------------- | ----------------------------------------- |
-| `src/index.ts`         | barrel export | root surface        | Re-exports all stable API slices          |
-| `src/x509.ts`          | domain barrel | X.509 feature slice | Certificate, CSR, parse, extension APIs   |
-| `src/verify.ts`        | domain barrel | verification slice  | Path, policy, identity, name constraints  |
-| `src/revocation.ts`    | domain barrel | revocation slice    | CRL/OCSP orchestration                    |
-| `src/der.ts`           | domain barrel | DER slice           | public DER encode/decode surface          |
-| `src/result/result.ts` | result ADT    | shared model        | central `Result`/`Micro509Error` contract |
 
 ## COMMANDS
 
