@@ -51,7 +51,7 @@ export type {
 } from '#micro509/keys/algorithms';
 export { derivePublicKey } from '#micro509/keys/derive';
 export type { KeyPairMaterial } from '#micro509/keys/generate';
-export { exportBinaryBase64, generateKeyPair } from '#micro509/keys/generate';
+export { exportBinaryBase64, generateKeyPair, wrapKeyPair } from '#micro509/keys/generate';
 export type {
 	ImportKeyErrorCode,
 	ImportKeyErrorDetails,

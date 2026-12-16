@@ -17,6 +17,9 @@ The registry is frozen. New entries may appear in minor releases. An OID
 identifies an algorithm even when a runtime cannot use it. Use `string` for
 inputs that also accept private or unregistered OIDs.
 
+The npm package also exposes the hierarchy of registration arcs as JSON.
+Use `import tree from 'micro509/oids.json' with { type: 'json' }` to read it.
+
 ## Embed a custom extension
 
 `customExtensions` takes a pre-encoded DER payload for the extnValue.

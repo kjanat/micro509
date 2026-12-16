@@ -89,7 +89,8 @@
 			"types": "./dist/x509.d.ts",
 			"default": "./dist/x509.js"
 		},
-		"./package.json": "./package.json"
+		"./package.json": "./package.json",
+		"./oids.json": "./dist/oids.json"
 	},
 	"jsdelivr": "./dist/index.js",
 	"types": "./dist/index.d.ts",

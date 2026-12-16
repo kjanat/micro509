@@ -17,7 +17,13 @@ const setup = () => {
 		path.join(root, 'package.json'),
 		JSON.stringify({
 			version: '1.2.3',
-			exports: { '.': './src/index.ts', './x509': './src/x509.ts' },
+			exports: {
+				'.': './src/index.ts',
+				'./x509': './src/x509.ts',
+				'./oids': './dist/oids.js',
+				'./oids.json': './dist/oids.json',
+				'./package.json': './package.json',
+			},
 		}),
 	);
 	mkdirSync(path.join(root, 'src'), { recursive: true });
@@ -82,7 +88,11 @@ describe('single-target docs builds', () => {
 				const indexable = channel === 'latest';
 				assert.equal(docs.head('guide/index.md').length, indexable ? 0 : 1);
 				assert.equal(docs.isIndexable('guide/index.md'), indexable);
-				assert.equal(docs.html('<head></head>', 'guide/index.md').includes('"imports"'), true);
+				const html = docs.html('<head></head>', 'guide/index.md');
+				assert.ok(html.includes('"imports"'));
+				assert.ok(html.includes('"micro509/oids"'));
+				assert.ok(!html.includes('"micro509/oids.json"'));
+				assert.ok(!html.includes('"micro509/package.json"'));
 				await Reflect.apply(docs.buildEnd, undefined, [{ outDir }]);
 				const catalog = JSON.parse(readFileSync(path.join(outDir, 'versions.json'), 'utf8'));
 				assert.equal(catalog.versions[0].base, expectedBase);
