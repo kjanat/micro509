@@ -100,6 +100,7 @@ export function buildRequestedExtensions(
 	input: CertificateExtensionsInput | undefined,
 ): Uint8Array[] {
 	assertCustomExtensionsValid(input, 'csr');
+	assertPathLengthKeyUsage(input);
 	const extensions: Uint8Array[] = [];
 	const seen = new Set<string>();
 	appendConfiguredExtensions(extensions, seen, input, { includeBasicConstraints: true });
@@ -133,7 +134,6 @@ function appendConstraintExtensions(
 	input: CertificateExtensionsInput,
 	includeBasicConstraints: boolean,
 ): void {
-	assertPathLengthKeyUsage(input);
 	assertCaBasicConstraintsCritical(input);
 	if (includeBasicConstraints && input.basicConstraints !== undefined) {
 		pushKnownExtension(

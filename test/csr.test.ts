@@ -10,7 +10,6 @@ import {
 import { objectIdentifier, readElement, sequence, tlv } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
 import { encodeRsaPssParameters, rsaPssParametersForHash } from '#micro509/internal/crypto/rsa-pss';
-import { expectRejectedErrorCode } from '#test/helpers/assertions';
 import { childrenOf, decodeObjectIdentifier } from '#test/helpers/der';
 import {
 	importRsaPrivateKeyWithScheme,
@@ -42,22 +41,6 @@ describe('csr', () => {
 		const custom = findExtension(parsed.requestedExtensions, '1.2.3.4.999');
 		expect(custom).toBeDefined();
 		expect(custom?.critical).toBe(true);
-	});
-
-	it('rejects a requested pathLenConstraint without keyCertSign (RFC 5280 §4.2.1.9)', async () => {
-		const keyPair = await generateKeyPair({ kind: 'ed25519' });
-		await expectRejectedErrorCode(
-			createCertificateSigningRequest({
-				subject: { commonName: 'csr-plc.example' },
-				publicKey: keyPair.publicKey,
-				signerPrivateKey: keyPair.privateKey,
-				extensions: {
-					basicConstraints: { ca: true, pathLength: 0 },
-					keyUsage: ['digitalSignature'],
-				},
-			}),
-			'path_length_requires_key_cert_sign',
-		);
 	});
 
 	it('verifies certificate request signatures for RSA and Ed25519', async () => {

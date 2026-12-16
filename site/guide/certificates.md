@@ -53,11 +53,10 @@ parseNameFieldAlias('stateOrProvinceName'); // 'state'
 
 ## Create a CA-signed certificate
 
-Pass the CA certificate as PEM, DER or a parsed certificate. If you omit
-`issuer`, the builder copies the CA's subject DER, including repeated
-attributes, their order and multi-valued RDNs. An explicit `issuer` takes
-precedence. In either case, `issuerCertificate` supplies the information
-for the authority key identifier.
+Omit `issuer` to copy the exact subject DER of a PEM, DER or parsed
+`issuerCertificate`, including repeated attributes and multi-valued RDNs.
+An explicit name overrides the issuer DN. The certificate still supplies
+the authority key identifier.
 
 <LiveCode>
 
@@ -96,6 +95,7 @@ const leaf = await createCertificate({
   extensions: {
     keyUsage: ['digitalSignature'],
     subjectAltNames: [{ type: 'dns', value: 'leaf.example.com' }],
+    critical: { subjectAltNames: true },
   },
 });
 

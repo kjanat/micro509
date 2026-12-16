@@ -22,28 +22,17 @@ Use `import tree from 'micro509/oids.json' with { type: 'json' }` to read it.
 
 ## Choose which extensions are critical
 
-Use `extensions.critical` on a certificate or CSR to override individual
-defaults. Key usage defaults to critical. Extended key usage and subject
-alternative names default to non-critical. A certificate with an empty
-subject requires a critical SAN. The builder sets it automatically and
-rejects an explicit `false` in that case.
-
-```ts
-import type { CertificateExtensionsInput } from 'micro509/x509';
-
-const extensions: CertificateExtensionsInput = {
-  keyUsage: ['digitalSignature'],
-  extendedKeyUsage: ['serverAuth'],
-  subjectAltNames: [{ type: 'dns', value: 'example.com' }],
-  critical: { subjectAltNames: true, extendedKeyUsage: true },
-};
-```
+Set `extensions.critical` on a certificate or CSR, for example
+`{ keyUsage: false, extendedKeyUsage: true, subjectAltNames: true }`.
+Only key usage defaults to critical among these three. For an empty
+certificate subject, supply at least one SAN. The builder marks the SAN
+extension critical and rejects an explicit `false`.
 
 `micro509/x509` exports `KEY_USAGES` in bit order and
-`KNOWN_EXTENDED_KEY_USAGES` for the named purposes. For a DER GeneralNames
-sequence, call `encodeAlternativeNames(names)`. To look up a SAN kind by
-context tag number, use `GENERAL_NAME_TYPE_BY_TAG[2]` for DNS, for example.
-Tag 0 identifies `otherName`. Its OID can identify a more specific kind.
+`KNOWN_EXTENDED_KEY_USAGES` for named purposes. Use
+`encodeAlternativeNames(names)` for a DER GeneralNames sequence and
+`GENERAL_NAME_TYPE_BY_TAG[2]` to look up the DNS kind by tag number.
+Tag 0 identifies `otherName`, whose OID can specify a more precise kind.
 
 ## Embed a custom extension
 

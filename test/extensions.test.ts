@@ -29,6 +29,7 @@ import {
 	expectBuildErrorCode,
 	expectRejectedErrorCode,
 } from '#test/helpers/assertions';
+import { hexToBytes } from '#test/helpers/der';
 
 async function issueExtensions(
 	kind: 'certificate' | 'CSR',
@@ -39,7 +40,7 @@ async function issueExtensions(
 		const { certificate } = await createSelfSignedCertificate({ subject, extensions });
 		return unwrap(parseCertificateDer(certificate.der)).extensions;
 	}
-	const { publicKey, privateKey } = await generateKeyPair();
+	const { publicKey, privateKey } = await generateKeyPair({ kind: 'ed25519' });
 	const csr = await createCertificateSigningRequest({
 		subject,
 		publicKey,
@@ -56,46 +57,82 @@ describe('typed extensions', () => {
 		subjectAltNames: [{ type: 'dns', value: 'leaf.example' }],
 	} as const;
 
-	describe.each(['certificate', 'CSR'] as const)('%s criticality', (kind) => {
+	describe.each(['certificate', 'CSR'] as const)('%s extensions', (kind) => {
 		it.each([
 			['defaults', {}, [true, false, false]],
-			['override EKU only', { extendedKeyUsage: true }, [true, true, false]],
+			['only EKU overridden', { extendedKeyUsage: true }, [true, true, false]],
 			[
 				'all overrides',
 				{ keyUsage: false, extendedKeyUsage: true, subjectAltNames: true },
 				[false, true, true],
 			],
-		] as const)('%s', async (_label, critical, expected) => {
+		] as const)('criticality with %s', async (_label, critical, [key, extended, san]) => {
 			const list = await issueExtensions(kind, { ...usages, critical });
-			expect(findExtension(list, OIDS.keyUsage)?.critical).toBe(expected[0]);
-			expect(findExtension(list, OIDS.extendedKeyUsage)?.critical).toBe(expected[1]);
-			expect(findExtension(list, OIDS.subjectAltName)?.critical).toBe(expected[2]);
+			expect(findExtension(list, OIDS.keyUsage)?.critical).toBe(key);
+			expect(findExtension(list, OIDS.extendedKeyUsage)?.critical).toBe(extended);
+			expect(findExtension(list, OIDS.subjectAltName)?.critical).toBe(san);
+		});
+
+		// RFC 5280 §4.2.1.9 requires keyCertSign even when pathLength is zero.
+		it.each([
+			['absent', {}],
+			['empty', { keyUsage: [] }],
+			['missing keyCertSign', { keyUsage: ['digitalSignature'] }],
+			[
+				'non-critical and missing keyCertSign',
+				{ keyUsage: ['digitalSignature'], critical: { keyUsage: false } },
+			],
+		] as const)('rejects pathLength when key usage is %s', async (_label, extensions) => {
+			await expectRejectedErrorCode(
+				issueExtensions(kind, { basicConstraints: { ca: true, pathLength: 0 }, ...extensions }),
+				'path_length_requires_key_cert_sign',
+			);
 		});
 	});
 
-	it('still requires keyCertSign for pathLength when key usage is non-critical', async () => {
-		await expectRejectedErrorCode(
-			createSelfSignedCertificate({
-				subject: { commonName: 'CA' },
-				extensions: {
-					...usages,
-					critical: { keyUsage: false },
-					basicConstraints: { ca: true, pathLength: 1 },
-				},
-			}),
-			'path_length_requires_key_cert_sign',
-		);
+	// RFC 5280 §4.2.1.3, one DER BIT STRING per usage in bit order.
+	const usageBits = [
+		['digitalSignature', '03020780'],
+		['nonRepudiation', '03020640'],
+		['keyEncipherment', '03020520'],
+		['dataEncipherment', '03020410'],
+		['keyAgreement', '03020308'],
+		['keyCertSign', '03020204'],
+		['cRLSign', '03020102'],
+		['encipherOnly', '03020001'],
+		['decipherOnly', '0303070080'],
+	] as const;
+
+	it.each(usageBits)('maps %s to its RFC 5280 bit', (usage, hex) => {
+		const der = hexToBytes(hex);
+		expect(encodeKeyUsage([usage])).toEqual(der);
+		expect(decodeKeyUsage(der).flags).toEqual([usage]);
 	});
 
-	it('round-trips every supported key usage and named extended purpose', () => {
+	it('lists key usages in bit order', () => {
 		expect(Object.isFrozen(KEY_USAGES)).toBe(true);
+		expect([...KEY_USAGES]).toEqual(usageBits.map(([usage]) => usage));
+	});
+
+	// RFC 5280 §4.2.1.12, each SEQUENCE contains one id-kp OID.
+	const purposes = [
+		['serverAuth', '300a06082b06010505070301'],
+		['clientAuth', '300a06082b06010505070302'],
+		['codeSigning', '300a06082b06010505070303'],
+		['emailProtection', '300a06082b06010505070304'],
+		['timeStamping', '300a06082b06010505070308'],
+		['ocspSigning', '300a06082b06010505070309'],
+	] as const;
+
+	it.each(purposes)('maps %s to its RFC 5280 OID', (purpose, hex) => {
+		const der = hexToBytes(hex);
+		expect(encodeExtendedKeyUsage([purpose])).toEqual(der);
+		expect(decodeExtendedKeyUsage(der)).toEqual([purpose]);
+	});
+
+	it('lists the supported extended key purposes', () => {
 		expect(Object.isFrozen(KNOWN_EXTENDED_KEY_USAGES)).toBe(true);
-		expect(KEY_USAGES).toHaveLength(9);
-		expect(KNOWN_EXTENDED_KEY_USAGES).toHaveLength(6);
-		expect(decodeKeyUsage(encodeKeyUsage(KEY_USAGES)).flags).toEqual(KEY_USAGES);
-		expect(decodeExtendedKeyUsage(encodeExtendedKeyUsage(KNOWN_EXTENDED_KEY_USAGES))).toEqual(
-			KNOWN_EXTENDED_KEY_USAGES,
-		);
+		expect([...KNOWN_EXTENDED_KEY_USAGES]).toEqual(purposes.map(([purpose]) => purpose));
 	});
 
 	it('rejects registry names outside the supported EKUs while allowing explicit custom OIDs', () => {
@@ -104,10 +141,12 @@ describe('typed extensions', () => {
 			'unknown_extended_key_usage',
 		);
 		const custom = { type: 'oid', value: '1.2.3.4' } as const;
-		expect(decodeExtendedKeyUsage(encodeExtendedKeyUsage([custom]))).toEqual([custom]);
+		const der = hexToBytes('300506032a0304');
+		expect(encodeExtendedKeyUsage([custom])).toEqual(der);
+		expect(decodeExtendedKeyUsage(der)).toEqual([custom]);
 	});
 
-	it('encodes a GeneralNames sequence and maps numeric context tags to SAN kinds', () => {
+	it('maps numeric context tags to SAN kinds', () => {
 		expect(Object.isFrozen(GENERAL_NAME_TYPE_BY_TAG)).toBe(true);
 		expect(GENERAL_NAME_TYPE_BY_TAG).toEqual([
 			'otherName',
@@ -120,13 +159,20 @@ describe('typed extensions', () => {
 			'ip',
 			'registeredID',
 		]);
+	});
+
+	it('encodes and decodes a complete GeneralNames sequence', () => {
 		const names = [
-			{ type: GENERAL_NAME_TYPE_BY_TAG[1], value: 'user@example.com' },
-			{ type: GENERAL_NAME_TYPE_BY_TAG[2], value: 'example.com' },
-			{ type: GENERAL_NAME_TYPE_BY_TAG[6], value: 'https://example.com' },
-			{ type: GENERAL_NAME_TYPE_BY_TAG[7], value: '192.0.2.1' },
-		];
-		expect(decodeSubjectAltNames(encodeAlternativeNames(names))).toEqual(names);
+			{ type: 'email', value: 'a@b.test' },
+			{ type: 'dns', value: 'b.test' },
+			{ type: 'uri', value: 'https://b.test' },
+			{ type: 'ip', value: '192.0.2.1' },
+		] as const;
+		const der = hexToBytes(
+			'302881086140622e746573748206622e74657374860e68747470733a2f2f622e746573748704c0000201',
+		);
+		expect(encodeAlternativeNames(names)).toEqual(der);
+		expect(decodeSubjectAltNames(der)).toEqual(names);
 	});
 
 	it('rejects an empty GeneralNames sequence', () => {
