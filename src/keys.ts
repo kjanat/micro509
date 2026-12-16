@@ -26,7 +26,7 @@
  * @module micro509/keys
  */
 
-export type { EcNamedCurve } from '#micro509/internal/crypto/prime-ec';
+export type { EcNamedCurve } from '#micro509/internal/crypto/curve-parameters';
 export type { KdfLimitOptions } from '#micro509/internal/password/budget';
 export type {
 	Pbes2EncryptionOptions,

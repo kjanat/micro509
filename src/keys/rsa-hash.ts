@@ -1,6 +1,6 @@
 /** Select the digest bound to an RSA key. @module */
 
-import { normalizeSha2Digest } from '#micro509/internal/crypto/digests';
+import { normalizeSha2Digest } from '#micro509/internal/crypto/digest-names';
 import { RSA_ALGORITHMS } from '#micro509/internal/crypto/rsa';
 import { getCrypto, keyHashName } from '#micro509/internal/crypto/webcrypto';
 import type { ErrorResult, Micro509Error } from '#micro509/result/result';

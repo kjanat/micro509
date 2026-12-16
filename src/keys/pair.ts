@@ -82,9 +82,9 @@ export async function verifyKeyPair(
 		if (operation.kind === 'unsupported') return failureResult('key_unsuitable', operation.message);
 		let params = operation.params;
 		if (operation.kind === 'pss') {
-			const max = rsaPssMaxSaltLength(algorithm, operation.digest.bytes);
+			const max = rsaPssMaxSaltLength(algorithm, operation.hash);
 			if (max < 0) return failureResult('key_unsuitable', 'RSA-PSS cannot fit the digest');
-			params = { ...operation.params, saltLength: Math.min(operation.digest.bytes, max) };
+			params = { ...operation.params, saltLength: Math.min(operation.params.saltLength, max) };
 		}
 		const challenge = crypto.getRandomValues(new Uint8Array(32));
 		const signature = await crypto.subtle.sign(params, privateKey, challenge);

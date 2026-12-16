@@ -5,6 +5,7 @@ import {
 	describePublicKeyAlgorithm,
 	describeSignatureAlgorithm,
 } from '#micro509/internal/crypto/algorithm-names';
+import { ecdsaSignatureBytes } from '#micro509/internal/crypto/curve-parameters';
 import {
 	DIGESTS,
 	digestByOid,
@@ -13,11 +14,7 @@ import {
 	sha2ByName,
 	sha2SignatureByOid,
 } from '#micro509/internal/crypto/digests';
-import {
-	ecdsaSignatureBytes,
-	primeEcByName,
-	primeEcByOid,
-} from '#micro509/internal/crypto/prime-ec';
+import { primeEcByName, primeEcByOid } from '#micro509/internal/crypto/prime-ec';
 import { rsaPssParametersForHash } from '#micro509/internal/crypto/rsa-pss';
 import {
 	getVerifySignatureConfigResult,
@@ -31,6 +28,27 @@ import { exportEncryptedPkcs8Der, exportEncryptedSec1Pem, generateKeyPair } from
 import { callUntyped, expectRejectedWith } from '#test/helpers/assertions';
 
 describe('primitive metadata and protocol boundaries', () => {
+	it('keeps certificate signing and OID registries out of WebCrypto key operations', async () => {
+		const entrypoints = ['keys/pair', 'keys/rsa-hash', 'internal/crypto/digest-names'].map(
+			(file) => new URL(`../src/${file}.ts`, import.meta.url).pathname,
+		);
+		const bundle = await Bun.build({
+			entrypoints,
+			target: 'browser',
+			metafile: true,
+			minify: true,
+		});
+		expect(bundle.success).toBe(true);
+		if (!bundle.metafile) throw new Error('Missing build metadata');
+		const outputs = Object.values(bundle.metafile.outputs);
+		expect(outputs).toHaveLength(entrypoints.length);
+		for (const { inputs } of outputs) {
+			expect(
+				Object.keys(inputs).filter((path) => /\/(?:oid-tree|oids|signing)\.ts$/.test(path)),
+			).toEqual([]);
+		}
+	});
+
 	for (const [name, oid, hmacOid, bytes, blockBytes] of [
 		['SHA-1', OIDS.sha1, OIDS.hmacWithSHA1, 20, 64],
 		['SHA-256', OIDS.sha256, OIDS.hmacWithSHA256, 32, 64],
@@ -69,7 +87,7 @@ describe('primitive metadata and protocol boundaries', () => {
 			expect(primeEcByOid(oid)).toBe(curve);
 			expect(curve.size).toBe(size);
 			expect(ecdsaSignatureBytes(curve)).toBe(2 * size);
-			expect(curve.signingDigest.name).toBe(hash);
+			expect(curve.hash).toBe(hash);
 			expect(describePublicKeyAlgorithm(OIDS.ecPublicKey, oid)).toBe(`EC ${name}`);
 		});
 	}

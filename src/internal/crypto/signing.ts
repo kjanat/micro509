@@ -7,7 +7,8 @@
 
 import { nullValue, objectIdentifier, sequence } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
-import type { Sha2Digest } from '#micro509/internal/crypto/digests';
+import type { Sha2DigestName } from '#micro509/internal/crypto/digest-names';
+import { DIGESTS } from '#micro509/internal/crypto/digests';
 import { ecdsaSignatureToDer } from '#micro509/internal/crypto/ecdsa';
 import { encodeRsaPssParameters, rsaPssParametersForHash } from '#micro509/internal/crypto/rsa-pss';
 import { ED25519 } from '#micro509/internal/crypto/safe-curves';
@@ -35,7 +36,7 @@ export type SignatureProfileInput =
 /** Resolved signature algorithm: the OID/parameters for DER encoding and the WebCrypto sign params. */
 export interface SignatureAlgorithmIdentifier {
 	/** Hash selected for RSA or ECDSA. Ed25519 has no separate hash parameter. */
-	readonly hash?: Sha2Digest['name'];
+	readonly hash?: Sha2DigestName;
 	/** ASN.1 OID of the signature algorithm (e.g. sha256WithRSAEncryption). */
 	readonly algorithmOid: string;
 	/** DER-encoded algorithm parameters, if the algorithm requires them (e.g. RSA-PSS). */
@@ -62,15 +63,15 @@ export function getSignatureAlgorithm(
 			return { algorithmOid: ED25519.oid, signParams };
 		case 'ecdsa':
 			return {
-				algorithmOid: operation.digest.ecdsaOid,
-				hash: operation.digest.name,
+				algorithmOid: DIGESTS[operation.hash].ecdsaOid,
+				hash: operation.hash,
 				signParams,
 				ecdsaRawSignatureBytes: operation.rawBytes,
 			};
 		case 'pkcs1-v1_5':
 			return {
-				algorithmOid: operation.digest.rsaOid,
-				hash: operation.digest.name,
+				algorithmOid: DIGESTS[operation.hash].rsaOid,
+				hash: operation.hash,
 				parameters: nullValue(),
 				signParams,
 			};
@@ -78,7 +79,7 @@ export function getSignatureAlgorithm(
 			if (profile.kind !== 'rsa-pss') {
 				throw new Error('RSA-PSS signing requires an explicit signature profile');
 			}
-			const hash = operation.digest.name;
+			const hash = operation.hash;
 			const parameters = rsaPssParametersForHash(hash);
 			if (profile.saltLength !== undefined && profile.saltLength !== parameters.saltLength) {
 				throw new Error(

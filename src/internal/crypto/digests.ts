@@ -1,12 +1,8 @@
 /** SHA digest sizes and identifiers. Callers select the profiles their protocol admits. @module */
 
 import { OIDS } from '#micro509/internal/asn1/oids';
-
-/** Canonical WebCrypto SHA-2 digest names supported by micro509. */
-export type Sha2DigestName = 'SHA-256' | 'SHA-384' | 'SHA-512';
-type DigestName = Sha2DigestName | 'SHA-1';
-
-const DIGEST_BYTES = { 'SHA-1': 20, 'SHA-256': 32, 'SHA-384': 48, 'SHA-512': 64 } as const;
+import type { DigestName, Sha2DigestName } from '#micro509/internal/crypto/digest-names';
+import { DIGEST_BYTES, isSha2DigestName } from '#micro509/internal/crypto/digest-names';
 
 interface DigestProfile<Name extends DigestName> {
 	readonly name: Name;
@@ -66,21 +62,7 @@ const sha2Digests = Object.values(sha2);
 
 /** Look up only the SHA-2 hashes with signature profiles. */
 export function sha2ByName(name: unknown): Sha2Digest | undefined {
-	return sha2Digests.find((digest) => digest.name === name);
-}
-
-/** Normalize common spellings of SHA-256, SHA-384 and SHA-512. Other digests return undefined. */
-export function normalizeSha2Digest(input: string): Sha2DigestName | undefined {
-	const name = input
-		.trim()
-		.toUpperCase()
-		.replace(/^SHA[ _]?(?=\d)/, 'SHA-');
-	return sha2ByName(name)?.name;
-}
-
-/** Resolve a WebCrypto digest name, including SHA-1 for legacy RSA-OAEP import. */
-export function digestByName(name: unknown): Digest | undefined {
-	return allDigests.find((digest) => digest.name === name);
+	return isSha2DigestName(name) ? sha2[name] : undefined;
 }
 
 /** Resolve an ASN.1 digest identifier, including SHA-1 for legacy formats. */

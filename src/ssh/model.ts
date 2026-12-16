@@ -1,6 +1,6 @@
 /** OpenSSH key models and caller options. @module */
 
-import type { EcNamedCurve } from '#micro509/internal/crypto/prime-ec';
+import type { EcNamedCurve } from '#micro509/internal/crypto/curve-parameters';
 import type { RsaHash, RsaSignatureScheme } from '#micro509/keys/algorithms';
 import type { ErrorResult, Micro509Error } from '#micro509/result/result';
 import type { SshErrorCode } from '#micro509/ssh/wire';

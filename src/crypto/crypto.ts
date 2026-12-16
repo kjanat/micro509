@@ -6,9 +6,9 @@
  */
 
 import { DECODE_LIMIT_CODES, decodeRefusalOf } from '#micro509/internal/asn1/decode-refusal';
+import type { EcNamedCurve } from '#micro509/internal/crypto/curve-parameters';
+import { ecdsaCurveByName } from '#micro509/internal/crypto/curve-parameters';
 import { derEcdsaSignatureToRaw, rawEcdsaSignatureToDer } from '#micro509/internal/crypto/ecdsa';
-import type { EcNamedCurve } from '#micro509/internal/crypto/prime-ec';
-import { primeEcByName } from '#micro509/internal/crypto/prime-ec';
 import type {
 	SignatureVerifiers,
 	VerifySignedDataResult,
@@ -169,7 +169,7 @@ export function ecdsaSignatureRawToDer(signature: Uint8Array, curve: EcNamedCurv
 
 /** Byte width of one ECDSA signature integer for the given curve. */
 function ecdsaPartLength(curve: EcNamedCurve): number {
-	const profile = primeEcByName(curve);
+	const profile = ecdsaCurveByName(curve);
 	if (profile === undefined) throw new Error(`Unhandled EcNamedCurve: ${String(curve)}`);
 	return profile.size;
 }

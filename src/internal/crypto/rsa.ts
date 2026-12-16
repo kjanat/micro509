@@ -1,6 +1,7 @@
 /** RSA key properties shared across key formats and protocols. @module */
 
-import { digestByName } from '#micro509/internal/crypto/digests';
+import type { Sha2DigestName } from '#micro509/internal/crypto/digest-names';
+import { DIGEST_BYTES, isDigestName } from '#micro509/internal/crypto/digest-names';
 import { keyHashName } from '#micro509/internal/crypto/webcrypto';
 
 export const RSA_ALGORITHMS = {
@@ -17,13 +18,15 @@ function modulusBits(algorithm: KeyAlgorithm): number {
 
 /** RFC 8017 §7.1.1 limits OAEP plaintext to k − 2hLen − 2 octets. */
 export function rsaOaepCapacity(algorithm: KeyAlgorithm): number {
-	const digest = digestByName(keyHashName(algorithm));
-	return digest ? Math.ceil(modulusBits(algorithm) / 8) - 2 * digest.bytes - 2 : 0;
+	const hash = keyHashName(algorithm);
+	return isDigestName(hash)
+		? Math.ceil(modulusBits(algorithm) / 8) - 2 * DIGEST_BYTES[hash] - 2
+		: 0;
 }
 
 /** RFC 8017 §§8.1.1, 9.1.1 use emBits = modBits − 1 and emLen ≥ hLen + sLen + 2. */
-export function rsaPssMaxSaltLength(algorithm: KeyAlgorithm, digestBytes: number): number {
-	return Math.ceil((modulusBits(algorithm) - 1) / 8) - digestBytes - 2;
+export function rsaPssMaxSaltLength(algorithm: KeyAlgorithm, hash: Sha2DigestName): number {
+	return Math.ceil((modulusBits(algorithm) - 1) / 8) - DIGEST_BYTES[hash] - 2;
 }
 
 /** Exact bit length of a minimally encoded, unsigned, big-endian RSA modulus. */

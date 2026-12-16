@@ -2,7 +2,7 @@
 
 import { toArrayBuffer } from '#micro509/internal/asn1/asn1';
 import { concatBytes } from '#micro509/internal/asn1/der';
-import type { EcNamedCurve } from '#micro509/internal/crypto/prime-ec';
+import type { EcNamedCurve } from '#micro509/internal/crypto/curve-parameters';
 import { PRIME_EC_CURVES, primeEcYSquared } from '#micro509/internal/crypto/prime-ec';
 import { rsaModulusBits, validRsaPublicExponent } from '#micro509/internal/crypto/rsa';
 import { ED25519 } from '#micro509/internal/crypto/safe-curves';

@@ -9,16 +9,13 @@ import { canonicalizeOid, toArrayBuffer } from '#micro509/internal/asn1/asn1';
 import { DECODE_LIMIT_CODES, rethrowDecodeRefusal } from '#micro509/internal/asn1/decode-refusal';
 import { readElement } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
+import { ecdsaSignatureBytes } from '#micro509/internal/crypto/curve-parameters';
 import { sha2SignatureByOid } from '#micro509/internal/crypto/digests';
 import {
 	alternateEcdsaSignatureEncoding,
 	derEcdsaSignatureToRaw,
 } from '#micro509/internal/crypto/ecdsa';
-import {
-	ecdsaSignatureBytes,
-	primeEcByName,
-	primeEcByOid,
-} from '#micro509/internal/crypto/prime-ec';
+import { primeEcByName, primeEcByOid } from '#micro509/internal/crypto/prime-ec';
 import { RSA_ALGORITHMS } from '#micro509/internal/crypto/rsa';
 import { parseRsaPssParameters } from '#micro509/internal/crypto/rsa-pss';
 import { ED25519 } from '#micro509/internal/crypto/safe-curves';

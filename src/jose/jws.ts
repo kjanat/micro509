@@ -8,7 +8,7 @@
 
 import { ecdsaSignatureDerToRaw, signData, verifySignatureWithKey } from '#micro509/crypto/crypto';
 import { toArrayBuffer } from '#micro509/internal/asn1/asn1';
-import { ecdsaSignatureBytes, PRIME_EC_CURVES } from '#micro509/internal/crypto/prime-ec';
+import { ECDSA_CURVES, ecdsaSignatureBytes } from '#micro509/internal/crypto/curve-parameters';
 import { getCrypto } from '#micro509/internal/crypto/webcrypto';
 import { base64UrlDecode, base64UrlEncode } from '#micro509/jose/codecs/base64url';
 import type { JsonObject, JsonValue } from '#micro509/jose/codecs/strict-json';
@@ -541,7 +541,7 @@ async function resolveVerificationKey(
 			alg,
 		});
 	if (profile.kind === 'akp' && length !== profile.signatureBytes) return wrongLength();
-	if (profile.kind === 'ec' && length !== ecdsaSignatureBytes(PRIME_EC_CURVES[profile.curve])) {
+	if (profile.kind === 'ec' && length !== ecdsaSignatureBytes(ECDSA_CURVES[profile.curve])) {
 		return wrongLength();
 	}
 
