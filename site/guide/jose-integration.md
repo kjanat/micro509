@@ -26,10 +26,12 @@ also supports primitives beyond the [implemented JOSE profiles](../reference/alg
 
 ## Generate, export, import and sign functionally
 
-JWT timestamps count **seconds** since the Unix epoch. This token is valid
+JWT timestamps count **seconds** since the [Unix epoch]. This token is valid
 for five minutes. Signing and verification use the same fixed time so the
 example works on any date. `signJwt` defaults `typ` to `JWT` and adds no
 `iat`, `nbf` or `exp` claims of its own.
+
+[Unix epoch]: https://en.wikipedia.org/wiki/Unix_time
 
 <LiveCode data-output="deterministic">
 
