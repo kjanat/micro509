@@ -21,12 +21,14 @@ issuers nor loads a system trust store. You can also supply bare `trustAnchors`.
 
 Time defaults to now. Set `purpose` for a use such as `serverAuth` and
 `serviceIdentity` for a DNS, IP, URI or SRV identity. Omitting either skips
-that check. Supplying `revocation`, even as `{}`, enables CRL and OCSP checks.
+that check. **Omitting `revocation` skips revocation checking.** Pass
+`revocation: {}` to enable the default hard-fail policy, or supply CRL or
+OCSP evidence and choose a policy.
 
 A successful result contains the validated chain and parsed leaf. It reflects
 the purpose, identity, time, and revocation options you supplied. For certificates
-that require revocation evidence, missing or unusable evidence is indeterminate
-and fails under the default hard-fail policy. See [chain-level revocation](./revocation.md#chain-level-revocation)
+that require revocation evidence, the default hard-fail policy rejects
+missing or unusable evidence when the check is enabled. See [chain-level revocation](./revocation.md#chain-level-revocation)
 for evidence selection and certificates exempted from checking.
 
 ### Authenticating a peer
@@ -55,7 +57,7 @@ periods, CA and `keyCertSign` constraints, path lengths and key identifiers.
 `validateCandidatePath` checks the leaf's validity period, unrecognized
 critical extensions, certificate policies, name constraints and purpose.
 `verifyCertificateChain` runs both and then checks service identity and
-revocation. On a path you built and validated yourself, call
+revocation when requested. On a path you built and validated yourself, call
 `matchServiceIdentity` and `checkChainRevocation` for those two checks.
 
 ## Chain verification

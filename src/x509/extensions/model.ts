@@ -441,11 +441,16 @@ export interface InhibitAnyPolicy {
  *
  * Every field is optional. Omitted extensions are not encoded. Built-in
  * extensions (SKI, AKI, basicConstraints defaults) are handled automatically
- * by the builder.
+ * by the builder. A raw basicConstraints value replaces the implicit default.
+ * A CSR requests extensions independently. Certificate issuance additionally
+ * enforces the relationship between cA, pathLength and keyCertSign.
  */
 export interface CertificateExtensionsInput {
 	/**
 	 * Override defaults for configurable typed extensions. Certificate profile rules still apply.
+	 * A CA may set basicConstraints to non-critical only for a key reserved for uses
+	 * other than checking certificate signatures (RFC 5280 §4.2.1.9). Include key usage
+	 * for certificate or CRL signing (§4.2.1.3).
 	 * An empty certificate subject requires a critical SAN. Otherwise the SAN defaults to
 	 * non-critical. Before marking it critical, check that the intended verifier can process
 	 * every name. For example, micro509 decodes UPNs but rejects them in a critical SAN.

@@ -2233,7 +2233,7 @@ describe('extensions encoding', () => {
 		).toBeInstanceOf(Array);
 		expectEncoderErrorCode(
 			() =>
-				buildRequestedExtensions({
+				buildCertificateExtensions(subjectPublicKeyInfo, undefined, {
 					keyUsage: ['digitalSignature'],
 					customExtensions: [
 						{
@@ -2246,7 +2246,7 @@ describe('extensions encoding', () => {
 			'path_length_requires_key_cert_sign',
 		);
 		expect(
-			buildRequestedExtensions({
+			buildCertificateExtensions(subjectPublicKeyInfo, undefined, {
 				keyUsage: ['keyCertSign'],
 				customExtensions: [
 					{
@@ -2259,7 +2259,7 @@ describe('extensions encoding', () => {
 		).toBeInstanceOf(Array);
 		expectEncoderErrorCode(
 			() =>
-				buildRequestedExtensions({
+				buildCertificateExtensions(subjectPublicKeyInfo, undefined, {
 					basicConstraints: { ca: true, pathLength: 0 },
 					customExtensions: [{ oid: OIDS.keyUsage, value: encodeKeyUsage(['digitalSignature']) }],
 				}),
@@ -2564,11 +2564,9 @@ describe('extensions encoding', () => {
 		}
 	});
 
-	// basicConstraints is auto-emitted on the certificate path, so a custom copy
-	// always collides there; every other CSR-context extension takes both paths.
-	const CUSTOM_ACCEPTED_IN_BOTH_CONTEXTS = listExtensionDefinitions('csr')
-		.filter((definition) => definition.oid !== OIDS.basicConstraints)
-		.map((definition) => [definition.oid, definition.defaultCritical] as const);
+	const CUSTOM_ACCEPTED_IN_BOTH_CONTEXTS = listExtensionDefinitions('csr').map(
+		(definition) => [definition.oid, definition.defaultCritical] as const,
+	);
 
 	it.each(CUSTOM_ACCEPTED_IN_BOTH_CONTEXTS)(
 		'accepts a conformant custom %s payload on both builder paths',
@@ -2580,18 +2578,6 @@ describe('extensions encoding', () => {
 			}
 		},
 	);
-
-	it('accepts a conformant custom basicConstraints payload on the CSR path', () => {
-		// buildCertificateExtensions always emits basicConstraints, so a custom one
-		// can only reach the profile hook through a CSR.
-		expect(
-			buildRequestedExtensions({
-				customExtensions: [
-					{ oid: OIDS.basicConstraints, value: encodeBasicConstraints({ ca: false }) },
-				],
-			}),
-		).toBeInstanceOf(Array);
-	});
 
 	it.each([
 		['subjectKeyIdentifier', OIDS.subjectKeyIdentifier],
@@ -2650,13 +2636,11 @@ describe('extensions encoding', () => {
 		);
 	});
 
-	// RFC 5280 §4.2.1.9 covers any CA certificate whose key may validate signatures
-	// on certificates. §4.2.1.3 restricts the key only through a keyUsage that
-	// reaches the wire, so absent and empty leave the key unrestricted, and the
-	// builder omits an empty keyUsage.
+	// RFC 5280 §4.2.1.9 lets the issuer select criticality for a CA key
+	// reserved for other uses. keyCertSign mandates critical constraints.
 	const CA_KEY_USAGE_CASES = [
-		['an absent keyUsage', undefined, true],
-		['an empty keyUsage', [], true],
+		['an absent keyUsage', undefined, false],
+		['an empty keyUsage', [], false],
 		['a keyCertSign keyUsage', ['keyCertSign'], true],
 		['a keyUsage without keyCertSign', ['digitalSignature'], false],
 	] as const;
@@ -2670,23 +2654,13 @@ describe('extensions encoding', () => {
 				customExtensions: [{ oid, value: caBasicConstraints, critical }],
 			});
 			for (const oid of [OIDS.basicConstraints, '2.5.029.19']) {
+				expect(buildRequestedExtensions(input(false, oid))).toBeInstanceOf(Array);
+				const issue = () =>
+					buildCertificateExtensions(subjectPublicKeyInfo, undefined, input(false, oid));
 				if (constrained) {
-					expectEncoderErrorCode(
-						() => buildRequestedExtensions(input(false, oid)),
-						'extension_must_be_critical',
-					);
-					expectEncoderErrorCode(
-						() => buildCertificateExtensions(subjectPublicKeyInfo, undefined, input(false, oid)),
-						'extension_must_be_critical',
-					);
+					expectEncoderErrorCode(issue, 'extension_must_be_critical');
 				} else {
-					expect(buildRequestedExtensions(input(false, oid))).toBeInstanceOf(Array);
-					// The certificate path always emits its own basicConstraints, so a
-					// silent criticality rule surfaces as the duplicate instead.
-					expectEncoderErrorCode(
-						() => buildCertificateExtensions(subjectPublicKeyInfo, undefined, input(false, oid)),
-						'duplicate_extension_oid',
-					);
+					expect(issue()).toBeInstanceOf(Array);
 				}
 				expect(buildRequestedExtensions(input(true, oid))).toBeInstanceOf(Array);
 			}
@@ -2802,7 +2776,7 @@ describe('extensions encoding', () => {
 		).toBeInstanceOf(Array);
 		expectEncoderErrorCode(
 			() =>
-				buildRequestedExtensions({
+				buildCertificateExtensions(subjectPublicKeyInfo, undefined, {
 					keyUsage: ['digitalSignature'],
 					customExtensions: [
 						{

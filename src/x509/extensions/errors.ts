@@ -60,6 +60,7 @@ export type ExtensionEncoderErrorCode =
 	| 'invalid_srv_name_constraint'
 	| 'invalid_uri_name_constraint'
 	| 'invalid_visible_string'
+	| 'key_cert_sign_requires_ca'
 	| 'key_usage_empty'
 	| 'limit_exceeded'
 	| 'malformed_known_extension_value'

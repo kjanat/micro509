@@ -36,6 +36,10 @@ exclusive by type.
 
 ## Distinguished-name field OIDs
 
+`parseNameFieldAlias` resolves a single field supported by the builder.
+Use it for short names such as `CN` or `ST`. It returns `undefined` for
+unknown fields. It does not parse a complete distinguished name.
+
 ```ts
 import {
   getNameFieldOid,

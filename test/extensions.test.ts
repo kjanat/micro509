@@ -120,17 +120,6 @@ describe('typed extensions', () => {
 			);
 		});
 
-		it('requires critical basicConstraints for a certificate-signing CA', async () => {
-			await expectRejectedErrorCode(
-				issueExtensions(kind, {
-					basicConstraints: { ca: true },
-					keyUsage: ['keyCertSign'],
-					critical: { basicConstraints: false },
-				}),
-				'extension_must_be_critical',
-			);
-		});
-
 		it('allows non-critical basicConstraints for a CA restricted to signing CRLs', async () => {
 			const list = await issueExtensions(kind, {
 				basicConstraints: { ca: true },
@@ -138,6 +127,34 @@ describe('typed extensions', () => {
 				critical: { basicConstraints: false },
 			});
 			expect(findExtension(list, OIDS.basicConstraints)?.critical).toBe(false);
+		});
+	});
+
+	describe('certificate issuance', () => {
+		it.each([
+			['omitted', {}],
+			['empty', { keyUsage: [] }],
+		] as const)('lets the issuer select CA criticality with %s key usage', async (_, input) => {
+			const extensions = { basicConstraints: { ca: true }, ...input };
+			const defaults = await issueExtensions('certificate', extensions);
+			expect(findExtension(defaults, OIDS.basicConstraints)?.critical).toBe(true);
+			const otherUse = await issueExtensions('certificate', {
+				...extensions,
+				critical: { basicConstraints: false },
+			});
+			expect(findExtension(otherUse, OIDS.basicConstraints)?.critical).toBe(false);
+			expect(findExtension(otherUse, OIDS.keyUsage)).toBeUndefined();
+		});
+
+		it('requires critical basicConstraints for a certificate-signing CA', async () => {
+			await expectRejectedErrorCode(
+				issueExtensions('certificate', {
+					basicConstraints: { ca: true },
+					keyUsage: ['keyCertSign'],
+					critical: { basicConstraints: false },
+				}),
+				'extension_must_be_critical',
+			);
 		});
 
 		// RFC 5280 §4.2.1.9 requires keyCertSign even when pathLength is zero.
@@ -151,10 +168,54 @@ describe('typed extensions', () => {
 			],
 		] as const)('rejects pathLength when key usage is %s', async (_label, extensions) => {
 			await expectRejectedErrorCode(
-				issueExtensions(kind, { basicConstraints: { ca: true, pathLength: 0 }, ...extensions }),
+				issueExtensions('certificate', {
+					basicConstraints: { ca: true, pathLength: 0 },
+					...extensions,
+				}),
 				'path_length_requires_key_cert_sign',
 			);
 		});
+
+		it.each([
+			['omitted basic constraints', { keyUsage: ['keyCertSign'] }],
+			['explicit end entity', { basicConstraints: { ca: false }, keyUsage: ['keyCertSign'] }],
+			[
+				'raw key usage',
+				{ keyUsage: [], customExtensions: [{ oid: '2.5.029.15', value: hexToBytes('03020204') }] },
+			],
+		] as const)('rejects keyCertSign without cA (%s)', async (_, extensions) => {
+			await expectRejectedErrorCode(
+				issueExtensions('certificate', extensions),
+				'key_cert_sign_requires_ca',
+			);
+		});
+
+		it('uses raw basic constraints in place of the implicit end-entity default', async () => {
+			const raw = { oid: '2.5.029.19', critical: true, value: hexToBytes('30030101ff') };
+			const extensions = await issueExtensions('certificate', {
+				keyUsage: ['keyCertSign'],
+				customExtensions: [raw],
+			});
+			expect(findExtension(extensions, OIDS.basicConstraints)?.valueDer).toEqual(raw.value);
+			await expectRejectedErrorCode(
+				issueExtensions('certificate', {
+					basicConstraints: { ca: true },
+					customExtensions: [raw],
+				}),
+				'duplicate_extension_oid',
+			);
+		});
+	});
+
+	it('preserves requested CA extensions until the issuer selects the final profile', async () => {
+		const requested = await issueExtensions('CSR', {
+			basicConstraints: { ca: true, pathLength: 0 },
+			critical: { basicConstraints: false },
+		});
+		const constraints = findExtension(requested, OIDS.basicConstraints);
+		expect(constraints?.critical).toBe(false);
+		expect(constraints?.valueDer).toEqual(hexToBytes('30060101ff020100'));
+		expect(findExtension(requested, OIDS.keyUsage)).toBeUndefined();
 	});
 
 	// RFC 5280 §4.2.1.3, one DER BIT STRING per usage in bit order.

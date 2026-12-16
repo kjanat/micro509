@@ -34,25 +34,6 @@ import {
 } from '#micro509/x509/extensions/registry';
 import type { SubjectAltName } from '#micro509/x509/names/model';
 
-/**
- * RFC 5280 §4.2.1.9: pathLenConstraint requires the keyUsage extension to assert keyCertSign.
- * Absent, empty, or keyCertSign-less keyUsage is rejected. Known extensions supplied through
- * customExtensions participate in the effective view.
- */
-export function assertPathLengthKeyUsage(input: CertificateExtensionsInput | undefined): void {
-	const basicConstraints = resolveEffectiveBasicConstraints(input);
-	if (basicConstraints?.pathLength === undefined) {
-		return;
-	}
-	const keyUsage = resolveEffectiveKeyUsage(input);
-	if (keyUsage === undefined || keyUsage.length === 0 || !keyUsage.includes('keyCertSign')) {
-		throwExtensionEncoderError(
-			'path_length_requires_key_cert_sign',
-			'basicConstraints pathLength requires the keyUsage keyCertSign bit',
-		);
-	}
-}
-
 /** RFC 9295 §3: an end-entity id-Ed25519 or id-Ed448 certificate needs one of these. */
 const EDWARDS_END_ENTITY_KEY_USAGE = ['nonRepudiation', 'digitalSignature', 'cRLSign'] as const;
 
@@ -184,18 +165,28 @@ function readSubjectKeyAlgorithmOid(subjectPublicKeyInfo: Uint8Array): string | 
 }
 
 /**
- * RFC 5280 §4.2.1.9: basicConstraints is critical in a CA certificate whose key
- * validates signatures on certificates. Both conjuncts live in other extensions,
- * so the rule sits here rather than in the basicConstraints profile hook.
- *
- * §4.2.1.3 restricts a key only through a keyUsage extension that reaches the
- * wire, so an absent keyUsage, and an empty one the builder therefore omits,
- * leave the key free to validate certificate signatures. Only an emitted keyUsage
- * without keyCertSign takes the certificate out of the clause's scope.
+ * Check the final certificate's basic constraints and key usage together
+ * (RFC 5280 §4.2.1.3 and §4.2.1.9). A CSR can request either independently.
  */
-export function assertCaBasicConstraintsCritical(
-	input: CertificateExtensionsInput | undefined,
-): void {
+export function assertCertificateKeyUsage(input: CertificateExtensionsInput | undefined): void {
+	const constraints = resolveEffectiveBasicConstraints(input);
+	const usage = resolveEffectiveKeyUsage(input);
+	const signsCertificates = usage?.includes('keyCertSign') === true;
+	if (signsCertificates && !constraints?.ca) {
+		throwExtensionEncoderError(
+			'key_cert_sign_requires_ca',
+			'keyUsage keyCertSign requires basicConstraints with cA set to true',
+		);
+	}
+	if (constraints?.pathLength !== undefined && !signsCertificates) {
+		throwExtensionEncoderError(
+			'path_length_requires_key_cert_sign',
+			'basicConstraints pathLength requires the keyUsage keyCertSign bit',
+		);
+	}
+	// A CA key reserved for other uses can have non-critical constraints.
+	// RFC 5280 §4.2.1.3 requires keyUsage for certificate and CRL signers.
+	if (!signsCertificates) return;
 	const custom = input?.customExtensions?.find((extension) =>
 		oidEquals(extension.oid, OIDS.basicConstraints),
 	);
@@ -204,15 +195,7 @@ export function assertCaBasicConstraintsCritical(
 			? (input?.critical?.basicConstraints ??
 				BASIC_CONSTRAINTS_EXTENSION_DEFINITION.defaultCritical)
 			: (custom.critical ?? false);
-	if (critical || !resolveEffectiveBasicConstraints(input)?.ca) {
-		return;
-	}
-	const keyUsage = resolveEffectiveKeyUsage(input);
-	const mayValidateCertificates =
-		keyUsage === undefined || keyUsage.length === 0 || keyUsage.includes('keyCertSign');
-	if (mayValidateCertificates) {
-		assertExtensionCriticality('basicConstraints', true, false);
-	}
+	assertExtensionCriticality('basicConstraints', true, critical);
 }
 
 /**
@@ -337,7 +320,7 @@ function oidEquals(candidate: string, known: string): boolean {
 }
 
 /** First customExtensions value whose OID canonically matches `oid`. */
-function findCustomExtensionValue(
+export function findCustomExtensionValue(
 	input: CertificateExtensionsInput | undefined,
 	oid: string,
 ): Uint8Array | undefined {
@@ -420,7 +403,7 @@ function resolveEffectiveBasicConstraints(
 function resolveEffectiveKeyUsage(
 	input: CertificateExtensionsInput | undefined,
 ): readonly KeyUsage[] | undefined {
-	if (input?.keyUsage !== undefined) {
+	if (input?.keyUsage !== undefined && input.keyUsage.length > 0) {
 		return input.keyUsage;
 	}
 	const custom = findCustomExtensionValue(input, OIDS.keyUsage);

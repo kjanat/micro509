@@ -12,11 +12,11 @@ import type {
 	ExtensionDefinition,
 } from '#micro509/x509/extensions/model';
 import {
-	assertCaBasicConstraintsCritical,
+	assertCertificateKeyUsage,
 	assertCustomExtensionsValid,
 	assertNoRevAvailProfile,
-	assertPathLengthKeyUsage,
 	assertSafeCurveKeyUsage,
+	findCustomExtensionValue,
 	resolveCriticalityOverrides,
 } from '#micro509/x509/extensions/profiles';
 import {
@@ -40,8 +40,8 @@ import {
  * Build the v3 extensions block for a certificate.
  *
  * Automatically adds SKI, AKI (when a key identifier is given), and
- * basicConstraints (defaults to `{ ca: false }`). Additional extensions
- * come from the caller's {@linkcode CertificateExtensionsInput}.
+ * a default `{ ca: false }` when neither typed nor raw basic constraints
+ * are supplied through {@linkcode CertificateExtensionsInput}.
  *
  * @param subjectPublicKeyInfo DER-encoded SPKI of the subject.
  * @param authorityKeyIdentifier Key identifier for the AKI, or `undefined` to omit it.
@@ -59,6 +59,7 @@ export function buildCertificateExtensions(
 	assertCustomExtensionsValid(input, 'certificate');
 	assertSafeCurveKeyUsage(subjectPublicKeyInfo, input);
 	assertNoRevAvailProfile(input);
+	assertCertificateKeyUsage(input);
 	return encodeExtensions(input, { subjectPublicKeyInfo, authorityKeyIdentifier, subjectIsEmpty });
 }
 
@@ -80,8 +81,6 @@ function encodeExtensions(
 	},
 ): Uint8Array[] {
 	const overrides = resolveCriticalityOverrides(input, certificate?.subjectIsEmpty === true);
-	assertPathLengthKeyUsage(input);
-	assertCaBasicConstraintsCritical(input);
 	const encoded: Uint8Array[] = [];
 	const seen = new Set<string>();
 	function add<TParsed, TInput>(
@@ -93,10 +92,15 @@ function encodeExtensions(
 		pushExtension(encoded, seen, definition.oid, definition.encode(value), critical);
 	}
 
-	add(
-		BASIC_CONSTRAINTS_EXTENSION_DEFINITION,
-		input.basicConstraints ?? (certificate && { ca: false }),
-	);
+	let basicConstraints = input.basicConstraints;
+	if (
+		certificate &&
+		basicConstraints === undefined &&
+		findCustomExtensionValue(input, BASIC_CONSTRAINTS_EXTENSION_DEFINITION.oid) === undefined
+	) {
+		basicConstraints = { ca: false };
+	}
+	add(BASIC_CONSTRAINTS_EXTENSION_DEFINITION, basicConstraints);
 	if (certificate) {
 		add(
 			SUBJECT_KEY_IDENTIFIER_EXTENSION_DEFINITION,

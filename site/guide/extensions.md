@@ -41,14 +41,29 @@ each field's policy. For example, `EXTENSION_CRITICALITY.keyUsage` has
 
 Overrides affect only extensions the builder emits. A certificate with an
 empty subject requires a nonempty SAN. The builder marks it critical and
-rejects an explicit `false`. A CA key that can validate certificate signatures
-requires critical basic constraints.
+rejects an explicit `false`.
+
+In an issued certificate, `keyCertSign` requires `basicConstraints.ca: true`
+and critical basic constraints. A `pathLength` also requires `keyCertSign`.
+For a CA key used exclusively for other purposes, such as key management,
+[RFC 5280 §4.2.1.9](https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.9)
+allows `critical.basicConstraints: false`. This flag does not restrict how
+the key can be used. If the key will verify certificate or CRL signatures,
+[include key usage](https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.3)
+with `keyCertSign` or `cRLSign` as appropriate. An Ed25519 CA that specifies
+key usage must include `keyCertSign`.
+
+A CSR can request basic constraints and key usage independently. For example,
+it can request a path length before the CA assigns key usage. The CA must
+check the final combination when issuing the certificate.
 
 Name constraints, policy constraints and inhibit anyPolicy must be critical.
 Authority information access, noRevAvail and both key identifiers must be
 non-critical. Raw `customExtensions` have their own `critical` flag, defaulting
-to false. Known OIDs still undergo profile checks. Issuer alternative names
-are certificate-only and supplied through this raw path.
+to false. Both builders check the DER and fixed criticality of known OIDs.
+A raw basic constraints extension replaces the implicit end-entity default.
+Supplying both typed and raw basic constraints is a duplicate. Issuer
+alternative names are certificate-only and supplied through the raw path.
 
 ### Check critical subject alternative names
 
