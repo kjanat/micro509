@@ -15,28 +15,38 @@ For JOSE key-operation mappings and functional JWT signing, see
 import { generateKeyPair } from 'micro509';
 import { exportBinaryBase64 } from 'micro509/keys';
 
-// Ed25519
-const ed = await generateKeyPair({ kind: 'ed25519' });
+// Sign with the private key and verify with the public key.
+const ed25519 = await generateKeyPair({ kind: 'ed25519' });
 
-// ECDSA P-256
-const ec = await generateKeyPair({
+// By default, generateKeyPair() uses ECDSA with P-256.
+const ecdsa = await generateKeyPair({
   kind: 'ecdsa',
   curve: 'P-256',
 });
 
-// RSA 2048
+// RSA signing defaults to PKCS#1 v1.5 with SHA-256.
 const rsa = await generateKeyPair({
   kind: 'rsa',
   modulusLength: 2048,
 });
 
-const spki = async (key: CryptoKey) =>
-  `…${(await exportBinaryBase64(key)).slice(-32)}`;
+for (const { publicKey, privateKey } of [ed25519, ecdsa, rsa]) {
+  const algorithm = publicKey.algorithm;
+  console.log(algorithm.name);
+  if ('namedCurve' in algorithm) {
+    console.log('  Curve', algorithm.namedCurve);
+  }
 
-console.log(`\
-ed25519: ${ed.publicKey.algorithm.name} (${ed.privateKey.usages.join('/')}), spki ${await spki(ed.publicKey)}
-ecdsa:   ${JSON.stringify(ec.publicKey.algorithm)}, spki ${await spki(ec.publicKey)}
-rsa:     ${rsa.publicKey.algorithm.name} (${rsa.privateKey.usages.join('/')}), spki ${await spki(rsa.publicKey)}`);
+  console.log('  Private key can', privateKey.usages.join(', '));
+  console.log('  Public key can', publicKey.usages.join(', '));
+
+  // SPKI encodes the public key. Show just the end so you can see it
+  // change each time you run the example.
+  const spki = await exportBinaryBase64(publicKey);
+  const suffix = spki.slice(-32);
+  console.log('  SPKI suffix', suffix);
+  console.log();
+}
 ```
 
 </LiveCode>
@@ -166,7 +176,7 @@ Encrypted PKCS#8 or traditional `Proc-Type` PEM returns `encrypted_key`; use the
 existing password-taking `importEncryptedPkcs8Pem`, `importEncryptedPkcs1Pem` or
 `importEncryptedSec1Pem` instead. The dispatcher never guesses or decrypts.
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import {
@@ -180,6 +190,7 @@ const pair = await generateKeyPair({
   scheme: 'pkcs1-v1_5',
   hash: 'SHA-256',
 });
+
 const pem = await exportPkcs1Pem(pair.privateKey);
 const imported = await importPrivateKeyPem(pem, {
   kind: 'rsa',
@@ -187,12 +198,18 @@ const imported = await importPrivateKeyPem(pem, {
   hash: 'SHA-256',
 });
 if (!imported.ok) throw new Error(imported.code);
-console.log('Imported algorithm:', imported.value.algorithm.name);
-console.log('Generated PEM tail:', pem.slice(-100));
+
+// Compare the two encodings without logging the private key.
+const exported = await exportPkcs1Pem(imported.value);
+console.log('Imported algorithm', imported.value.algorithm.name);
+console.log('PEM matches', exported === pem);
+
+// The importer requires exactly one key. Give it two to see the refusal.
 const bundle = await importPrivateKeyPem(pem + pem);
-if (bundle.ok || bundle.details?.reason !== 'multiple_blocks')
-  throw new Error('bundle accepted');
-console.log('Bundle refusal:', bundle.details.reason);
+if (bundle.ok || bundle.details?.reason !== 'multiple_blocks') {
+  throw new Error('Expected a multiple_blocks error');
+}
+console.log('Bundle refusal', bundle.details.reason);
 ```
 
 </LiveCode>
@@ -280,7 +297,7 @@ console.log('Imported algorithm:', result.value.algorithm.name);
 For another known PEM label, `pemDecode(label, text, { wholeInput: true })`
 from `micro509/pem` applies the same policy and returns the decoded bytes.
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
@@ -290,22 +307,20 @@ const keys = await generateKeyPair({
   kind: 'ecdsa',
   curve: 'P-256',
 });
+
 const pem = await exportPkcs8Pem(keys.privateKey);
 
-const privateKey = unwrap(
-  await importPkcs8Pem(pem, {
-    kind: 'ecdsa',
-    curve: 'P-256',
-  }),
-);
-const exported = await exportPkcs8Pem(privateKey);
+// Reject a key for a different algorithm or curve.
+const imported = await importPkcs8Pem(pem, {
+  kind: 'ecdsa',
+  curve: 'P-256',
+});
+const privateKey = unwrap(imported);
 
-const body = pem.trimEnd().split('\n').slice(1, -1).join('');
-console.log(`\
-algorithm:  ${JSON.stringify(privateKey.algorithm)}
-usages:     ${privateKey.usages.join(', ')}
-PEM tail:   …${body.slice(-44)}
-round-trip: ${exported === pem}`);
+const exported = await exportPkcs8Pem(privateKey);
+console.log('Algorithm', privateKey.algorithm.name);
+console.log('Key usage', privateKey.usages.join(', '));
+console.log('PEM matches', exported === pem);
 ```
 
 </LiveCode>
@@ -318,7 +333,8 @@ material whose type isn't known ahead of time:
 
 ```ts
 // Inferred from the DER — no { kind, curve } needed.
-const privateKey = unwrap(await importPkcs8Pem(pem));
+const imported = await importPkcs8Pem(pem);
+const privateKey = unwrap(imported);
 ```
 
 Passing an explicit algorithm still works and additionally asserts that the key
@@ -330,7 +346,7 @@ something else.
 
 ### SPKI (public keys)
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
@@ -340,22 +356,20 @@ const keys = await generateKeyPair({
   kind: 'ecdsa',
   curve: 'P-256',
 });
+
 const pem = await exportSpkiPem(keys.publicKey);
 
-const publicKey = unwrap(
-  await importSpkiPem(pem, {
-    kind: 'ecdsa',
-    curve: 'P-256',
-  }),
-);
-const exported = await exportSpkiPem(publicKey);
+// Check that the public key uses P-256 before accepting it.
+const imported = await importSpkiPem(pem, {
+  kind: 'ecdsa',
+  curve: 'P-256',
+});
+const publicKey = unwrap(imported);
 
-const body = pem.trimEnd().split('\n').slice(1, -1).join('');
-console.log(`\
-algorithm:  ${JSON.stringify(publicKey.algorithm)}
-usages:     ${publicKey.usages.join(', ')}
-PEM tail:   …${body.slice(-44)}
-round-trip: ${exported === pem}`);
+const exported = await exportSpkiPem(publicKey);
+console.log('Algorithm', publicKey.algorithm.name);
+console.log('Key usage', publicKey.usages.join(', '));
+console.log('PEM matches', exported === pem);
 ```
 
 </LiveCode>
@@ -367,7 +381,8 @@ is given — handy when the key type isn't known ahead of time:
 
 ```ts
 // Inferred from the DER — no { kind, curve } needed.
-const publicKey = unwrap(await importSpkiPem(pem));
+const imported = await importSpkiPem(pem);
+const publicKey = unwrap(imported);
 ```
 
 Passing an explicit algorithm still works and additionally asserts that the key
@@ -435,27 +450,26 @@ const keys = await generateKeyPair({
   kind: 'ecdsa',
   curve: 'P-256',
 });
-const pubJwk = await exportPublicJwk(keys.publicKey);
-const privJwk = await exportPrivateJwk(keys.privateKey);
 
-const publicKey = unwrap(
-  await importPublicJwk(pubJwk, {
-    kind: 'ecdsa',
-    curve: 'P-256',
-  }),
-);
-const privateKey = unwrap(
-  await importPrivateJwk(privJwk, {
-    kind: 'ecdsa',
-    curve: 'P-256',
-  }),
-);
+// Both JWKs contain the public point. The private JWK also contains the
+// secret scalar, so print only the public fields.
+const publicJwk = await exportPublicJwk(keys.publicKey);
+const privateJwk = await exportPrivateJwk(keys.privateKey);
 
-console.log(`\
-kty/crv: ${pubJwk.kty}/${pubJwk.crv}
-x:       ${pubJwk.x}
-y:       ${pubJwk.y}
-usages:  ${publicKey.usages.join(', ')} | ${privateKey.usages.join(', ')}`);
+console.log('Key type', publicJwk.kty);
+console.log('Curve', publicJwk.crv);
+console.log('Public x coordinate', publicJwk.x);
+console.log('Public y coordinate', publicJwk.y);
+
+// The importer reads the algorithm and curve from each JWK.
+const publicResult = await importPublicJwk(publicJwk);
+const publicKey = unwrap(publicResult);
+
+const privateResult = await importPrivateJwk(privateJwk);
+const privateKey = unwrap(privateResult);
+
+console.log('Public key usage', publicKey.usages.join(', '));
+console.log('Private key usage', privateKey.usages.join(', '));
 ```
 
 </LiveCode>
@@ -469,7 +483,7 @@ PKCS#1 v1.5 with SHA-256.
 
 ### PKCS#1 (RSA-specific)
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
@@ -479,28 +493,27 @@ const keys = await generateKeyPair({
   kind: 'rsa',
   modulusLength: 2048,
 });
+
 const pem = await exportPkcs1Pem(keys.privateKey);
 
-const privateKey = unwrap(
-  await importPkcs1Pem(pem, {
-    kind: 'rsa',
-    scheme: 'pkcs1-v1_5',
-  }),
-);
-const exported = await exportPkcs1Pem(privateKey);
+// PKCS#1 stores the RSA key material. Choose the signing scheme on import.
+const imported = await importPkcs1Pem(pem, {
+  kind: 'rsa',
+  scheme: 'pkcs1-v1_5',
+});
+const privateKey = unwrap(imported);
 
-console.log(`\
-algorithm:  ${privateKey.algorithm.name}
-pem lines:  ${pem.split('\n').length}
-PEM base64: ${pem.split('\n')[2]?.slice(0, 44)}…
-round-trip: ${exported === pem}`);
+const exported = await exportPkcs1Pem(privateKey);
+console.log('Algorithm', privateKey.algorithm.name);
+console.log('Key usage', privateKey.usages.join(', '));
+console.log('PEM matches', exported === pem);
 ```
 
 </LiveCode>
 
 ### SEC1 (EC-specific)
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
@@ -510,20 +523,20 @@ const keys = await generateKeyPair({
   kind: 'ecdsa',
   curve: 'P-256',
 });
+
 const pem = await exportSec1Pem(keys.privateKey);
 
-const privateKey = unwrap(
-  await importSec1Pem(pem, {
-    kind: 'ecdsa',
-    curve: 'P-256',
-  }),
-);
-const exported = await exportSec1Pem(privateKey);
+// Specify P-256 to check the curve embedded in the SEC1 file.
+const imported = await importSec1Pem(pem, {
+  kind: 'ecdsa',
+  curve: 'P-256',
+});
+const privateKey = unwrap(imported);
 
-console.log(`\
-algorithm:  ${JSON.stringify(privateKey.algorithm)}
-PEM base64: ${pem.split('\n')[1]?.slice(0, 44)}…
-round-trip: ${exported === pem}`);
+const exported = await exportSec1Pem(privateKey);
+console.log('Algorithm', privateKey.algorithm.name);
+console.log('Key usage', privateKey.usages.join(', '));
+console.log('PEM matches', exported === pem);
 ```
 
 </LiveCode>
@@ -537,7 +550,7 @@ curve still needs the explicit `{ kind: 'ecdsa', curve }`.
 
 ### Encrypted PKCS#8
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import { generateKeyPair } from 'micro509';
@@ -568,14 +581,12 @@ if (!result.ok) {
   throw new Error(result.error.code);
 }
 
-// A wrong password is a typed failure, not an exception
-const wrong = await importEncryptedPkcs8Pem(pem, 'nope');
+console.log('Imported algorithm', result.value.algorithm.name);
 
-const body = pem.trimEnd().split('\n').slice(1, -1).join('');
-console.log(`\
-algorithm:  ${JSON.stringify(result.value.algorithm)}
-ciphertext: …${body.slice(-44)}
-wrong pw:   ok=${wrong.ok} (${wrong.ok ? '' : wrong.error.code})`);
+// Inspect the failed result directly to see the password error code.
+const wrongPassword = await importEncryptedPkcs8Pem(pem, 'nope');
+if (wrongPassword.ok) throw new Error('Unexpected decryption success');
+console.log('Wrong password', wrongPassword.code);
 ```
 
 </LiveCode>
@@ -597,6 +608,7 @@ before deciding to import it.
 
 ```ts
 import { generateKeyPair } from 'micro509';
+import { toHex } from 'micro509/der';
 import {
   exportEncryptedPkcs8Der,
   inspectEncryptedPkcs8Der,
@@ -612,16 +624,15 @@ const der = await exportEncryptedPkcs8Der(keys.privateKey, {
   iterations: 600_000,
 });
 
+// The encryption settings are public. Reading them needs no password.
 const params = inspectEncryptedPkcs8Der(der);
+console.log('Cipher', params.cipher);
+console.log('PBKDF2 pseudorandom function', params.prf);
+console.log('Iterations', params.iterations);
 
-const hex = (bytes: Uint8Array) =>
-  Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-console.log(`\
-cipher:     ${params.cipher}
-prf:        ${params.prf}
-iterations: ${params.iterations}
-salt:       ${hex(params.salt)}
-iv:         ${hex(params.iv)}`);
+// Each export generates a fresh salt and initialization vector.
+console.log('Salt', toHex(params.salt));
+console.log('Initialization vector', toHex(params.iv));
 ```
 
 </LiveCode>
@@ -651,21 +662,20 @@ const pem = await exportEncryptedPkcs1Pem(keys.privateKey, {
   cipher: 'AES-256-CBC',
 });
 
-// Import with the same password
-const privateKey = unwrap(
-  await importEncryptedPkcs1Pem(pem, 'password', {
-    kind: 'rsa',
-    scheme: 'pkcs1-v1_5',
-  }),
-);
+// The DEK-Info header records the cipher and initialization vector.
+const lines = pem.split('\n');
+const header = lines.find((line) => line.startsWith('DEK-Info:'));
+if (!header) throw new Error('Missing DEK-Info header');
+console.log(header);
 
-// The DEK-Info header carries the (random) AES-CBC IV
-const dekInfo = pem.split('\n').find((line) => line.startsWith('DEK-Info'));
-
-console.log(`\
-DEK-Info:  ${dekInfo?.slice('DEK-Info: '.length)}
-algorithm: ${privateKey.algorithm.name}
-usages:    ${privateKey.usages.join(', ')}`);
+// Use the same password to recover the signing key.
+const imported = await importEncryptedPkcs1Pem(pem, 'password', {
+  kind: 'rsa',
+  scheme: 'pkcs1-v1_5',
+});
+const privateKey = unwrap(imported);
+console.log('Algorithm', privateKey.algorithm.name);
+console.log('Private key usage', privateKey.usages.join(', '));
 ```
 
 </LiveCode>
