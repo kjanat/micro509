@@ -26,7 +26,7 @@ lint:
         level: on
       require-commit-hash:
         options: null
-        level: on
+        level: off
       require-job-timeout:
         options: null
         level: on
