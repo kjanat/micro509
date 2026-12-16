@@ -36,7 +36,7 @@ test/
 | CRL coverage               | `crl.test.ts`, `revocation.test.ts`                        | direct CRL semantics and orchestration                                                                         |
 | OCSP coverage              | `ocsp.test.ts`, `ocsp-fixtures.test.ts`                    | parser/validator plus focused fixtures                                                                         |
 | PKCS coverage              | `pkcs7.test.ts`, `pkcs7-signeddata.test.ts`, `pfx.test.ts` | SignedData lifecycle, signer pairing, PFX bundles                                                              |
-| Docs example execution     | `guide-examples.test.ts`                                   | runs twice: generated output varies, fixed-fixture output matches                                              |
+| Docs example execution     | `guide-examples.test.ts`                                   | two runs must differ unless marked `data-output="deterministic"`, in which case output must match              |
 | README example execution   | `readme-examples.test.ts`                                  | every README ts fence executes and compiles with zero diagnostics                                              |
 | TLS client recipe          | `peer-authentication.test.ts`                              | runs the `recipes.md` client-auth function on chains from a real `node:tls` handshake                          |
 | JOSE coverage              | `jose-*.test.ts`                                           | codec, JWS, JWT claims, JWKS, remote JWKS over a local `Bun.serve` fixture, interop with `jose`                |

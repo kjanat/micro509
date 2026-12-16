@@ -19,8 +19,23 @@ PRERELEASE. NO DOWNSTREAM USERS.
   behavior. Continue independent work while the decision is pending.
 - Fix an approved issue at its source, migrate affected callers and examples,
   and test the public entry points. Avoid workarounds that hide the defect.
-- Write examples for people learning the API. Separate steps with blank lines,
-  use descriptive names and explain why each non-obvious step is necessary.
+
+## Write documentation for the reader
+
+- Give each example one question to answer. Use descriptive names, separate
+  steps with blank lines and show the result that answers the question.
+  Explain why a step matters or what a field means. Skip narration of obvious
+  syntax, console formatting, build mechanics and editorial decisions.
+- Use generated keys and public fixtures to show the format or behavior being
+  taught. Keep real credentials out of examples. Include a warning only when
+  you can name the risk, its consequence and what the reader should do.
+- Mark stable LiveCode output with `data-output="deterministic"`. Never add
+  random inputs, fingerprints or byte fragments just to vary the output.
+  Show actual parsed fields when explaining a format.
+- Keep tables scannable. Link to configuration or use a Markdown footnote for
+  details that would widen a row. Check the rendered result on narrow screens.
+- Run the examples and read their output. Check that the normal case works
+  and that each expected failure produces the documented error.
 
 ## POSITIONING (WHY THIS LIBRARY)
 
