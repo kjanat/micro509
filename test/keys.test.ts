@@ -175,9 +175,13 @@ describe('keys', () => {
 
 	it('wraps a non-extractable private key without exporting it', async () => {
 		const original = await generateKeyPair();
-		const privateKey = await importPrivateKeyPemOrThrow(await original.exportPkcs8Pem(), undefined, {
-			extractable: false,
-		});
+		const privateKey = await importPrivateKeyPemOrThrow(
+			await original.exportPkcs8Pem(),
+			undefined,
+			{
+				extractable: false,
+			},
+		);
 		const pair = wrapKeyPair(original.publicKey, privateKey);
 		expect(pair.privateKey).toBe(privateKey);
 		expect(pair.exportPkcs8Der()).rejects.toThrow();
