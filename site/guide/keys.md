@@ -43,7 +43,7 @@ for (const { publicKey, privateKey } of [ed25519, ecdsa, rsa]) {
   // SPKI encodes the public key. Show just the end so you can see it
   // change each time you run the example.
   const spki = await exportBinaryBase64(publicKey);
-  const suffix = spki.slice(-32);
+  const suffix = spki.slice(-16);
   console.log('  SPKI suffix', suffix);
   console.log();
 }
