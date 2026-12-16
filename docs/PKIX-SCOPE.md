@@ -716,7 +716,7 @@ not a constant-time guarantee for JavaScript or the platform provider.
 Encryption authenticates ciphertext under the CEK, not sender identity. It does
 not decode JSON or validate nested JWTs. JSON JWE serialization, multi-recipient
 JWE, compression, external AAD and other key/content algorithms are unsupported.
-`test/jose-jwe.test.ts` covers jose 5 interoperability in both directions using
+`test/jose-jwe.test.ts` covers interoperability with `jose` 6 in both directions using
 independently exported PKCS8/SPKI keys, original AAD spelling, tampering of all
 five components, wrong-key/CEK failures and policy/bounds checks.
 

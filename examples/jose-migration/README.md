@@ -18,31 +18,28 @@ include the public keys, expected results and a fixed clock of
 
 ## What the cases cover
 
-Cases cover Unicode, tampered payload/signature, a genuinely different signing
-key, unknown issuer, audience mismatch, missing/expired claims, exact expiry and
-not-before boundaries, future iat, schema-only failures, unsupported PS256,
-unsecured tokens, malformed segments/base64url/UTF-8, duplicate JSON and padding.
-The valid Unicode claims must reach the application as `café 🦊`; never decode a
-payload with `JSON.parse(atob(...))`.
+The fixtures cover Unicode, wrong keys, altered payloads and signatures,
+issuer and audience checks, time boundaries, missing claims and application
+schema failures. They also cover PS256, unsigned tokens and invalid encodings.
+The Unicode name must reach your application as `café 🦊`. Use the verified
+claims directly to preserve UTF-8.
 
-The test deliberately records differences: micro509 requires exp and rejects
-future iat by default, and refuses duplicates and padded base64url. jose's default
-policy accepts the corresponding independently signed fixtures. The policy
-alignment test demonstrates the explicit opt-outs in micro509 and the matching
-`requiredClaims`/`maxTokenAge` checks in jose. Keep the recorded verdicts for
-both libraries so a change in either default is visible on the next run.
+By default, micro509 requires `exp`, rejects future `iat` values and refuses
+duplicate members and padded base64url. The `jose` verifier accepts those
+fixtures by default. The policy comparison exercises the explicit opt-outs in
+micro509 and the corresponding `requiredClaims` and `maxTokenAge` checks
+in `jose`.
 
 ## Regenerate the fixtures in the micro509 repository
 
-The original signer is `jose` 5.10.0. Keeping those tokens lets the same
-test check compatibility with earlier issuers. You only need `jose` 6
-to run the comparison against the committed fixtures.
+The generator uses the same `jose` dependency as the verifier and records
+the installed version in `provenance.producer`. It signs the regular tokens
+with `jose` and the reverse token with micro509.
 
-The generator uses WebCrypto to sign duplicate and padded headers over
-their exact bytes. A separate key signs the wrong-key case. The test
-checks the PS256 signature separately with PS256 enabled to explain
-its rejection under the RS256-only policy. The `none` case is deliberately unsigned.
-Both implementations can use the same WebCrypto provider.
+WebCrypto signs the exact bytes of duplicate and padded headers. A second
+key signs the wrong-key case. To distinguish an algorithm policy rejection
+from a bad signature, the test also verifies the PS256 token with PS256
+enabled. The `none` case is deliberately unsigned.
 
 ```sh
 bun install --frozen-lockfile
@@ -51,7 +48,6 @@ bunx kfmt site/assets/fixtures/jose-migration.json
 bun test test/jose-migration-fixtures.test.ts
 ```
 
-Regeneration creates new ephemeral keys and signatures while keeping the clock,
-scenario semantics and expected claims fixed. Review fixture deltas and run the
-independent verifier after regeneration. The production package publishes
-`dist/`; neither fixtures nor oracle dependencies become runtime dependencies.
+Regeneration creates new keys and signatures. Keep the clock, cases and
+expected claims fixed when comparing results. The browser loads the fixtures
+and runs micro509. The test suite also runs the independent verifier.

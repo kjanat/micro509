@@ -1,6 +1,7 @@
 /** Regenerates public, synthetic JOSE migration fixtures. No production keys or tokens. @module */
 import { Buffer } from 'node:buffer';
-import { CompactSign, exportJWK, generateKeyPair, SignJWT } from 'jose-v5';
+import { CompactSign, exportJWK, generateKeyPair, SignJWT } from 'jose';
+import josePackage from 'jose/package.json' with { type: 'json' };
 import type { JsonObject, VerifyJwtErrorCode } from '#micro509/jose';
 import { signJwt } from '#micro509/jose';
 
@@ -8,18 +9,10 @@ const now = 1_900_000_000;
 const issuer = 'https://issuer.example';
 const audience = 'api://orders';
 const [primary, secondary, unsupported] = await Promise.all([
-	generateKeyPair('RS256', { extractable: true }),
-	generateKeyPair('RS256', { extractable: true }),
-	generateKeyPair('PS256', { extractable: true }),
+	generateKeyPair('RS256'),
+	generateKeyPair('RS256'),
+	generateKeyPair('PS256'),
 ]);
-const primaryJwk = await exportJWK(primary.privateKey);
-const nativePrivate = await crypto.subtle.importKey(
-	'jwk',
-	primaryJwk,
-	{ name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-	false,
-	['sign'],
-);
 const claims: JsonObject = {
 	iss: issuer,
 	aud: audience,
@@ -159,7 +152,7 @@ async function raw(header: string, payload: string): Promise<string> {
 	const input = `${header}.${payload}`;
 	const signature = await crypto.subtle.sign(
 		'RSASSA-PKCS1-v1_5',
-		nativePrivate,
+		primary.privateKey,
 		new TextEncoder().encode(input),
 	);
 	return `${input}.${Buffer.from(signature).toString('base64url')}`;
@@ -182,15 +175,14 @@ add(
 	'micro509 requires canonical unpadded base64url; jose accepts this padded protected segment.',
 );
 const reverse = await signJwt({
-	privateKey: nativePrivate,
+	privateKey: primary.privateKey,
 	algorithm: 'RS256',
 	header: { kid: 'primary' },
 	claims,
 });
 const corpus = {
 	provenance: {
-		producer:
-			'jose 5.10.0 + raw WebCrypto for deliberately noncanonical signed cases; micro509 for reverse token',
+		producer: `jose ${josePackage.version}, WebCrypto for noncanonical headers, micro509 for the reverse token`,
 		regeneration: 'bun scripts/generate-jose-migration-fixtures.ts',
 		synthetic: true,
 		providerDiversity: false,

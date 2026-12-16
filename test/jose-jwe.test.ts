@@ -5,7 +5,7 @@ import {
 	exportPKCS8,
 	exportSPKI,
 	generateKeyPair as joseGenerate,
-} from 'jose-v5';
+} from 'jose';
 import type { DecryptJweOptions, EncryptJweInput } from '#micro509/jose';
 import {
 	base64UrlDecode,
@@ -60,7 +60,7 @@ function changed(token: string, index: number): string {
 	return replace(token, index, base64UrlEncode(data));
 }
 
-it('interoperates in both directions with jose 5 PKCS8/SPKI keys and Unicode bytes', async () => {
+it('interoperates in both directions with jose PKCS8/SPKI keys and Unicode bytes', async () => {
 	const ours = unwrap(await encryptCompactJwe(input));
 	const theirs = await compactDecrypt(ours, independent.privateKey, {
 		keyManagementAlgorithms: ['RSA-OAEP-512'],
