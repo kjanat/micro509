@@ -6,7 +6,8 @@ Use `micro509/oids` for named identifiers across extensions, distinguished names
 algorithms and key purposes.
 
 ```ts
-import { OIDS, type KnownOid, type OidName } from 'micro509/oids';
+import type { KnownOid, OidName } from 'micro509/oids';
+import { OIDS } from 'micro509/oids';
 
 const name: OidName = 'keyUsage';
 const oid: KnownOid = OIDS[name]; // '2.5.29.15'
