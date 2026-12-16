@@ -164,22 +164,37 @@ async function encryptTraditionalRsaFixture(der: Uint8Array, password: string): 
 }
 
 describe('key pair verification', () => {
-	it.each(['ecdsa', 'ed25519'] as const)(
-		'checks a non-extractable %s private key against matching and unrelated public keys',
-		async (kind) => {
-			const first = await generateKeyPair({ kind });
-			const second = await generateKeyPair({ kind });
-			const privateKey = await importPrivateKeyPemOrThrow(await first.exportPkcs8Pem(), undefined, {
-				extractable: false,
-			});
+	it.each([
+		['ECDSA', { kind: 'ecdsa', curve: 'P-256' }],
+		['Ed25519', { kind: 'ed25519' }],
+		['RSA-OAEP', { kind: 'rsa', scheme: 'oaep' }],
+	] as const)(
+		'checks a non-extractable %s key against matching and unrelated public keys',
+		async (_label, algorithm) => {
+			const first = await generateKeyPair(algorithm);
+			const other = await generateKeyPair(algorithm);
+			const pem = await first.exportPkcs8Pem();
+			const privateKey = await importPrivateKeyPemOrThrow(pem, algorithm, { extractable: false });
 			expect(privateKey.extractable).toBe(false);
 			expect(unwrap(await verifyKeyPair(first.publicKey, privateKey))).toBe(true);
-			expect(await verifyKeyPair(second.publicKey, privateKey)).toMatchObject({
+			expect(await verifyKeyPair(other.publicKey, privateKey)).toMatchObject({
 				ok: false,
 				code: 'key_mismatch',
 			});
 		},
 	);
+
+	it.each([
+		['SHA-384', { ok: true, value: true }],
+		['SHA-512', { ok: false, code: 'key_unsuitable' }],
+	] as const)('checks the 1024-bit RSA-OAEP challenge limit with %s', async (hash, expected) => {
+		const { publicKey, privateKey } = await crypto.subtle.generateKey(
+			{ name: 'RSA-OAEP', modulusLength: 1024, hash, publicExponent: Uint8Array.of(1, 0, 1) },
+			false,
+			['encrypt', 'decrypt'],
+		);
+		expect(await verifyKeyPair(publicKey, privateKey)).toMatchObject(expected);
+	});
 
 	it('rejects reversed keys', async () => {
 		const pair = await generateKeyPair();
@@ -201,15 +216,6 @@ describe('key pair verification', () => {
 			});
 		},
 	);
-
-	it('checks RSA-OAEP pairs by encryption', async () => {
-		const first = await generateKeyPair({ kind: 'rsa', scheme: 'oaep' });
-		const second = await generateKeyPair({ kind: 'rsa', scheme: 'oaep' });
-		expect(unwrap(await verifyKeyPair(first.publicKey, first.privateKey))).toBe(true);
-		expect(await verifyKeyPair(first.publicKey, second.privateKey)).toMatchObject({
-			code: 'key_mismatch',
-		});
-	});
 });
 
 describe('RSA signing digests', () => {
@@ -235,14 +241,9 @@ describe('RSA signing digests', () => {
 			const keys = await generateKeyPair({ kind: 'rsa', scheme, hash: 'SHA-256' });
 			const privateKey = unwrap(await rebindRsaHash(keys.privateKey, 'sha384'));
 			const publicKey = unwrap(await rebindRsaHash(keys.publicKey, 'SHA-384'));
-			expect(privateKey.algorithm).toMatchObject({
-				name: keys.privateKey.algorithm.name,
-				hash: { name: 'SHA-384' },
-			});
-			expect(publicKey.algorithm).toMatchObject({
-				name: keys.publicKey.algorithm.name,
-				hash: { name: 'SHA-384' },
-			});
+			const algorithm = { name: keys.privateKey.algorithm.name, hash: { name: 'SHA-384' } };
+			expect(privateKey.algorithm).toMatchObject(algorithm);
+			expect(publicKey.algorithm).toMatchObject(algorithm);
 			expect(privateKey.usages).toEqual(keys.privateKey.usages);
 			expect(publicKey.usages).toEqual(keys.publicKey.usages);
 			expect(await exportSpkiDer(publicKey)).toEqual(await keys.exportSpkiDer());
@@ -1537,6 +1538,7 @@ describe('keys: coverage — malformed inputs', () => {
 			expect(wrongHash.ok).toBe(false);
 			if (!wrongHash.ok) expect(wrongHash.code).toBe('decryption_failed');
 			const publicKey = await derivePublicKey(privateKey);
+			expect(unwrap(await verifyKeyPair(publicKey, privateKey))).toBe(true);
 			const publicJwk = await exportPublicJwk(publicKey);
 			expect(publicJwk.alg).toBe('RSA-OAEP');
 			const imported = unwrap(

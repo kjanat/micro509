@@ -1,5 +1,6 @@
 /** Check an existing WebCrypto key pair without exporting either key. @module */
 
+import { DIGESTS, sha2ByName } from '#micro509/internal/crypto/digests';
 import { RSA_ALGORITHMS } from '#micro509/internal/crypto/rsa';
 import { getSignatureAlgorithm } from '#micro509/internal/crypto/signing';
 import { getCrypto, keyHashName } from '#micro509/internal/crypto/webcrypto';
@@ -59,7 +60,9 @@ export async function verifyKeyPair(
 
 	try {
 		const crypto = getCrypto();
-		const challenge = crypto.getRandomValues(new Uint8Array(32));
+		const size = oaep ? Math.min(32, oaepCapacity(other)) : 32;
+		if (size <= 0) return failureResult('key_unsuitable', 'RSA-OAEP cannot fit a challenge');
+		const challenge = crypto.getRandomValues(new Uint8Array(size));
 		let matches: boolean;
 		if (oaep) {
 			const ciphertext = await encryptRsaOaepOrThrow(publicKey, challenge);
@@ -79,4 +82,12 @@ export async function verifyKeyPair(
 		rethrowIfInvariant(error);
 		return failureResult('provider_failure', 'WebCrypto could not check the key pair');
 	}
+}
+
+/** RFC 8017 §7.1.1 limits the plaintext to k − 2hLen − 2 octets. */
+function oaepCapacity(algorithm: KeyAlgorithm): number {
+	if (!('modulusLength' in algorithm) || typeof algorithm.modulusLength !== 'number') return 0;
+	const hash = keyHashName(algorithm);
+	const digest = hash === 'SHA-1' ? DIGESTS[hash] : sha2ByName(hash);
+	return digest ? Math.ceil(algorithm.modulusLength / 8) - 2 * digest.bytes - 2 : 0;
 }

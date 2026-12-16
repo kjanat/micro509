@@ -369,12 +369,12 @@ cannot settle the status as `good`.
 
 ### VerifyKeyPairErrorCode
 
-| Code                | Meaning                                         |
-| ------------------- | ----------------------------------------------- |
-| `key_mismatch`      | The keys failed the challenge                   |
-| `key_type_mismatch` | The algorithms, curves or bound digests differ  |
-| `key_unsuitable`    | The key roles or usages do not permit the check |
-| `provider_failure`  | WebCrypto could not perform the check           |
+| Code                | Meaning                                                    |
+| ------------------- | ---------------------------------------------------------- |
+| `key_mismatch`      | The keys failed the challenge                              |
+| `key_type_mismatch` | The algorithms, curves or bound digests differ             |
+| `key_unsuitable`    | Wrong role, missing usage or no room for an OAEP challenge |
+| `provider_failure`  | WebCrypto could not perform the check                      |
 
 ### RebindRsaHashErrorCode
 

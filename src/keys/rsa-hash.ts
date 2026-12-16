@@ -59,23 +59,16 @@ export async function rebindRsaHash(key: CryptoKey, digest: string): Promise<Reb
 	}
 
 	const format = key.type === 'private' ? 'pkcs8' : 'spki';
+	let der: ArrayBuffer | undefined;
 	try {
 		const { subtle } = getCrypto();
-		const der = await subtle.exportKey(format, key);
-		try {
-			const rebound = await subtle.importKey(
-				format,
-				der,
-				{ name, hash },
-				key.extractable,
-				key.usages,
-			);
-			return successResult(rebound);
-		} finally {
-			new Uint8Array(der).fill(0);
-		}
+		der = await subtle.exportKey(format, key);
+		const rebound = await subtle.importKey(format, der, { name, hash }, true, key.usages);
+		return successResult(rebound);
 	} catch (error) {
 		rethrowIfInvariant(error);
 		return failureResult('provider_failure', 'WebCrypto could not reimport the RSA key');
+	} finally {
+		if (der) new Uint8Array(der).fill(0);
 	}
 }

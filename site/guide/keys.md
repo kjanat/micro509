@@ -41,34 +41,17 @@ rsa:     ${rsa.publicKey.algorithm.name} (${rsa.privateKey.usages.join('/')}), s
 
 </LiveCode>
 
-## Check an existing pair
+## Check a pair or change an RSA digest
 
-Use `verifyKeyPair(publicKey, privateKey)` when the two keys came from
-different sources. It checks a fresh challenge without exporting either
-key. Signing keys sign and verify the challenge. RSA-OAEP keys encrypt
-and decrypt it. The two RSA keys must use the same scheme and digest.
+Import `verifyKeyPair` and `wrapKeyPair` from `micro509/keys` and `unwrap`
+from `micro509`. Call `unwrap(await verifyKeyPair(publicKey, privateKey))`
+before wrapping to check a fresh challenge without exporting either key.
+RSA keys need the same scheme and digest.
 
-```ts
-import { unwrap } from 'micro509';
-import { verifyKeyPair, wrapKeyPair } from 'micro509/keys';
-
-async function checkedPair(publicKey: CryptoKey, privateKey: CryptoKey) {
-  unwrap(await verifyKeyPair(publicKey, privateKey));
-  return wrapKeyPair(publicKey, privateKey);
-}
-```
-
-`wrapKeyPair` alone skips the check. It adds the export helpers that
-`createSelfSignedCertificate` expects on its `keyPair` input.
-
-## Change an RSA signature digest
-
-`normalizeRsaHash('sha384')` returns `'SHA-384'`. Unsupported names return
-`undefined`. Use `rebindRsaHash(key, 'sha384')` from `micro509/keys` to
-apply that digest to an RSA-PSS or PKCS#1 v1.5 signing or verification key.
-The result contains the original key if the digest already matches.
-Changing it requires reimporting the key with the same scheme and usages.
-A non-extractable key then returns `key_not_extractable`.
+`normalizeRsaHash('sha384')` returns `'SHA-384'` and unknown names return
+`undefined`. For RSA-PSS and PKCS#1 v1.5, `rebindRsaHash(key, 'sha384')`
+returns the original key if the digest matches. Changing the digest
+requires an extractable key and preserves the scheme and usages.
 
 ## Import and export
 
