@@ -33,7 +33,7 @@ example works on any date. `signJwt` defaults `typ` to `JWT` and adds no
 
 [Unix epoch]: https://en.wikipedia.org/wiki/Unix_time
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import {
@@ -71,8 +71,7 @@ const publicJwk = {
   use: 'sig',
   alg: 'RS256',
 };
-console.log('Public JWK type', publicJwk.kty);
-console.log('Published key ID', publicJwk.kid);
+console.log('Published JWK', publicJwk);
 
 const iat = 1_900_000_000;
 const token = await signJwt({
@@ -87,6 +86,8 @@ const token = await signJwt({
     exp: iat + 300,
   },
 });
+
+console.log('Signed JWT', token);
 
 // SPKI contains the public key. Use the same RS256 parameters for verification.
 const spki = await primary.exportSpkiPem();

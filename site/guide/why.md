@@ -12,7 +12,7 @@ The certificate below covers `app.example.com`. Asking for `admin.example.com`
 fails at chain index 0, the leaf. The error details give both the requested
 hostname and the names in the certificate.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import {
@@ -41,6 +41,8 @@ const leaf = await createCertificate({
     subjectAltNames: [{ type: 'dns', value: 'app.example.com' }],
   },
 });
+
+console.log('Certificate being checked', leaf.pem);
 
 const result = await verifyCertificateChain({
   leaf: leaf.pem,

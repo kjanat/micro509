@@ -37,6 +37,8 @@ const logs = ref<string[]>([]);
 const err = ref<string>();
 const busy = ref(false);
 const ran = ref(false);
+const runCount = ref(0);
+const elapsedMs = ref(0);
 
 /** Extract raw text from the Shiki-rendered code element in the slot. */
 function extractCode(): string {
@@ -93,6 +95,9 @@ const TIMEOUT = 30_000;
 async function run() {
   busy.value = true;
   ran.value = true;
+  copied.value = false;
+  runCount.value++;
+  const started = performance.now();
 
   try {
     const raw = extractCode();
@@ -188,6 +193,7 @@ async function run() {
     logs.value = [];
     err.value = e instanceof Error ? e.message : String(e);
   } finally {
+    elapsedMs.value = performance.now() - started;
     busy.value = false;
   }
 }
@@ -241,7 +247,10 @@ onMounted(() => {
       aria-live="polite"
     >
       <div class="live-code-label">
-        Output
+        <span class="live-code-run">
+          Run {{ runCount }}
+          <span v-if="!busy"> · {{ elapsedMs.toFixed(1) }} ms</span>
+        </span>
         <span class="live-code-actions">
           <button
             v-if="!busy && hasOutput"
@@ -338,6 +347,11 @@ onMounted(() => {
   letter-spacing: 0.05em;
 }
 
+.live-code-run {
+  text-transform: none;
+  font-variant-numeric: tabular-nums;
+}
+
 .live-code-actions {
   display: flex;
   align-items: center;
@@ -376,8 +390,8 @@ onMounted(() => {
   padding: 12px 16px;
   font-size: 13px;
   line-height: 1.6;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  white-space: pre;
+  overflow-x: auto;
   overflow-y: auto;
   max-height: 400px;
   background: var(--vp-code-block-bg);

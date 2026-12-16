@@ -70,7 +70,7 @@ select a specialized variant such as `srv` or `upn` during decoding.
 `micro509/der` ships the builders to produce one without hand-assembling
 bytes:
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { createSelfSignedCertificate, unwrap } from 'micro509';
@@ -101,6 +101,7 @@ const parsed = unwrap(parseCertificatePem(certificate.pem));
 const raw = findExtension(parsed.extensions, LICENSE_OID);
 
 if (!raw) throw new Error('Missing license extension');
+console.log('Certificate serial', parsed.serialNumberHex);
 console.log('Extension OID', raw.oid);
 console.log('Critical', raw.critical);
 console.log('Encoded license', toHex(payload));
@@ -115,7 +116,7 @@ A `defineExtensionDecoder` registered through `ParseOptions` runs during
 parsing and lands its typed result on the parsed certificate, next to the
 built-in fields:
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { createSelfSignedCertificate, unwrap } from 'micro509';
@@ -170,6 +171,7 @@ const parsed = unwrap(
 
 const decoded = parsed.decodedExtensionMap?.license;
 if (!decoded) throw new Error('Missing decoded license');
+console.log('Certificate serial', parsed.serialNumberHex);
 console.log('Tier', decoded.value.tier);
 console.log('Seats', decoded.value.seats);
 ```
@@ -187,7 +189,7 @@ The readers work on any DER, not only extension payloads. Every reader has
 two forms. The plain form returns a typed `Result` and `OrThrow` throws, the same split
 as the rest of the library.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { createSelfSignedCertificate } from 'micro509';
@@ -195,6 +197,7 @@ import {
   decodeDerOidOrThrow,
   derChildrenOrThrow,
   readDerRootOrThrow,
+  toHex,
 } from 'micro509/der';
 
 const { certificate } = await createSelfSignedCertificate({
@@ -220,7 +223,8 @@ console.log('Signature algorithm OID', decodeDerOidOrThrow(algorithm));
 
 // The first octet of a DER BIT STRING counts unused bits.
 console.log('Unused bits', sig.value[0]);
-console.log('Signature bytes', sig.value.length - 1);
+const signature = sig.value.subarray(1);
+console.log('Signature', toHex(signature));
 ```
 
 </LiveCode>

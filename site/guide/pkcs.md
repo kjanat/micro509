@@ -67,7 +67,7 @@ console.log(pfx.pem);
 
 ### Parse a PFX bundle
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { createSelfSignedCertificate, unwrap } from 'micro509';
@@ -92,6 +92,7 @@ if (!parsed.ok) throw new Error(parsed.code);
 const { certificates, privateKeys, bags, macData } = parsed.value;
 console.log('Bag types', bags.map((bag) => bag.kind).join(', '));
 console.log('Subject', certificates[0]?.subject.values.commonName);
+console.log('Certificate serial', certificates[0]?.serialNumberHex);
 console.log('Private keys', privateKeys.length);
 console.log('MAC digest', macData?.digestAlgorithmName);
 console.log('MAC verification', macData?.verification);
@@ -199,7 +200,7 @@ for (const certificate of parsed.value) {
 
 ### Sign and verify content
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { createSelfSignedCertificate } from 'micro509';
@@ -233,6 +234,7 @@ for (const { certificate, signerInfo } of verified.signers) {
   console.log('Signer', certificate.subject.values.commonName);
   console.log('Digest', signerInfo.digestAlgorithmName);
   console.log('Signature algorithm', signerInfo.signatureAlgorithmName);
+  console.log('Signature', signerInfo.signatureHex);
 }
 ```
 
@@ -246,7 +248,7 @@ the verifier must supply the bytes externally. This is the shape git x509
 commit signing and S/MIME detached signatures use — git stores only the CMS
 blob in the commit header and provides the commit bytes at verification time.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { createSelfSignedCertificate } from 'micro509';
@@ -290,7 +292,10 @@ console.log('Changed content', changed.code);
 
 const original = await verifyPkcs7SignedData(envelope, { content });
 if (!original.ok) throw new Error(original.code);
-console.log('Verified signers', original.signers.length);
+for (const signer of original.signers) {
+  console.log('Verified signer', signer.certificate.subject.values.commonName);
+  console.log('Detached signature', signer.signerInfo.signatureHex);
+}
 ```
 
 </LiveCode>
@@ -300,7 +305,7 @@ embedded content is what gets verified and `options.content` is ignored.
 
 ## PEM utilities
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { createSelfSignedCertificate, unwrap } from 'micro509';
@@ -318,6 +323,7 @@ const { certificate, keyPair } = await createSelfSignedCertificate({
 // The expected label identifies the block to decode.
 const der = unwrap(pemDecode('CERTIFICATE', certificate.pem));
 const encoded = pemEncode('CERTIFICATE', der);
+console.log('Re-encoded certificate', encoded);
 console.log('Certificate PEM matches', encoded === certificate.pem);
 
 // Splitting preserves file order. Categorizing groups blocks by type.

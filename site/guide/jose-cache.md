@@ -49,7 +49,7 @@ Here `readRaw` reads from an in-memory map. Two issuers use the same `kid`
 with different RSA keys, so a cache indexed by `kid` alone would select the
 wrong key. The read counter shows when concurrent requests share one load.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import type { JwsKeyResolver, VerifyJwtOptions } from 'micro509/jose';
@@ -239,6 +239,7 @@ const issuerB = 'https://issuer-b.example';
 const configA = trusted.get(issuerA);
 if (configA === undefined) throw new Error('missing config');
 const old = await issue(primary, issuerA, 'shared');
+console.log('Token before rotation', old);
 const pair = await Promise.all([verify(old, issuerA), verify(old, issuerA)]);
 if (pair.some((result) => !result.ok) || reads !== 1 || resolverCreations !== 1)
   throw new Error('snapshot reuse failed');
@@ -253,6 +254,7 @@ shared.set(configA.source, {
   expiresAt: now + TTL,
 });
 const rotated = await issue(secondary, issuerA, 'rotated');
+console.log('Token after rotation', rotated);
 const rotation = await Promise.all([
   verify(rotated, issuerA),
   verify(rotated, issuerA),

@@ -354,17 +354,24 @@ bounds still apply; `maxBytes` measures the compact JSON data's UTF-8 spelling,
 not the lost original response size. An object cannot reveal duplicate members
 that `JSON.parse` already discarded. Keep raw bytes when that check matters.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
+import { generateKeyPair } from 'micro509/keys';
 import { parseJwks, validateJwks } from 'micro509/jose';
 
-const original = { keys: [{ kty: 'oct', k: 'AA', kid: 'inspection-only' }] };
+const pair = await generateKeyPair({ kind: 'ecdsa', curve: 'P-256' });
+const publicJwk = await pair.exportPublicJwk();
+const original = { keys: [publicJwk] };
 const checked = validateJwks(original);
 if (!checked.ok) throw new Error(checked.code);
+
+// Mutating the input cannot remove a key from the validated snapshot.
 original.keys.length = 0;
 if (checked.value.keys.length !== 1) throw new Error('snapshot changed');
-console.log('Owned snapshot keys:', checked.value.keys.length);
+console.log('Original key count', original.keys.length);
+console.log('Key retained by the snapshot', checked.value.keys[0]);
+
 const duplicate = '{"keys":[],"keys":[]}';
 if (parseJwks(duplicate).ok) throw new Error('duplicate accepted');
 console.log(
@@ -383,13 +390,18 @@ invalid characters, impossible lengths or nonzero trailing bits. Empty input
 round-trips as an empty string/array. These are byte codecs, not UTF-8 decoders
 or token verification; use `TextEncoder`/`TextDecoder` explicitly for text.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
+import { randomBytes } from 'micro509/crypto';
 import { base64UrlEncode, base64UrlDecode } from 'micro509/jose';
 
 // These bytes encode as +/8= in standard Base64 and -_8 in base64url.
-const bytes = Uint8Array.of(0xfb, 0xff);
+const example = Uint8Array.of(0xfb, 0xff);
+console.log('URL-safe alphabet', base64UrlEncode(example));
+
+// Encode a fresh 128-bit nonce for use in a URL.
+const bytes = randomBytes(16);
 const encoded = base64UrlEncode(bytes);
 const decoded = base64UrlDecode(encoded);
 console.log('URL-safe:', encoded);
@@ -477,7 +489,7 @@ Publish only the public JWK. It needs `kty: 'AKP'`, the exact `alg` and a
 canonical unpadded base64url `pub`. A key carrying `priv` is never selected.
 The resolver imports a non-extractable key with only the `verify` usage.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import {
@@ -498,6 +510,7 @@ if (!('privateKey' in keys)) throw new Error('Expected a key pair');
 // adds to public AKP keys. parseJwks reads the resulting wire format.
 const publicJwk = await crypto.subtle.exportKey('jwk', keys.publicKey);
 const publishedKeys = JSON.stringify({ keys: [publicJwk] });
+console.log('Published ML-DSA key', publicJwk);
 
 // The sender signs the order with the private key.
 const token = await signCompactJws({

@@ -96,10 +96,11 @@ Use rebinding to correct an import that picked the wrong digest for a protocol.
 the hash and mask generation function fixed for each OAEP or PSS key.
 When migrating to a different digest, use a new key pair.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
+import { toHex } from 'micro509/der';
 import {
   decryptRsaOaep,
   encryptRsaOaep,
@@ -132,7 +133,8 @@ const message = new TextEncoder().encode('OAEP with SHA-384');
 const encryption = await encryptRsaOaep(publicKey, message);
 const ciphertext = unwrap(encryption);
 
-console.log('Ciphertext length in bytes', ciphertext.byteLength);
+// OAEP randomizes encryption, even when the message stays the same.
+console.log('Ciphertext', toHex(ciphertext));
 
 // The recipient recovers the original message with the private key.
 const decryption = await decryptRsaOaep(privateKey, ciphertext);
@@ -171,7 +173,7 @@ Encrypted PKCS#8 or traditional `Proc-Type` PEM returns `encrypted_key`; use the
 existing password-taking `importEncryptedPkcs8Pem`, `importEncryptedPkcs1Pem` or
 `importEncryptedSec1Pem` instead. The dispatcher never guesses or decrypts.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import {
@@ -188,8 +190,7 @@ const pkcs8 = await exportPkcs8Pem(privateKey);
 
 // The label selects the decoder. Both imports yield an RSA signing key.
 for (const pem of [pkcs1, pkcs8]) {
-  const [header] = pem.split('\n');
-  console.log(header);
+  console.log(pem);
 
   const imported = await importPrivateKeyPem(pem);
   if (!imported.ok) throw new Error(imported.code);
@@ -238,7 +239,7 @@ and key import. A CBC padding failure or unusable decrypted structure gives
 A certificate file has valid PEM boundaries but the wrong label for a
 private key. The importer can identify the problem before decoding the body.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { createSelfSignedCertificate } from 'micro509';
@@ -248,6 +249,7 @@ const { certificate } = await createSelfSignedCertificate({
   subject: { commonName: 'example.com' },
 });
 
+console.log('Input certificate', certificate.pem);
 const result = await importPrivateKeyPem(certificate.pem);
 if (result.ok || result.details?.reason !== 'unsupported_container') {
   throw new Error('Expected unsupported_container');
@@ -268,13 +270,15 @@ with exact boundary lines and nonempty base64 lines. Each line break may be LF
 or CRLF, and the final line break is optional. A BOM, surrounding whitespace,
 extra text, or additional blocks cause the import to fail.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { generateKeyPair, importPkcs8Pem } from 'micro509/keys';
 
 const pair = await generateKeyPair({ kind: 'ed25519' });
 const keyFile = await pair.exportPkcs8Pem();
+console.log('PKCS#8 file', keyFile);
+
 const result = await importPkcs8Pem(
   keyFile,
   { kind: 'ed25519' },
@@ -396,7 +400,7 @@ unsupported algorithm (`unsupported_algorithm`) or WebCrypto fails
 (`provider_failure`). To check a non-extractable private key, supply the
 public key separately and [verify the pair](#check-a-key-pair).
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
@@ -417,6 +421,8 @@ const publicKey = await derivePublicKey(privateKey);
 const derivedSpki = await exportSpkiPem(publicKey);
 const originalSpki = await keys.exportSpkiPem();
 
+console.log('Original public key', originalSpki);
+console.log('Derived public key', derivedSpki);
 console.log('SPKI matches', derivedSpki === originalSpki);
 ```
 
@@ -424,7 +430,7 @@ console.log('SPKI matches', derivedSpki === originalSpki);
 
 ### JWK
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
@@ -445,8 +451,8 @@ const keys = await generateKeyPair({
 const publicJwk = await exportPublicJwk(keys.publicKey);
 const privateJwk = await exportPrivateJwk(keys.privateKey);
 
-console.log('Key type', publicJwk.kty);
-console.log('Curve', publicJwk.crv);
+console.log('Public JWK', publicJwk);
+console.log('Private JWK', privateJwk);
 const samePoint = publicJwk.x === privateJwk.x && publicJwk.y === privateJwk.y;
 console.log('Same public point', samePoint);
 console.log('Public JWK has d', 'd' in publicJwk);
@@ -545,7 +551,7 @@ curve still needs the explicit `{ kind: 'ecdsa', curve }`.
 
 ### Encrypted PKCS#8
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { generateKeyPair } from 'micro509';
@@ -564,7 +570,9 @@ const pem = await exportEncryptedPkcs8Pem(keys.privateKey, {
   password: 'password',
 });
 
-// Import with the same password — returns a Result
+console.log('Encrypted PKCS#8', pem);
+
+// Import with the same password.
 const result = await importEncryptedPkcs8Pem(pem, 'password', {
   kind: 'ecdsa',
   curve: 'P-256',
@@ -702,10 +710,11 @@ fault. Encryption checks the plaintext length before calling WebCrypto.
 Only a message that exceeds the key's capacity gives `message_too_long`.
 The `OrThrow` variants carry these codes on a `ResultError`.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
+import { toHex } from 'micro509/der';
 import { decryptRsaOaep, encryptRsaOaep } from 'micro509/keys';
 
 const keys = await generateKeyPair({
@@ -721,6 +730,7 @@ const message = encoder.encode('session key');
 
 const encryption = await encryptRsaOaep(keys.publicKey, message, { label });
 const ciphertext = unwrap(encryption);
+console.log('Ciphertext bound to context-v1', toHex(ciphertext));
 
 // The recipient supplies the same label to recover the message.
 const decryption = await decryptRsaOaep(keys.privateKey, ciphertext, { label });

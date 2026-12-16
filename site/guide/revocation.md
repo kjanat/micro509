@@ -75,7 +75,7 @@ encoding, or a list mixing a directory name with a URI, cannot authorize the CRL
 
 ### Parse and validate a CRL
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { createSelfSignedCertificate } from 'micro509';
@@ -84,6 +84,7 @@ import {
   isCertificateRevoked,
   validateCertificateRevocationList,
 } from 'micro509/revocation';
+import { toHex } from 'micro509/der';
 
 const ca = await createSelfSignedCertificate({
   subject: { commonName: 'My CA' },
@@ -118,6 +119,7 @@ if (!validationResult.ok) {
   const parsed = validationResult.value;
   const entry = parsed.revokedCertificates[0];
   console.log('Signature algorithm', parsed.signatureAlgorithmName);
+  console.log('CRL signature', toHex(parsed.signatureValue));
   console.log('Revoked serial', entry?.serialNumberHex);
   console.log('Reason', entry?.reasonCode);
 

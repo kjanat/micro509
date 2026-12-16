@@ -424,7 +424,7 @@ A difference in the key or its encoded algorithm identifier returns `false`.
 For example, a parameterized PSS SPKI differs from a generic RSA SPKI even
 when they contain the same modulus and exponent.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import {
@@ -438,6 +438,9 @@ const { certificate, keyPair } = await createSelfSignedCertificate({
   algorithm: { kind: 'ecdsa', curve: 'P-256' },
 });
 
+// The certificate contains the public key for the original pair.
+const originalSpki = await keyPair.exportSpkiPem();
+console.log('Original public key', originalSpki);
 const matches = await certificateMatchesPrivateKey(
   certificate.pem,
   keyPair.privateKey,
@@ -446,6 +449,8 @@ console.log('Original key', matches);
 
 // The algorithm and curve match, but the public point differs.
 const other = await generateKeyPair({ kind: 'ecdsa', curve: 'P-256' });
+const otherSpki = await other.exportSpkiPem();
+console.log('Other public key', otherSpki);
 const otherMatches = await certificateMatchesPrivateKey(
   certificate.pem,
   other.privateKey,
@@ -471,7 +476,7 @@ Success carries `undefined`. A different algorithm identifier yields
 
 Certificate decoding errors also have [typed codes](../reference/errors.md#matchcertificateprivatekeyerrorcode).
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import {
@@ -490,6 +495,7 @@ const rsa = await generateKeyPair({
   kind: 'rsa',
   modulusLength: 2048,
 });
+console.log('ECDSA certificate', certificate.pem);
 const result = await matchCertificatePrivateKey(
   certificate.pem,
   rsa.privateKey,
@@ -510,7 +516,7 @@ together. It does not compare encodings or establish trust in the certificate.
 An ordinary RSA SPKI omits the scheme and hash. Supply the parameters bound
 to the private key, independently of the issuer's signature algorithm.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import {
@@ -549,6 +555,7 @@ unwrap(pairCheck);
 
 // Wrapping adds export methods. The private key remains non-extractable.
 const checkedPair = wrapKeyPair(publicKey, privateKey);
+console.log('Checked certificate serial', parsed.serialNumberHex);
 console.log('Checked subject', parsed.subject.values.commonName);
 console.log('Private key extractable', checkedPair.privateKey.extractable);
 ```
@@ -557,7 +564,7 @@ console.log('Private key extractable', checkedPair.privateKey.extractable);
 
 ## Parse a CSR
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import {
@@ -567,6 +574,7 @@ import {
   subjectAltNameToString,
   unwrap,
 } from 'micro509';
+import { toHex } from 'micro509/der';
 
 // The request asks the issuer to include a DNS name in the certificate.
 const keyPair = await generateKeyPair({ kind: 'ed25519' });
@@ -586,7 +594,7 @@ const sans = (parsed.subjectAltNames ?? []).map((name) =>
 console.log('Subject', parsed.subject.values.commonName);
 console.log('Signature algorithm', parsed.signatureAlgorithmName);
 console.log('Requested names', sans.join(', '));
-console.log('Signature length in bytes', parsed.signatureValue.byteLength);
+console.log('Request signature', toHex(parsed.signatureValue));
 ```
 
 </LiveCode>

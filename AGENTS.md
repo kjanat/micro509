@@ -33,9 +33,13 @@ PRERELEASE. NO DOWNSTREAM USERS.
   format, run the code or compare results.
 - Tie warnings to a specific risk, its consequence and the action a reader
   can take.
-- Mark stable LiveCode output with `data-output="deterministic"`. Never add
-  random inputs, fingerprints or byte fragments just to vary the output.
-  Show actual parsed fields when explaining a format.
+- Make every LiveCode rerun visibly different. Print a meaningful value
+  produced by that run, such as a generated key, signature, nonce, serial
+  number or ciphertext, alongside the result. A constant success flag, length
+  or error code alone hides the work the example did.
+- Reserve `data-output="deterministic"` for examples that must reproduce
+  fixed external fixtures or published vectors. If an example generates data,
+  show it. Run the example twice and compare the actual console output.
 - Keep tables scannable. Link to configuration or use a Markdown footnote for
   details that would widen a row. Check the rendered result on narrow screens.
 - Run the examples and read their output. Check that the normal case works

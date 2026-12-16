@@ -39,6 +39,11 @@ site/
   keys. Keep the SSH, JOSE and PKCS guides aligned with `reference/errors.md`.
 - Keep runnable examples in short, commented steps. Show the key role and
   explain why an operation is necessary before unwrapping its result.
+- Follow the [documentation rules](../AGENTS.md#write-documentation-for-the-reader).
+  Print the generated data so the reader can see what changed on each run.
+  Use `data-output="deterministic"` only for fixed reference material.
+- Preserve the line breaks in LiveCode output. Let long lines scroll
+  horizontally inside the output panel without wrapping.
 - Record ML-DSA support per operation in `reference/runtimes.md`. Check
   Workers with and without `webcrypto_modern_algorithms` via `smoke:workerd`.
 

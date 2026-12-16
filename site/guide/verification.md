@@ -248,7 +248,7 @@ Four built-in validation profiles. `serverAuth`,
 `validateForCa` wrappers; code signing has its own
 `validateForCodeSigning` profile:
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import {
@@ -336,7 +336,9 @@ for (const [purpose, result] of [
   ['Intermediate CA', caCheck],
 ] as const) {
   if (!result.ok) throw new Error(result.code);
-  console.log(purpose, result.value.leaf.subject.values.commonName);
+  const verified = result.value.leaf;
+  console.log(purpose, verified.subject.values.commonName);
+  console.log('Certificate serial', verified.serialNumberHex);
 }
 ```
 
@@ -344,7 +346,7 @@ for (const [purpose, result] of [
 
 ## Service identity matching
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import {
@@ -376,6 +378,7 @@ const sans = (parsed.subjectAltNames ?? [])
   .join(', ');
 
 if (result.ok) {
+  console.log('Certificate serial', parsed.serialNumberHex);
   console.log('Matched DNS name', hostname);
   console.log('Certificate names', sans);
 } else {
@@ -493,7 +496,7 @@ Every other error-code union in the library is tabled in the
 
 ## CSR verification
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import {
@@ -502,6 +505,7 @@ import {
   subjectAltNameToString,
   verifyCertificateSigningRequest,
 } from 'micro509';
+import { toHex } from 'micro509/der';
 
 // Sign the request with the private key for the public key in the CSR.
 const keyPair = await generateKeyPair({ kind: 'ed25519' });
@@ -522,6 +526,7 @@ if (result.ok) {
     .join(', ');
   console.log('Verified subject', result.value.subject.values.commonName);
   console.log('Signature algorithm', result.value.signatureAlgorithmName);
+  console.log('Verified signature', toHex(result.value.signatureValue));
   console.log('Requested names', sans);
 } else {
   console.log('CSR invalid', result.code);
@@ -537,7 +542,7 @@ S256, hash the ASCII **verifier string**, not the original random bytes.
 Generate state and verifier independently. Each `randomBytes` call accepts an
 integer from 1 through 65,536 and fails if secure randomness is unavailable.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { randomBytes, sha256 } from 'micro509/crypto';
@@ -545,14 +550,24 @@ import { base64UrlEncode } from 'micro509/jose';
 
 const state = base64UrlEncode(randomBytes(32));
 const verifier = base64UrlEncode(randomBytes(32));
-const challenge = async (value: string) =>
-  base64UrlEncode(await sha256(new TextEncoder().encode(value)));
-const codeChallenge = await challenge(verifier);
-console.log(state.length, verifier.length, codeChallenge.length); // 43 43 43
 
-// RFC 7636 Appendix B
+async function challenge(verifier: string) {
+  const ascii = new TextEncoder().encode(verifier);
+  const digest = await sha256(ascii);
+  return base64UrlEncode(digest);
+}
+
+const codeChallenge = await challenge(verifier);
+console.log('OAuth state', state);
+console.log('PKCE verifier', verifier);
+console.log('S256 challenge', codeChallenge);
+
+// The verifier from RFC 7636 Appendix B always produces the published challenge.
 const example = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
-console.log(await challenge(example)); // E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+const reference = await challenge(example);
+const expected = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
+if (reference !== expected) throw new Error('RFC 7636 challenge mismatch');
+console.log('RFC 7636 challenge', reference);
 ```
 
 </LiveCode>
@@ -566,13 +581,18 @@ and the [Appendix B example](https://www.rfc-editor.org/rfc/rfc7636.html#appendi
 Import the shared secret once and reuse the non-extractable key. Verify
 the original body bytes **before** parsing JSON. The application handles
 the header format. This example uses
-[GitHub's webhook fixture](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries#testing-the-webhook-payload-validation).
+[GitHub's webhook fixture](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries#testing-the-webhook-payload-validation),
+then signs and verifies a fresh delivery with the same secret.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
-import { importHmacSha256Key, verifyHmacSha256 } from 'micro509/crypto';
-import { hexToBytes } from 'micro509/der';
+import {
+  importHmacSha256Key,
+  signHmacSha256,
+  verifyHmacSha256,
+} from 'micro509/crypto';
+import { hexToBytes, toHex } from 'micro509/der';
 import { unwrap } from 'micro509/result';
 
 const utf8 = new TextEncoder();
@@ -585,7 +605,19 @@ const header =
 if (!/^sha256=[0-9a-f]{64}$/.test(header)) throw new Error('Invalid header');
 const result = await verifyHmacSha256(key, body, hexToBytes(header.slice(7)));
 if (!result.ok) throw new Error(result.code);
-console.log('Authenticated');
+console.log('GitHub example authenticated');
+
+// Sign a new delivery and authenticate its exact bytes with the same key.
+const delivery = JSON.stringify({ deliveryId: crypto.randomUUID() });
+const bytes = utf8.encode(delivery);
+const signature = await signHmacSha256(key, bytes);
+const tag = unwrap(signature);
+console.log('Delivery body', delivery);
+console.log('X-Hub-Signature-256', 'sha256=' + toHex(tag));
+
+const verified = await verifyHmacSha256(key, bytes, tag);
+if (!verified.ok) throw new Error(verified.code);
+console.log('New delivery authenticated');
 ```
 
 </LiveCode>
@@ -604,7 +636,7 @@ returns the signature beside its `AlgorithmIdentifier` material;
 `verifySignature` checks it against the signer's SubjectPublicKeyInfo,
 retrying the alternate DER/raw ECDSA encoding when needed.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import {
@@ -660,7 +692,8 @@ console.log('Changed data verified', changed.valid);
 // those integers in a DER sequence.
 const raw = ecdsaSignatureDerToRaw(signed.signature, 'P-256');
 const der = ecdsaSignatureRawToDer(raw, 'P-256');
-console.log('Raw signature bytes', raw.length);
+console.log('Raw r and s', toHex(raw));
+console.log('DER signature', toHex(der));
 console.log('DER encoding restored', toHex(der) === toHex(signed.signature));
 ```
 
@@ -677,10 +710,11 @@ and `'raw'` for RSA or Ed25519.
 This example imports a public JWK once, then checks a signature and an altered
 message with the same non-extractable key.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { generateKeyPair } from 'micro509/keys';
+import { toHex } from 'micro509/der';
 import { signData, verifySignatureWithKey } from 'micro509/crypto';
 
 const keys = await generateKeyPair({ kind: 'rsa', modulusLength: 2048 });
@@ -714,6 +748,7 @@ const changed = await verifySignatureWithKey({
 if (!original.ok) throw new Error(original.reason);
 if (!changed.ok) throw new Error(changed.reason);
 
+console.log('Signature', toHex(signed.signature));
 console.log('Key extractable', publicKey.extractable);
 console.log('Original data verified', original.valid);
 console.log('Changed data verified', changed.valid);

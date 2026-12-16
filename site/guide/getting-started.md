@@ -189,7 +189,7 @@ if (!result.ok) {
 
 ### Verify a chain
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import {
@@ -234,6 +234,7 @@ const result = await verifyCertificateChain({
 if (!result.ok) throw new Error(result.code);
 
 const { leaf: verified, chain } = result.value;
+console.log('Verified serial number', verified.serialNumberHex);
 console.log('Verified host', verified.subject.values.commonName);
 console.log('Issuer', verified.issuer.values.commonName);
 console.log('Chain length', chain.length);
@@ -243,7 +244,7 @@ console.log('Chain length', chain.length);
 
 ### Reject a self-signed leaf
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { createSelfSignedCertificate, verifyCertificateChain } from 'micro509';
@@ -266,6 +267,7 @@ const accepted = await verifyCertificateChain({
   allowSelfSignedLeaf: true,
 });
 if (!accepted.ok) throw new Error(accepted.code);
+console.log('Accepted serial number', accepted.value.leaf.serialNumberHex);
 console.log('Accepted leaf', accepted.value.leaf.subject.values.commonName);
 ```
 
