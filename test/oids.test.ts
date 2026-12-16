@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, it } from 'bun:test';
 import { OIDS as internalOids } from '#micro509/internal/asn1/oids';
 import type { KnownOid, OidName } from '#micro509/oids';
 import * as registry from '#micro509/oids';
-import { registrySource } from '../scripts/generate-oids.bun.ts';
+import { registrySource } from '../scripts/oid-registry.ts';
 
 const { OIDS } = registry;
 
@@ -25,7 +25,7 @@ describe('micro509/oids', () => {
 		expect(OIDS.sha256).toBe('2.16.840.1.101.3.4.2.1');
 	});
 
-	it('matches oids.json (regenerate with bun scripts/generate-oids.bun.ts)', async () => {
+	it('matches oids.json', async () => {
 		const file = new URL('../src/internal/asn1/oid-values.ts', import.meta.url);
 		expect(await Bun.file(file).text()).toBe(registrySource());
 	});

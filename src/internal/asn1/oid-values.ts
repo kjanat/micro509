@@ -1,4 +1,4 @@
-// Generated from oids.json by bun scripts/generate-oids.bun.ts. Do not edit.
+// Generated from oids.json. Do not edit.
 /** Frozen registry of dotted-decimal object identifiers, indexed by name. */
 export const OIDS = {
 	userId: '0.9.2342.19200300.100.1.1',

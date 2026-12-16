@@ -9,6 +9,7 @@ import { defineConfig } from 'tsdown';
 import jsr from '#jsr' with { type: 'json' };
 import pkg from '#pkg' with { type: 'json' };
 import fmtCfg from './.dprint.json' with { type: 'json' };
+import { syncOidRegistry } from './scripts/oid-registry.ts';
 
 const fmt = createContext({ useTabs: true, indentWidth: 2, lineWidth: 100, newLineKind: 'lf' });
 fmt.addPlugin(getFmtBiome(), fmtCfg.biome);
@@ -62,7 +63,16 @@ export default defineConfig((options) => [
 		unused: 'ci-only',
 		failOnWarn: 'ci-only',
 		exports,
-		watch: options.watch ? ['src/**/*.ts'] : false,
+		plugins: [
+			{
+				name: 'oid-registry',
+				buildStart() {
+					this.addWatchFile(join(import.meta.dirname, 'src/internal/asn1/oids.json'));
+					syncOidRegistry();
+				},
+			},
+		],
+		watch: options.watch ? ['src/**/*.ts', 'src/internal/asn1/oids.json'] : false,
 		...(options.watch
 			? {}
 			: {
