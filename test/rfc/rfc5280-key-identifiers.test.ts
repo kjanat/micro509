@@ -93,7 +93,6 @@ async function caWithSubjectKeyIdentifier(keyIdentifier: Uint8Array | undefined)
 async function leafOf(issuer: Awaited<ReturnType<typeof caWithSubjectKeyIdentifier>>) {
 	const leafKeys = await generateKeyPair();
 	const leaf = await createCertificate({
-		issuer: { commonName: 'Key Identifier CA' },
 		subject: { commonName: 'key-identifier-leaf.example' },
 		publicKey: leafKeys.publicKey,
 		signerPrivateKey: issuer.keyPair.privateKey,

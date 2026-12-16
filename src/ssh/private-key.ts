@@ -6,10 +6,10 @@ import { ED25519 } from '#micro509/internal/crypto/safe-curves';
 import { getCrypto } from '#micro509/internal/crypto/webcrypto';
 import { bytesEqual } from '#micro509/internal/shared/bytes';
 import { exportPrivateJwk } from '#micro509/keys/jwk';
+import { verifyKeyPair } from '#micro509/keys/pair';
 import { pemDecodeOrThrow, pemEncode } from '#micro509/pem/pem';
 import { unwrap } from '#micro509/result/result';
 import {
-	assertKeyPairConsistent,
 	importPrivateMaterial,
 	importPublicMaterial,
 	jwkBytes,
@@ -205,7 +205,7 @@ async function decodePrivateBinary(
 	}
 	const publicKey = await importPublicMaterial(envelope, options);
 	const privateKey = await importPrivateMaterial(privateMaterial, envelope, options);
-	await assertKeyPairConsistent(privateKey, publicKey, envelope, options);
+	unwrap(await verifyKeyPair(publicKey, privateKey));
 	return {
 		keyType: keyTypeOf(envelope),
 		algorithm: algorithmOf(envelope),

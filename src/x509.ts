@@ -20,9 +20,9 @@ export {
 	parseIpAddressToBytes,
 } from '#micro509/internal/shared/ip';
 export type {
-	CertificateIssuerSource,
 	CertificateMaterial,
 	CreateCertificateErrorCode,
+	CreateCertificateFromIssuerInput,
 	CreateCertificateInput,
 	CreateSelfSignedCertificateBase,
 	CreateSelfSignedCertificateInput,
@@ -82,6 +82,7 @@ export {
 	parseBasicConstraints as decodeBasicConstraints,
 	parseNameConstraints as decodeNameConstraints,
 } from '#micro509/x509/extensions/constraints';
+export { EXTENSION_CRITICALITY } from '#micro509/x509/extensions/criticality';
 export {
 	decodeExtension,
 	decodeExtensionMap,
@@ -216,5 +217,14 @@ export type {
 	SubjectAltName,
 } from '#micro509/x509/names/model';
 export { parseDistinguishedNameDer } from '#micro509/x509/names/read';
-export { GENERAL_NAME_TYPE_BY_TAG } from '#micro509/x509/names/tags';
+export type {
+	GeneralNameTagNumber,
+	GeneralNameType,
+	GeneralNameWireTag,
+} from '#micro509/x509/names/tags';
+export {
+	GENERAL_NAME_TAGS,
+	generalNameTypeByTagNumber,
+	generalNameTypeByWireTag,
+} from '#micro509/x509/names/tags';
 export { parseCertificateFromSource, parseCertificatesFromSource } from '#micro509/x509/source';

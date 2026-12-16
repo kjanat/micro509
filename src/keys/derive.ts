@@ -3,6 +3,13 @@
 import { RSA_ALGORITHMS } from '#micro509/internal/crypto/rsa';
 import { getCrypto } from '#micro509/internal/crypto/webcrypto';
 
+import { exportSpkiDer } from '#micro509/keys/spki';
+
+/** Project a private key to the provider's canonical public SPKI encoding. */
+export async function deriveSpkiDer(privateKey: CryptoKey): Promise<Uint8Array> {
+	return exportSpkiDer(await derivePublicKey(privateKey));
+}
+
 /**
  * Derive the matching public key from an imported (or generated) private key.
  *
@@ -16,7 +23,9 @@ import { getCrypto } from '#micro509/internal/crypto/webcrypto';
  * private key is on disk).
  *
  * Supports RSA (`n`/`e`), ECDSA (`x`/`y`), and Ed25519 (`x`). The derived key
- * inherits the private key's algorithm parameters (hash, curve).
+ * inherits the private key's algorithm parameters (hash, curve). When the
+ * private key cannot be exported, supply a public key to {@linkcode verifyKeyPair}
+ * to test the pair without deriving a key.
  *
  * @param privateKey - An extractable private `CryptoKey`
  * @returns Extractable public `CryptoKey` with `verify` (RSA-OAEP: `encrypt`) usage

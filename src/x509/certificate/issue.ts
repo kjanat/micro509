@@ -78,27 +78,12 @@ export interface ValidityInput {
 	readonly days?: number;
 }
 
-/**
- * Supply an explicit issuer name, an issuer certificate, or both. An explicit
- * name takes precedence. The certificate still supplies the authority key
- * identifier (RFC 5280 §4.2.1.1).
- */
-export type CertificateIssuerSource =
-	| {
-			/** Issuer distinguished name. */
-			readonly issuer: NameInput;
-			/** Optional source of the authority key identifier. */
-			readonly issuerCertificate?: string | Uint8Array | ParsedCertificate;
-	  }
-	| {
-			/** Omit to copy the certificate's subject DER exactly. */
-			readonly issuer?: never;
-			/** Source of both the issuer name and the authority key identifier. */
-			readonly issuerCertificate: string | Uint8Array | ParsedCertificate;
-	  };
-
-/** Input for {@linkcode createCertificate}. Supply at least one of issuer or issuerCertificate. */
-export type CreateCertificateInput = CertificateIssuerSource & {
+/** Input for {@linkcode createCertificate} with an explicit issuer distinguished name. */
+export interface CreateCertificateInput {
+	/**
+	 * Issuer distinguished name.
+	 */
+	readonly issuer: NameInput;
 	/**
 	 * Subject distinguished name.
 	 */
@@ -111,6 +96,13 @@ export type CreateCertificateInput = CertificateIssuerSource & {
 	 * Private key used to sign the certificate.
 	 */
 	readonly signerPrivateKey: CryptoKey;
+	/**
+	 * Certificate of the issuer. Its subject key identifier becomes the
+	 * authority key identifier (RFC 5280 §4.2.1.1, §4.2.1.2). An issuer
+	 * certificate without one yields a key identifier derived from its public
+	 * key. Omit it to leave the authority key identifier out.
+	 */
+	readonly issuerCertificate?: string | Uint8Array | ParsedCertificate;
 	/**
 	 * Validity window configuration.
 	 */
@@ -133,7 +125,16 @@ export type CreateCertificateInput = CertificateIssuerSource & {
 	 * key.
 	 */
 	readonly signature?: SignatureProfileInput;
-};
+}
+
+/** Omit the issuer name to copy the certificate's subject DER exactly. */
+export interface CreateCertificateFromIssuerInput
+	extends Omit<CreateCertificateInput, 'issuer' | 'issuerCertificate'> {
+	/** An explicit name selects {@linkcode CreateCertificateInput} instead. */
+	readonly issuer?: never;
+	/** Certificate supplying both the issuer name and authority key identifier. */
+	readonly issuerCertificate: NonNullable<CreateCertificateInput['issuerCertificate']>;
+}
 
 /**
  * Input for {@linkcode createSelfSignedCertificate}.
@@ -288,7 +289,9 @@ export async function createSelfSignedCertificate(
  * @param input Issuer, subject, key, validity, and extension settings.
  * @returns The encoded certificate material.
  */
-export function createCertificate(input: CreateCertificateInput): Promise<CertificateMaterial> {
+export function createCertificate(
+	input: CreateCertificateInput | CreateCertificateFromIssuerInput,
+): Promise<CertificateMaterial> {
 	return issueCertificate(input, 'issuer');
 }
 
@@ -298,7 +301,7 @@ export function createCertificate(input: CreateCertificateInput): Promise<Certif
  * `'subject'` (RFC 5280 §4.2.1.1).
  */
 async function issueCertificate(
-	input: CreateCertificateInput,
+	input: CreateCertificateInput | CreateCertificateFromIssuerInput,
 	authority: 'issuer' | 'subject',
 ): Promise<CertificateMaterial> {
 	const subjectPublicKeyInfo = await exportSpkiDer(input.publicKey);

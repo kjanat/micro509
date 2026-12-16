@@ -18,17 +18,13 @@ import {
 	verifyCertificateChain,
 } from '#micro509';
 import { toHex } from '#micro509/internal/asn1/asn1';
-import { readElement, sequence } from '#micro509/internal/asn1/der';
+import { readElement } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
 import { encodeRsaPssParameters, rsaPssParametersForHash } from '#micro509/internal/crypto/rsa-pss';
-import {
-	encodeAlternativeNames,
-	encodeName,
-	encodeRelativeDistinguishedName,
-} from '#micro509/x509';
+import { encodeAlternativeNames, encodeName } from '#micro509/x509';
 import { expectRejectedErrorCode } from '#test/helpers/assertions';
 import { encodeUncheckedCrlDistributionPoints } from '#test/helpers/crl';
-import { childrenOf, decodeObjectIdentifier, hasExtensionOid } from '#test/helpers/der';
+import { childrenOf, decodeObjectIdentifier, hasExtensionOid, hexToBytes } from '#test/helpers/der';
 import {
 	createCertificateWithRawExtensions,
 	createCsrWithRawExtensions,
@@ -55,14 +51,11 @@ describe('certificate', () => {
 				subject: { commonName: 'CA' },
 				extensions: { basicConstraints: { ca: true }, keyUsage: ['keyCertSign'] },
 			});
-			const name = sequence([
-				encodeRelativeDistinguishedName([{ type: 'organizationalUnit', value: 'First' }]),
-				encodeRelativeDistinguishedName([
-					{ type: 'commonName', value: 'Example CA' },
-					{ type: 'organization', value: 'Example' },
-				]),
-				encodeRelativeDistinguishedName([{ type: 'organizationalUnit', value: 'Second' }]),
-			]);
+			// PrintableString OU=First, UTF8String O=Example + PrintableString CN=Example CA,
+			// then UTF8String OU=Second. Reconstructing from a name map loses all three distinctions.
+			const name = hexToBytes(
+				'3046310e300c060355040b130546697273743123300e060355040a0c074578616d706c6530110603550403130a4578616d706c65204341310f300d060355040b0c065365636f6e64',
+			);
 			const der = await reissueSelfSignedCertificateWithName(
 				ca.certificate.der,
 				ca.keyPair.privateKey,

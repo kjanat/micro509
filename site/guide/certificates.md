@@ -56,7 +56,13 @@ parseNameFieldAlias('stateOrProvinceName'); // 'state'
 Omit `issuer` to copy the exact subject DER of a PEM, DER or parsed
 `issuerCertificate`, including repeated attributes and multi-valued RDNs.
 An explicit name overrides the issuer DN. The certificate still supplies
-the authority key identifier.
+the authority key identifier. If the certificate lacks a subject key
+identifier, the builder derives it from the issuer's public key.
+
+For an explicit issuer, `CreateCertificateInput` remains an interface with
+a required `issuer: NameInput`. Use `CreateCertificateFromIssuerInput`
+when the certificate supplies the entire name. The copied bytes preserve
+the original string encodings and RDN order.
 
 <LiveCode>
 
@@ -347,8 +353,8 @@ A parsed certificate (or CSR) exposes its SubjectPublicKeyInfo as raw DER plus
 algorithm OIDs. `getSubjectPublicKey` turns that into a usable WebCrypto
 `CryptoKey` directly — the algorithm, and for EC keys the curve, is inferred
 from the SPKI itself, so there is no OID mapping to hand-roll. The returned
-key is extractable with `verify` usage, ready for `exportSpkiPem`/
-`exportSpkiDer` or signature checks.
+key is extractable with `verify` usage by default. Import RSA-OAEP explicitly
+for `encrypt` usage.
 
 <LiveCode>
 
@@ -415,15 +421,12 @@ SHA-1:   ${sha1.colonHex}`);
 
 ## Match a certificate to a private key
 
-Before a key-intake or issuance endpoint trusts an uploaded private key, it has
-to confirm the key actually belongs to the certificate it arrived with.
-`certificateMatchesPrivateKey` is that check: it derives the public half of the
-private key, exports it as SubjectPublicKeyInfo DER, and byte-compares it
-against the certificate's own SPKI — the canonical, algorithm-agnostic way to
-prove ownership. It returns a plain `boolean`, and a key of a different type (or
-a different key of the same type) simply produces different SPKI and returns
-`false`. The certificate argument accepts a PEM string, DER bytes, or an
-already-parsed certificate.
+Use `certificateMatchesPrivateKey` for an exact comparison. It derives the
+public half of an extractable private key and compares its exported SPKI DER
+with the certificate's SPKI. It accepts PEM, DER or a parsed certificate.
+A difference in the key or its encoded algorithm identifier returns `false`.
+For example, a parameterized PSS SPKI differs from a generic RSA SPKI even
+when they contain the same modulus and exponent.
 
 <LiveCode>
 
@@ -443,7 +446,7 @@ const { certificate, keyPair } = await createSelfSignedCertificate({
 const { colonHex } = await certificateFingerprint(certificate.pem);
 console.log(`certificate:  ${colonHex.slice(0, 47)}…`);
 
-// The key that issued the certificate matches...
+// The subject key of this self-signed certificate matches.
 console.log(
   `own key:      ${await certificateMatchesPrivateKey(certificate.pem, keyPair.privateKey)}`,
 );
@@ -460,12 +463,11 @@ console.log(
 
 </LiveCode>
 
-When you need the *reason* a match failed rather than a bare `false` — or a typed
-failure instead of a thrown error on untrusted input — reach for
-`matchCertificatePrivateKey`, the `Result`-returning companion. It succeeds
-(`ok: true`) on a match, or fails with a code of `key_mismatch` (right algorithm,
-wrong key), `key_type_mismatch` (wrong algorithm), `malformed_certificate`, or
-`unsupported_private_key`:
+Use `matchCertificatePrivateKey` for the same comparison with typed failures.
+Success carries `undefined`. A different algorithm identifier yields
+`key_type_mismatch`, a different key under the same algorithm yields
+`key_mismatch`, and a non-extractable key yields `unsupported_private_key`.
+Certificate decoding errors also have [typed codes](../reference/errors.md#matchcertificateprivatekeyerrorcode).
 
 <LiveCode>
 
@@ -496,6 +498,55 @@ console.log(
   result.ok ? 'match' : result.code,
   `(certificate ${hex.slice(0, 40)}…)`,
 );
+```
+
+</LiveCode>
+
+## Check a non-extractable private key
+
+Import the certificate's public key with `getSubjectPublicKey`, then use
+`verifyKeyPair` to check a fresh challenge. This tests that the handles work
+together. It does not compare encodings or establish trust in the certificate.
+An ordinary RSA SPKI omits the scheme and hash. Supply the parameters bound
+to the private key, independently of the issuer's signature algorithm.
+
+<LiveCode>
+
+```ts
+import {
+  certificateFingerprint,
+  createSelfSignedCertificate,
+  getSubjectPublicKey,
+  parseCertificateDer,
+  unwrap,
+} from 'micro509';
+import {
+  importPrivateKeyPemOrThrow,
+  verifyKeyPair,
+  wrapKeyPair,
+} from 'micro509/keys';
+
+const algorithm = { kind: 'rsa', scheme: 'pss', hash: 'SHA-384' } as const;
+const { certificate, keyPair } = await createSelfSignedCertificate({
+  subject: { commonName: 'pair.example' },
+  algorithm,
+  signature: { kind: 'rsa-pss' },
+});
+// Simulate a key imported into a store that disallows later export.
+const privateKey = await importPrivateKeyPemOrThrow(
+  await keyPair.exportPkcs8Pem(),
+  algorithm,
+  { extractable: false },
+);
+const parsed = unwrap(parseCertificateDer(certificate.der));
+const publicKey = unwrap(await getSubjectPublicKey(parsed, algorithm));
+unwrap(await verifyKeyPair(publicKey, privateKey));
+const checkedPair = wrapKeyPair(publicKey, privateKey);
+console.log(
+  'Checked certificate',
+  (await certificateFingerprint(certificate.der)).colonHex,
+);
+console.log('Private key extractable', checkedPair.privateKey.extractable); // false
 ```
 
 </LiveCode>

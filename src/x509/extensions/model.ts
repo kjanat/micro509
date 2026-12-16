@@ -4,6 +4,7 @@
  * @module
  */
 
+import type { EXTENSION_CRITICALITY } from '#micro509/x509/extensions/criticality';
 import type {
 	GeneralName,
 	ParsedRelativeDistinguishedName,
@@ -60,6 +61,12 @@ export type MutableKnownParsedExtensionAccumulator = {
 	-readonly [Key in keyof KnownParsedExtensionAccumulator]: KnownParsedExtensionAccumulator[Key];
 };
 
+/** Fixed criticality or a default callers may override. */
+export type ExtensionCriticality =
+	| { readonly kind: 'required' }
+	| { readonly kind: 'forbidden' }
+	| { readonly kind: 'configurable'; readonly default: boolean; readonly customOnly?: true };
+
 /**
  * Full lifecycle definition for a known X.509 extension: decode, encode,
  * and apply-to-accumulator during parsing.
@@ -72,6 +79,10 @@ export interface ExtensionDefinition<TParsed, TInput = TParsed> {
 	readonly oid: string;
 	/** Contexts where this extension is valid (`'certificate'`, `'csr'`, or both). */
 	readonly contexts: readonly ExtensionRegistryContext[];
+	/** Registry field used for typed criticality overrides. */
+	readonly field: keyof KnownParsedExtensionAccumulator;
+	/** Certificate and CSR builders enforce this policy for typed and raw values. */
+	readonly criticality: ExtensionCriticality;
 	/** Whether the extension is marked critical by default when encoding. */
 	readonly defaultCritical: boolean;
 	/** When true, the extension is computed by the builder (e.g. SKI, AKI) rather than user-supplied. */
@@ -433,14 +444,14 @@ export interface InhibitAnyPolicy {
  * by the builder.
  */
 export interface CertificateExtensionsInput {
-	/** Override criticality for the listed extensions when present. */
+	/** Override defaults for configurable typed extensions. Certificate profile rules still apply. */
 	readonly critical?: {
-		/** Defaults to true. */
-		readonly keyUsage?: boolean;
-		/** Defaults to false. */
-		readonly extendedKeyUsage?: boolean;
-		/** Defaults to false. Certificates with an empty subject require true. */
-		readonly subjectAltNames?: boolean;
+		readonly [Field in keyof typeof EXTENSION_CRITICALITY as (typeof EXTENSION_CRITICALITY)[Field] extends {
+			readonly kind: 'configurable';
+			readonly customOnly?: never;
+		}
+			? Field
+			: never]?: boolean;
 	};
 	/** Subject Alternative Names (dns, ip, email, uri, srv, directoryName). */
 	readonly subjectAltNames?: readonly SubjectAltName[];

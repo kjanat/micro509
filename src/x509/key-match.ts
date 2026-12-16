@@ -7,11 +7,11 @@
 import { requireElement } from '#micro509/internal/asn1/asn1';
 import { DECODE_REFUSAL_CODES, decodeRefusalOf } from '#micro509/internal/asn1/decode-refusal';
 import { spkiAlgorithm } from '#micro509/internal/asn1/spki';
-import { optionalBytesEqual } from '#micro509/internal/shared/bytes';
+import { bytesEqual } from '#micro509/internal/shared/bytes';
 import type { PublicKeyImportInput } from '#micro509/keys/algorithms';
-import { derivePublicKey } from '#micro509/keys/derive';
+import { deriveSpkiDer } from '#micro509/keys/derive';
 import type { ImportKeyResult } from '#micro509/keys/import';
-import { exportSpkiDer, importSpkiDer, importSpkiDerOrThrow } from '#micro509/keys/spki';
+import { importSpkiDer, importSpkiDerOrThrow } from '#micro509/keys/spki';
 import type { DecodeRefusalCode, ErrorResult, Micro509Error } from '#micro509/result/result';
 import { failureResult, rethrowIfInvariant, successResult } from '#micro509/result/result';
 import type { ParsedCertificate } from '#micro509/x509/certificate/model';
@@ -34,7 +34,7 @@ import { parseCertificateFromSource } from '#micro509/x509/source';
  *
  * @param parsed Parsed certificate or CSR whose subject public key to import.
  * @param algorithm Optional expected algorithm; must match the key contents when given.
- * @returns Extractable `CryptoKey` with `verify` usage.
+ * @returns Extractable `CryptoKey` with `verify` usage or `encrypt` for RSA-OAEP.
  *
  * @throws {Error} If the SubjectPublicKeyInfo is malformed, encodes an
  * unsupported algorithm, or doesn't match `algorithm`
@@ -56,6 +56,9 @@ export function getSubjectPublicKeyOrThrow<TMap extends ExtensionDecoderMap = Re
 
 /**
  * Import the subject public key of a parsed certificate or CSR as a WebCrypto `CryptoKey`.
+ *
+ * For an operational check, pass the returned key and the private key to
+ * `verifyKeyPair`. Choose the private key's scheme and digest for RSA.
  *
  * @see `getSubjectPublicKeyOrThrow` for the throwing variant
  */
@@ -83,7 +86,7 @@ function subjectPublicKeyInfoAlgorithmDer(subjectPublicKeyInfoDer: Uint8Array): 
  * how it relates to a certificate's SubjectPublicKeyInfo. Single source of truth
  * for {@linkcode certificateMatchesPrivateKey} and {@linkcode matchCertificatePrivateKey}.
  *
- * Equal SPKI bytes mean the key owns the certificate. When they differ, the
+ * Equal SPKI bytes establish an exact encoding match. When they differ, the
  * AlgorithmIdentifier portions decide whether it is a same-algorithm key
  * mismatch or a cross-algorithm (`key_type_mismatch`) one.
  */
@@ -91,11 +94,11 @@ async function compareCertificateToPrivateKey(
 	subjectPublicKeyInfoDer: Uint8Array,
 	privateKey: CryptoKey,
 ): Promise<CertificatePrivateKeyComparison> {
-	const derivedSpki = await exportSpkiDer(await derivePublicKey(privateKey));
-	if (optionalBytesEqual(derivedSpki, subjectPublicKeyInfoDer)) {
+	const derivedSpki = await deriveSpkiDer(privateKey);
+	if (bytesEqual(derivedSpki, subjectPublicKeyInfoDer)) {
 		return 'match';
 	}
-	const sameAlgorithm = optionalBytesEqual(
+	const sameAlgorithm = bytesEqual(
 		subjectPublicKeyInfoAlgorithmDer(derivedSpki),
 		subjectPublicKeyInfoAlgorithmDer(subjectPublicKeyInfoDer),
 	);
@@ -105,13 +108,10 @@ async function compareCertificateToPrivateKey(
 /**
  * Check whether a certificate's subject public key belongs to a private key.
  *
- * Confirming that an uploaded private key actually matches the certificate it
- * was submitted with is the first thing a key-intake or issuance endpoint must
- * do. This derives the public half of `privateKey`, exports it as
- * SubjectPublicKeyInfo DER, and compares those bytes against the certificate's
- * own SubjectPublicKeyInfo — the canonical, algorithm-agnostic way to test key
- * ownership. (Comparing JWKs field by field, or signing a probe and verifying
- * it, are both more fragile.)
+ * Compares the exact SubjectPublicKeyInfo DER against the public half derived
+ * from an extractable private key. This checks the encoding without exercising
+ * the key. To check a non-extractable key, import the certificate's public key
+ * with {@linkcode getSubjectPublicKey} and call `verifyKeyPair` from `micro509/keys`.
  *
  * A private key of a different type — e.g. an ECDSA key against an RSA
  * certificate — simply produces different SPKI DER and returns `false`, so
@@ -202,7 +202,7 @@ export type MatchCertificatePrivateKeyResult =
  * input), this surfaces the expected failures a key-intake or issuance endpoint
  * meets on untrusted input as typed codes rather than exceptions — matching the
  * house rule of returning `Result` for expected failures and throwing only for
- * invariants. `ok: true` means the key owns the certificate; a failure carries
+ * invariants. `ok: true` means the SPKI encodings match. A failure carries
  * one of:
  *
  * - `malformed_certificate` — `certificate` could not be parsed.

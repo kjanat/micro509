@@ -18,13 +18,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Certificate and CSR builders accept `extensions.critical` overrides for
-  key usage, extended key usage and subject alternative names.
-- `createCertificate` can copy the issuer name from `issuerCertificate`,
-  preserving the original DER when you omit `issuer`.
+- Certificate and CSR builders accept `extensions.critical` for key usage,
+  extended key usage, subject alternative names, basic constraints,
+  certificate policies, policy mappings and CRL distribution points.
+- `createCertificate` accepts `CreateCertificateFromIssuerInput` to copy an
+  issuer certificate's exact subject DER. `CreateCertificateInput` still
+  requires an explicit issuer.
 - `micro509/x509` exports `parseNameFieldAlias`, `encodeAlternativeNames`,
-  `GENERAL_NAME_TYPE_BY_TAG`, `KEY_USAGES` and `KNOWN_EXTENDED_KEY_USAGES`.
-- `micro509/keys` exports `verifyKeyPair`, `normalizeRsaHash` and `rebindRsaHash`.
+  `GENERAL_NAME_TAGS`, `generalNameTypeByTagNumber`, `generalNameTypeByWireTag`,
+  `EXTENSION_CRITICALITY`, `KEY_USAGES` and
+  `KNOWN_EXTENDED_KEY_USAGES`.
+- `micro509/keys` exports `verifyKeyPair` for operational checks including
+  non-extractable keys, and `rebindRsaHash` for PKCS#1 v1.5, PSS and OAEP.
+  `micro509/crypto` exports `normalizeSha2Digest`.
 - `micro509/keys` exports `wrapKeyPair(publicKey, privateKey)` so you can use
   an existing WebCrypto key pair with `createSelfSignedCertificate`.
 - The npm package exports the OID registration tree as `micro509/oids.json`.

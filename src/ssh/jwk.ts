@@ -1,9 +1,7 @@
 /** Bridge decoded SSH key material to WebCrypto using JWK. @module */
 
 import { PRIME_EC_CURVES, primeEcByName } from '#micro509/internal/crypto/prime-ec';
-import { RSA_ALGORITHMS } from '#micro509/internal/crypto/rsa';
 import { ED25519 } from '#micro509/internal/crypto/safe-curves';
-import { getCrypto } from '#micro509/internal/crypto/webcrypto';
 import { base64Decode } from '#micro509/internal/shared/base64';
 import { base64UrlEncode } from '#micro509/internal/shared/base64url';
 import type {
@@ -93,24 +91,6 @@ function importInputFor(
 	}
 }
 
-function signParams(
-	material: SshPublicMaterial,
-	options: ResolvedImportOptions,
-): AlgorithmIdentifier | RsaPssParams | EcdsaParams {
-	switch (material.kind) {
-		case 'rsa':
-			return options.rsaScheme === 'pss'
-				? { name: RSA_ALGORITHMS.pss, saltLength: 32 }
-				: { name: RSA_ALGORITHMS['pkcs1-v1_5'] };
-		case 'ecdsa':
-			return { name: 'ECDSA', hash: PRIME_EC_CURVES[material.curve].signingDigest.name };
-		case 'ed25519':
-			return { name: ED25519.name };
-		default:
-			return unhandledKey(material);
-	}
-}
-
 export async function importPublicMaterial(
 	material: SshPublicMaterial,
 	options: ResolvedImportOptions,
@@ -128,21 +108,6 @@ export async function importPrivateMaterial(
 	} catch (error) {
 		rethrowIfInvariant(error);
 		return sshFail('key_mismatch', 'Private key material is invalid for the embedded public key');
-	}
-}
-
-export async function assertKeyPairConsistent(
-	privateKey: CryptoKey,
-	publicKey: CryptoKey,
-	material: SshPublicMaterial,
-	options: ResolvedImportOptions,
-): Promise<void> {
-	const { subtle } = getCrypto();
-	const challenge = getCrypto().getRandomValues(new Uint8Array(32));
-	const params = signParams(material, options);
-	const signature = await subtle.sign(params, privateKey, challenge);
-	if (!(await subtle.verify(params, publicKey, signature, challenge))) {
-		sshFail('key_mismatch', 'Private key does not match the embedded public key');
 	}
 }
 

@@ -3,13 +3,14 @@
 import type { AlgorithmIdentifierFields } from '#micro509/internal/asn1/algorithm-identifier';
 import { decodeObjectIdentifier } from '#micro509/internal/asn1/asn1';
 import { OIDS } from '#micro509/internal/asn1/oids';
+import type { Sha2DigestName } from '#micro509/internal/crypto/digests';
 import type { EcNamedCurve } from '#micro509/internal/crypto/prime-ec';
 import { primeEcByName, primeEcByOid } from '#micro509/internal/crypto/prime-ec';
 import { RSA_ALGORITHMS } from '#micro509/internal/crypto/rsa';
 import { ED25519 } from '#micro509/internal/crypto/safe-curves';
 
 /** Hash algorithm paired with an RSA key. */
-export type RsaHash = 'SHA-256' | 'SHA-384' | 'SHA-512';
+export type RsaHash = Sha2DigestName;
 
 /** RSA signature padding scheme. */
 export type RsaSignatureScheme = 'pkcs1-v1_5' | 'pss';

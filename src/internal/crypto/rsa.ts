@@ -1,10 +1,30 @@
 /** RSA key properties shared across key formats and protocols. @module */
 
+import { digestByName } from '#micro509/internal/crypto/digests';
+import { keyHashName } from '#micro509/internal/crypto/webcrypto';
+
 export const RSA_ALGORITHMS = {
 	'pkcs1-v1_5': 'RSASSA-PKCS1-v1_5',
 	pss: 'RSA-PSS',
 	oaep: 'RSA-OAEP',
 } as const;
+
+function modulusBits(algorithm: KeyAlgorithm): number {
+	return 'modulusLength' in algorithm && typeof algorithm.modulusLength === 'number'
+		? algorithm.modulusLength
+		: 0;
+}
+
+/** RFC 8017 §7.1.1 limits OAEP plaintext to k − 2hLen − 2 octets. */
+export function rsaOaepCapacity(algorithm: KeyAlgorithm): number {
+	const digest = digestByName(keyHashName(algorithm));
+	return digest ? Math.ceil(modulusBits(algorithm) / 8) - 2 * digest.bytes - 2 : 0;
+}
+
+/** RFC 8017 §§8.1.1, 9.1.1 use emBits = modBits − 1 and emLen ≥ hLen + sLen + 2. */
+export function rsaPssMaxSaltLength(algorithm: KeyAlgorithm, digestBytes: number): number {
+	return Math.ceil((modulusBits(algorithm) - 1) / 8) - digestBytes - 2;
+}
 
 /** Exact bit length of a minimally encoded, unsigned, big-endian RSA modulus. */
 export function rsaModulusBits(modulus: Uint8Array): number {

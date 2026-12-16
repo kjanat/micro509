@@ -1,5 +1,7 @@
 import type {
+	CertificateExtensionsInput,
 	CreateCertificateErrorCode,
+	CreateCertificateFromIssuerInput,
 	CreateCertificateInput,
 	CreateOcspCertStatusInput,
 	CreatePfxInput,
@@ -22,6 +24,20 @@ type Assert<Condition extends true> = Condition;
 type IsAssignable<Source, Target> = [Source] extends [Target] ? true : false;
 type IsNotAssignable<Source, Target> = [Source] extends [Target] ? false : true;
 
+// Existing consumers extend the interface (TS2312) and pass issuer directly (TS2345).
+interface TenantCertificate extends CreateCertificateInput {
+	readonly tenant: string;
+}
+
+type OverrideFields = keyof NonNullable<CertificateExtensionsInput['critical']>;
+type CertificateInput = Parameters<typeof import('#micro509').createCertificate>[0];
+function passIssuer(
+	input: CreateCertificateInput,
+	acceptName: (name: import('#micro509').NameInput) => void,
+): void {
+	acceptName(input.issuer);
+}
+
 type RootPkcs12MacData = ParsedPkcs12MacData;
 type RootSignatureProfileInput = SignatureProfileInput;
 
@@ -41,7 +57,18 @@ function assertRootTypes(_input: {
 	readonly noLegacyKeyGeneration?: Assert<
 		IsNotAssignable<{ kind: 'rsa'; scheme: 'oaep'; hash: 'SHA-1' }, KeyAlgorithmInput>
 	>;
-	readonly certificate?: CreateCertificateInput;
+	readonly overridesAreTyped?: Assert<
+		IsAssignable<OverrideFields, keyof CertificateExtensionsInput>
+	>;
+	readonly fixedCriticality?: Assert<
+		IsAssignable<Extract<OverrideFields, 'nameConstraints' | 'authorityInfoAccess'>, never>
+	>;
+	readonly certificate?: Assert<IsAssignable<TenantCertificate, CertificateInput>>;
+	readonly issuerRequired: typeof passIssuer;
+	readonly derivedIssuer?: Assert<IsAssignable<CreateCertificateFromIssuerInput, CertificateInput>>;
+	readonly requiresIssuerSource?: Assert<
+		IsNotAssignable<Omit<CreateCertificateInput, 'issuer' | 'issuerCertificate'>, CertificateInput>
+	>;
 	readonly pfx?: CreatePfxInput;
 	readonly verify?: VerifyCertificateChainInput;
 	readonly result?: Result<string, number>;
@@ -133,6 +160,7 @@ function assertRootTypes(_input: {
 }): void {}
 
 assertRootTypes({
+	issuerRequired: passIssuer,
 	certificateError: 'validity_not_after_before_not_before',
 	extensionError: 'key_usage_empty',
 	nameError: 'invalid_country_code',

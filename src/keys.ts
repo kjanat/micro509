@@ -139,7 +139,7 @@ export {
 	importEncryptedSec1PemOrThrow,
 } from '#micro509/keys/private/traditional-pem';
 export type { RebindRsaHashErrorCode, RebindRsaHashResult } from '#micro509/keys/rsa-hash';
-export { normalizeRsaHash, rebindRsaHash } from '#micro509/keys/rsa-hash';
+export { rebindRsaHash } from '#micro509/keys/rsa-hash';
 export { exportSpkiDer, importSpkiDer, importSpkiDerOrThrow } from '#micro509/keys/spki';
 export {
 	exportSpkiPem,

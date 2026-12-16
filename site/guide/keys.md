@@ -41,17 +41,68 @@ rsa:     ${rsa.publicKey.algorithm.name} (${rsa.privateKey.usages.join('/')}), s
 
 </LiveCode>
 
-## Check a pair or change an RSA digest
+## Check a key pair
 
-Import `verifyKeyPair` and `wrapKeyPair` from `micro509/keys` and `unwrap`
-from `micro509`. Call `unwrap(await verifyKeyPair(publicKey, privateKey))`
-before wrapping to check a fresh challenge without exporting either key.
-RSA keys need the same scheme and digest.
+`verifyKeyPair(publicKey, privateKey)` from `micro509/keys` checks that the
+keys can perform complementary WebCrypto operations. Neither key needs to
+be extractable. A successful result has `ok: true` and `value: undefined`.
 
-`normalizeRsaHash('sha384')` returns `'SHA-384'` and unknown names return
-`undefined`. For RSA-PSS and PKCS#1 v1.5, `rebindRsaHash(key, 'sha384')`
-returns the original key if the digest matches. Changing the digest
-requires an extractable key and preserves the scheme and usages.
+- ECDSA, Ed25519, RSA-PSS and PKCS#1 v1.5 sign and verify a fresh 32-byte
+  challenge. PSS caps the salt at the largest size the modulus permits.
+  Certificate signing still requires its explicit, digest-sized PSS profile.
+- RSA-OAEP encrypts and decrypts up to 32 random bytes. A 1024-bit key with
+  SHA-384 fits 30 bytes. SHA-512 leaves no room with that modulus.
+- The schemes, curves and bound hashes must agree. OAEP needs encrypt and
+  decrypt usages. Signing keys need sign and verify usages.
+
+A false signature check or unequal plaintext gives `key_mismatch`. OAEP
+decryption can raise `OperationError` both for a wrong key and for a provider
+problem. Treat `decryption_failed` as inconclusive. Distinguishable provider
+errors such as `UnknownError` give `provider_failure`.
+
+`derivePublicKey` obtains a public key from an extractable private key.
+`wrapKeyPair` just attaches export methods to two existing handles. With keys
+from separate sources, check the pair before wrapping. See
+[checking a certificate with a non-extractable key](./certificates.md#check-a-non-extractable-private-key).
+
+## Change an RSA digest
+
+`normalizeSha2Digest` from `micro509/crypto` accepts common spellings such as
+`sha384` and returns the canonical WebCrypto name `SHA-384` (type `Sha2DigestName`). It returns
+`undefined` for names outside SHA-256, SHA-384 and SHA-512.
+
+Use `rebindRsaHash` from `micro509/keys` for PKCS#1 v1.5, PSS and OAEP.
+A matching digest returns the same handle. Changing it needs an extractable
+key and preserves the material, scheme, role and usages. A non-extractable
+key returns `key_not_extractable` if a change is needed.
+
+<LiveCode>
+
+```ts
+import { generateKeyPair, unwrap } from 'micro509';
+import {
+  decryptRsaOaep,
+  encryptRsaOaep,
+  rebindRsaHash,
+  verifyKeyPair,
+} from 'micro509/keys';
+
+const pair = await generateKeyPair({ kind: 'rsa', scheme: 'oaep' });
+const publicKey = unwrap(await rebindRsaHash(pair.publicKey, 'sha384'));
+const privateKey = unwrap(await rebindRsaHash(pair.privateKey, 'SHA-384'));
+unwrap(await verifyKeyPair(publicKey, privateKey));
+const message = new TextEncoder().encode('OAEP with SHA-384');
+const ciphertext = unwrap(await encryptRsaOaep(publicKey, message));
+console.log('Ciphertext prefix', Array.from(ciphertext.slice(0, 12)));
+const plaintext = unwrap(await decryptRsaOaep(privateKey, ciphertext));
+console.log(new TextDecoder().decode(plaintext));
+```
+
+</LiveCode>
+
+Both peers must use the same digest. Keep the original binding to verify old
+signatures or decrypt earlier ciphertext. A larger OAEP digest reduces the
+maximum plaintext length, even with the same RSA modulus.
 
 ## Import and export
 

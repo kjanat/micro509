@@ -24,15 +24,45 @@ Use `import tree from 'micro509/oids.json' with { type: 'json' }` to read it.
 
 Set `extensions.critical` on a certificate or CSR, for example
 `{ keyUsage: false, extendedKeyUsage: true, subjectAltNames: true }`.
-Only key usage defaults to critical among these three. For an empty
-certificate subject, supply at least one SAN. The builder marks the SAN
-extension critical and rejects an explicit `false`.
+The same defaults apply to certificates and CSR extension requests.
+The frozen `EXTENSION_CRITICALITY` registry from `micro509/x509` describes
+each field's policy. For example, `EXTENSION_CRITICALITY.keyUsage` has
+`kind: 'configurable'` and `default: true`.
+
+| Typed fields                                                                          | Default      |
+| ------------------------------------------------------------------------------------- | ------------ |
+| `basicConstraints`, `keyUsage`, `policyMappings`                                      | Critical     |
+| `extendedKeyUsage`, `subjectAltNames`, `certificatePolicies`, `crlDistributionPoints` | Non-critical |
+
+Overrides affect only extensions the builder emits. A certificate with an
+empty subject requires a nonempty SAN. The builder marks it critical and
+rejects an explicit `false`. A CA key that can validate certificate signatures
+requires critical basic constraints.
+
+Name constraints, policy constraints and inhibit anyPolicy must be critical.
+Authority information access, noRevAvail and both key identifiers must be
+non-critical. Raw `customExtensions` have their own `critical` flag, defaulting
+to false. Known OIDs still undergo profile checks. Issuer alternative names
+are certificate-only and supplied through this raw path.
+
+## GeneralName tags and key usages
 
 `micro509/x509` exports `KEY_USAGES` in bit order and
 `KNOWN_EXTENDED_KEY_USAGES` for named purposes. Use
-`encodeAlternativeNames(names)` for a DER GeneralNames sequence and
-`GENERAL_NAME_TYPE_BY_TAG[2]` to look up the DNS kind by tag number.
-Tag 0 identifies `otherName`, whose OID can specify a more precise kind.
+`encodeAlternativeNames(names)` for a DER GeneralNames sequence.
+
+| Lookup from `micro509/x509`      | Input                                          | Result  |
+| -------------------------------- | ---------------------------------------------- | ------- |
+| `generalNameTypeByTagNumber(2)`  | ASN.1 context number (`GeneralNameTagNumber`)  | `'dns'` |
+| `generalNameTypeByWireTag(0x82)` | Complete DER identifier (`GeneralNameWireTag`) | `'dns'` |
+
+For the reverse direction, `GENERAL_NAME_TAGS.dns` gives
+`{ tagNumber: 2, wireTag: 0x82 }`. The collection and its entries are frozen.
+Both lookups accept numbers and return a `GeneralNameType` or `undefined`.
+A raw `{ type: 'unknown', tag: 0x82, value }` needs the complete identifier,
+including class and constructed bit. Passing `2` there is an error. Tag
+number 0 (wire tag `0xa0`) identifies `otherName`. Its OID and value can
+select a specialized variant such as `srv` or `upn` during decoding.
 
 ## Embed a custom extension
 

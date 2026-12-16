@@ -135,6 +135,7 @@ Returned by `deriveArgon2` from `micro509/kdf`.
 | `extension_not_supported_in_context`                    | Extension not allowed in this certificate/CSR context                                                                                                                      |
 | `invalid_bmp_string`                                    | BMPString explicitText outside the X.680 BMPString repertoire                                                                                                              |
 | `invalid_general_name_content`                          | x400Address or ediPartyName contents fail their schema or encoding                                                                                                         |
+| `invalid_extension_criticality_override`                | Unknown, fixed or custom-only extension field, or a non-boolean flag                                                                                                       |
 | `invalid_general_name_tag`                              | GeneralName tag outside the nine [RFC 5280 §4.2.1.6][rfc5280-section-4.2.1.6] alternatives                                                                                 |
 | `invalid_ia5_string`                                    | Non-ASCII input for an IA5String value                                                                                                                                     |
 | `invalid_idn`                                           | Domain name is not valid IDNA2008 ([RFC 5891 §4][rfc5891-section-4])                                                                                                       |
@@ -369,19 +370,20 @@ cannot settle the status as `good`.
 
 ### VerifyKeyPairErrorCode
 
-| Code                | Meaning                                                    |
-| ------------------- | ---------------------------------------------------------- |
-| `key_mismatch`      | The keys failed the challenge                              |
-| `key_type_mismatch` | The algorithms, curves or bound digests differ             |
-| `key_unsuitable`    | Wrong role, missing usage or no room for an OAEP challenge |
-| `provider_failure`  | WebCrypto could not perform the check                      |
+| Code                | Meaning                                                                                                   |
+| ------------------- | --------------------------------------------------------------------------------------------------------- |
+| `decryption_failed` | OAEP rejected the ciphertext with `OperationError`. A wrong key and a provider failure can look identical |
+| `key_mismatch`      | Verification returned false or the recovered plaintext differed                                           |
+| `key_type_mismatch` | The algorithms, curves or bound digests differ                                                            |
+| `key_unsuitable`    | Wrong role, missing usage, unsupported operation or insufficient RSA capacity                             |
+| `provider_failure`  | WebCrypto could not perform the check                                                                     |
 
 ### RebindRsaHashErrorCode
 
 | Code                  | Meaning                                                       |
 | --------------------- | ------------------------------------------------------------- |
 | `key_not_extractable` | The requested change requires exporting a non-extractable key |
-| `key_unsuitable`      | Expected an RSA-PSS or RSASSA-PKCS1-v1_5 key                  |
+| `key_unsuitable`      | Expected RSA-PSS, RSASSA-PKCS1-v1_5 or RSA-OAEP               |
 | `provider_failure`    | WebCrypto could not export or reimport the key                |
 | `unsupported_hash`    | The requested digest is outside SHA-256, SHA-384 and SHA-512  |
 

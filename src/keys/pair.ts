@@ -1,16 +1,20 @@
 /** Check an existing WebCrypto key pair without exporting either key. @module */
 
-import { DIGESTS, sha2ByName } from '#micro509/internal/crypto/digests';
-import { RSA_ALGORITHMS } from '#micro509/internal/crypto/rsa';
-import { getSignatureAlgorithm } from '#micro509/internal/crypto/signing';
+import {
+	RSA_ALGORITHMS,
+	rsaOaepCapacity,
+	rsaPssMaxSaltLength,
+} from '#micro509/internal/crypto/rsa';
+import { signatureOperation } from '#micro509/internal/crypto/signature-operation';
 import { getCrypto, keyHashName } from '#micro509/internal/crypto/webcrypto';
 import { bytesEqual } from '#micro509/internal/shared/bytes';
-import { decryptRsaOaep, encryptRsaOaepOrThrow } from '#micro509/keys/oaep';
+import { decryptOaepBytes, encryptOaepBytes } from '#micro509/keys/oaep';
 import type { ErrorResult, Micro509Error } from '#micro509/result/result';
 import { failureResult, rethrowIfInvariant, successResult } from '#micro509/result/result';
 
 /** Distinguish mismatched keys from incompatible parameters or a failed operation. */
 export type VerifyKeyPairErrorCode =
+	| 'decryption_failed'
 	| 'key_mismatch'
 	| 'key_type_mismatch'
 	| 'key_unsuitable'
@@ -18,7 +22,7 @@ export type VerifyKeyPairErrorCode =
 
 /** Success means the two keys completed a fresh challenge. */
 export type VerifyKeyPairResult =
-	| { readonly ok: true; readonly value: true }
+	| { readonly ok: true; readonly value: undefined }
 	| ErrorResult<
 			VerifyKeyPairErrorCode,
 			Record<never, never>,
@@ -30,6 +34,12 @@ export type VerifyKeyPairResult =
  * Signs and verifies a random challenge for ECDSA, Ed25519, RSA-PSS and
  * RSASSA-PKCS1-v1_5, or encrypts and decrypts one for RSA-OAEP.
  * Neither key needs to be extractable. RSA keys must use the same scheme and hash.
+ * Success means these keys can perform complementary operations. For an exact
+ * SPKI comparison against a certificate, use `matchCertificatePrivateKey`.
+ *
+ * WebCrypto reports an OAEP decryption rejection as `OperationError`. This
+ * maps to `decryption_failed` because a wrong key and an internal failure
+ * can produce the same error. Distinct operational errors map to `provider_failure`.
  */
 export async function verifyKeyPair(
 	publicKey: CryptoKey,
@@ -39,13 +49,13 @@ export async function verifyKeyPair(
 		return failureResult('key_unsuitable', 'Expected a public key followed by a private key');
 	}
 	const algorithm = privateKey.algorithm;
-	const other = publicKey.algorithm;
+	const publicAlgorithm = publicKey.algorithm;
 	if (
-		other.name !== algorithm.name ||
-		keyHashName(other) !== keyHashName(algorithm) ||
+		publicAlgorithm.name !== algorithm.name ||
+		keyHashName(publicAlgorithm) !== keyHashName(algorithm) ||
 		('namedCurve' in algorithm &&
-			'namedCurve' in other &&
-			algorithm.namedCurve !== other.namedCurve)
+			'namedCurve' in publicAlgorithm &&
+			algorithm.namedCurve !== publicAlgorithm.namedCurve)
 	) {
 		return failureResult('key_type_mismatch', 'The keys use different algorithms or parameters');
 	}
@@ -60,34 +70,54 @@ export async function verifyKeyPair(
 
 	try {
 		const crypto = getCrypto();
-		const size = oaep ? Math.min(32, oaepCapacity(other)) : 32;
-		if (size <= 0) return failureResult('key_unsuitable', 'RSA-OAEP cannot fit a challenge');
-		const challenge = crypto.getRandomValues(new Uint8Array(size));
-		let matches: boolean;
 		if (oaep) {
-			const ciphertext = await encryptRsaOaepOrThrow(publicKey, challenge);
-			const result = await decryptRsaOaep(privateKey, ciphertext);
-			matches = result.ok && bytesEqual(challenge, result.value);
-		} else {
-			const profile =
-				algorithm.name === RSA_ALGORITHMS.pss ? ({ kind: 'rsa-pss' } as const) : undefined;
-			const { signParams } = getSignatureAlgorithm(privateKey, profile);
-			const signature = await crypto.subtle.sign(signParams, privateKey, challenge);
-			matches = await crypto.subtle.verify(signParams, publicKey, signature, challenge);
+			const size = Math.min(32, rsaOaepCapacity(publicAlgorithm));
+			if (size <= 0) return failureResult('key_unsuitable', 'RSA-OAEP cannot fit a challenge');
+			const challenge = crypto.getRandomValues(new Uint8Array(size));
+			const ciphertext = await encryptOaepBytes(publicKey, challenge.buffer);
+			return checkOaepResponse(challenge, decryptOaepBytes(privateKey, ciphertext));
 		}
-		return matches
-			? successResult(true as const)
-			: failureResult('key_mismatch', 'The public and private keys do not match');
+
+		const operation = signatureOperation(algorithm);
+		if (operation.kind === 'unsupported') return failureResult('key_unsuitable', operation.message);
+		let params = operation.params;
+		if (operation.kind === 'pss') {
+			const max = rsaPssMaxSaltLength(algorithm, operation.digest.bytes);
+			if (max < 0) return failureResult('key_unsuitable', 'RSA-PSS cannot fit the digest');
+			params = { ...operation.params, saltLength: Math.min(operation.digest.bytes, max) };
+		}
+		const challenge = crypto.getRandomValues(new Uint8Array(32));
+		const signature = await crypto.subtle.sign(params, privateKey, challenge);
+		return challengeResult(await crypto.subtle.verify(params, publicKey, signature, challenge));
 	} catch (error) {
-		rethrowIfInvariant(error);
-		return failureResult('provider_failure', 'WebCrypto could not check the key pair');
+		return providerFailure(error);
 	}
 }
 
-/** RFC 8017 §7.1.1 limits the plaintext to k − 2hLen − 2 octets. */
-function oaepCapacity(algorithm: KeyAlgorithm): number {
-	if (!('modulusLength' in algorithm) || typeof algorithm.modulusLength !== 'number') return 0;
-	const hash = keyHashName(algorithm);
-	const digest = hash === 'SHA-1' ? DIGESTS[hash] : sha2ByName(hash);
-	return digest ? Math.ceil(algorithm.modulusLength / 8) - 2 * digest.bytes - 2 : 0;
+/** Only the decryption step can reject a fresh ciphertext for a wrong key. */
+export async function checkOaepResponse(
+	challenge: Uint8Array,
+	response: Promise<ArrayBuffer>,
+): Promise<VerifyKeyPairResult> {
+	try {
+		return challengeResult(bytesEqual(challenge, new Uint8Array(await response)));
+	} catch (error) {
+		return error instanceof DOMException && error.name === 'OperationError'
+			? failureResult(
+					'decryption_failed',
+					'OAEP decryption failed with a wrong key or a provider error',
+				)
+			: providerFailure(error);
+	}
+}
+
+function challengeResult(matches: boolean): VerifyKeyPairResult {
+	return matches
+		? successResult(undefined)
+		: failureResult('key_mismatch', 'The public and private keys did not complete the challenge');
+}
+
+function providerFailure(error: unknown): VerifyKeyPairResult {
+	rethrowIfInvariant(error);
+	return failureResult('provider_failure', 'WebCrypto could not check the key pair');
 }

@@ -1,25 +1,12 @@
-/** Select the digest bound to an RSA signature key. @module */
+/** Select the digest bound to an RSA key. @module */
 
-import { sha2ByName } from '#micro509/internal/crypto/digests';
+import { normalizeSha2Digest } from '#micro509/internal/crypto/digests';
 import { RSA_ALGORITHMS } from '#micro509/internal/crypto/rsa';
 import { getCrypto, keyHashName } from '#micro509/internal/crypto/webcrypto';
-import type { RsaHash } from '#micro509/keys/algorithms';
 import type { ErrorResult, Micro509Error } from '#micro509/result/result';
 import { failureResult, rethrowIfInvariant, successResult } from '#micro509/result/result';
 
-/**
- * Convert common SHA-2 spellings such as `sha256`, `SHA-384` and `sha_512`
- * to a WebCrypto RSA hash name. Unsupported digests return `undefined`.
- */
-export function normalizeRsaHash(input: string): RsaHash | undefined {
-	const name = input
-		.trim()
-		.toUpperCase()
-		.replace(/^SHA[ _]?(?=\d)/, 'SHA-');
-	return sha2ByName(name)?.name;
-}
-
-/** Why an RSA signature key could not be rebound to a different digest. */
+/** Why an RSA key could not be rebound to a different digest. */
 export type RebindRsaHashErrorCode =
 	| 'key_unsuitable'
 	| 'unsupported_hash'
@@ -36,17 +23,26 @@ export type RebindRsaHashResult =
 	  >;
 
 /**
- * Reimport an RSA signing or verification key with a different SHA-2 digest.
- * The signature scheme and key usages stay the same. The original key is
- * returned when the digest already matches, even for a non-extractable key.
- * Accepts the same spellings as {@linkcode normalizeRsaHash}.
+ * Bind an RSA-PSS, RSASSA-PKCS1-v1_5 or RSA-OAEP key to a SHA-2 digest.
+ * Reimport preserves the key material, scheme and usages. A matching digest
+ * returns the original key, even when it cannot be exported. Both peers must
+ * agree on the new digest. Keep the original binding to verify earlier
+ * signatures or decrypt existing OAEP ciphertext. A longer OAEP digest
+ * reduces the plaintext capacity of the same modulus.
  */
 export async function rebindRsaHash(key: CryptoKey, digest: string): Promise<RebindRsaHashResult> {
 	const { name } = key.algorithm;
-	if (name !== RSA_ALGORITHMS.pss && name !== RSA_ALGORITHMS['pkcs1-v1_5']) {
-		return failureResult('key_unsuitable', 'Expected an RSA-PSS or RSASSA-PKCS1-v1_5 key');
+	if (
+		name !== RSA_ALGORITHMS.pss &&
+		name !== RSA_ALGORITHMS['pkcs1-v1_5'] &&
+		name !== RSA_ALGORITHMS.oaep
+	) {
+		return failureResult(
+			'key_unsuitable',
+			'Expected an RSA-PSS, RSASSA-PKCS1-v1_5 or RSA-OAEP key',
+		);
 	}
-	const hash = normalizeRsaHash(digest);
+	const hash = normalizeSha2Digest(digest);
 	if (hash === undefined) {
 		return failureResult('unsupported_hash', 'Expected SHA-256, SHA-384 or SHA-512');
 	}

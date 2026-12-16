@@ -22,10 +22,12 @@ import type {
 	CertificateExtensionsInput,
 	ExtensionRegistryContext,
 	KeyUsage,
+	KnownParsedExtensionAccumulator,
 } from '#micro509/x509/extensions/model';
 import {
 	AUTHORITY_INFO_ACCESS_EXTENSION_DEFINITION,
 	BASIC_CONSTRAINTS_EXTENSION_DEFINITION,
+	CERT_CSR_EXTENSION_DEFINITIONS,
 	getExtensionDefinition,
 	KEY_USAGE_EXTENSION_DEFINITION,
 	SUBJECT_ALT_NAME_EXTENSION_DEFINITION,
@@ -190,9 +192,6 @@ function readSubjectKeyAlgorithmOid(subjectPublicKeyInfo: Uint8Array): string | 
  * wire, so an absent keyUsage, and an empty one the builder therefore omits,
  * leave the key free to validate certificate signatures. Only an emitted keyUsage
  * without keyCertSign takes the certificate out of the clause's scope.
- *
- * Only a custom extension can carry the wrong criticality; the typed field is
- * always emitted with the registry default.
  */
 export function assertCaBasicConstraintsCritical(
 	input: CertificateExtensionsInput | undefined,
@@ -200,13 +199,12 @@ export function assertCaBasicConstraintsCritical(
 	const custom = input?.customExtensions?.find((extension) =>
 		oidEquals(extension.oid, OIDS.basicConstraints),
 	);
-	if (custom === undefined || custom.critical === true) {
-		return;
-	}
-	const basicConstraints = BASIC_CONSTRAINTS_EXTENSION_DEFINITION.decode(
-		new Uint8Array(custom.value),
-	);
-	if (!basicConstraints.ca) {
+	const critical =
+		custom === undefined
+			? (input?.critical?.basicConstraints ??
+				BASIC_CONSTRAINTS_EXTENSION_DEFINITION.defaultCritical)
+			: (custom.critical ?? false);
+	if (critical || !resolveEffectiveBasicConstraints(input)?.ca) {
 		return;
 	}
 	const keyUsage = resolveEffectiveKeyUsage(input);
@@ -270,10 +268,41 @@ function throwNoRevAvailConflict(conflict: string): never {
 }
 
 /**
+ * Reject invalid JavaScript overrides and resolve contextual defaults once,
+ * before either builder encodes extensions. Raw values carry their own flag.
+ */
+export function resolveCriticalityOverrides(
+	input: CertificateExtensionsInput,
+	subjectIsEmpty: boolean,
+): Partial<Record<keyof KnownParsedExtensionAccumulator, boolean>> {
+	const overrides: Partial<Record<keyof KnownParsedExtensionAccumulator, boolean>> = {};
+	for (const [field, value] of Object.entries(input.critical ?? {})) {
+		if (value === undefined) continue;
+		const definition = CERT_CSR_EXTENSION_DEFINITIONS.find((entry) => entry.field === field);
+		if (
+			definition?.criticality.kind !== 'configurable' ||
+			definition.criticality.customOnly ||
+			typeof value !== 'boolean'
+		) {
+			throwExtensionEncoderError(
+				'invalid_extension_criticality_override',
+				`Invalid criticality override for ${field}`,
+			);
+		}
+		overrides[definition.field] = value;
+	}
+	if (subjectIsEmpty) {
+		assertEmptySubjectHasCriticalSubjectAltName(input);
+		overrides.subjectAltNames = true;
+	}
+	return overrides;
+}
+
+/**
  * RFC 5280 §4.2.1.6: an empty subject DN requires a subjectAltName extension
  * present, marked critical, and carrying at least one non-empty GeneralName.
  */
-export function assertEmptySubjectHasCriticalSubjectAltName(
+function assertEmptySubjectHasCriticalSubjectAltName(
 	input: CertificateExtensionsInput | undefined,
 ): void {
 	if (

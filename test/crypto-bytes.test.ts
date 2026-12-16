@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
 	importHmacSha256Key,
+	normalizeSha2Digest,
 	randomBytes,
 	sha256,
 	signHmacSha256,
@@ -12,6 +13,24 @@ import { unwrap } from '#micro509/result';
 import { expectBuildErrorCode } from '#test/helpers/assertions';
 
 const utf8 = new TextEncoder();
+
+describe('SHA-2 digest names', () => {
+	it.each([
+		['sha256', 'SHA-256'],
+		['  Sha-384 ', 'SHA-384'],
+		['SHA_512', 'SHA-512'],
+		['sha 512', 'SHA-512'],
+	] as const)('normalizes "%s" to %s', (input, expected) => {
+		expect(normalizeSha2Digest(input)).toBe(expected);
+	});
+
+	it.each(['', 'sha1', 'MD5', 'SHA--256', 'sha-256x', 'SHA-224', 'sha3-256'])(
+		'rejects unsupported digest "%s"',
+		(name) => {
+			expect(normalizeSha2Digest(name)).toBeUndefined();
+		},
+	);
+});
 
 it('hashes empty input, an offset view and the RFC 7636 Appendix B verifier', async () => {
 	expect(toHex(await sha256(new Uint8Array()))).toBe(

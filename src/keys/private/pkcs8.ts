@@ -13,6 +13,7 @@ import {
 import { publicKeyPayload } from '#micro509/internal/asn1/spki';
 import { safeCurveByOid } from '#micro509/internal/crypto/safe-curves';
 import { getCrypto } from '#micro509/internal/crypto/webcrypto';
+import { bytesEqual } from '#micro509/internal/shared/bytes';
 import type { KeyAlgorithmIdentifier, PrivateKeyImportInput } from '#micro509/keys/algorithms';
 import {
 	assertRuntimeImportKind,
@@ -22,7 +23,7 @@ import {
 	toImportAlgorithm,
 } from '#micro509/keys/algorithms';
 import { importBase64Bytes, importPemBytes } from '#micro509/keys/armor';
-import { derivePublicKey } from '#micro509/keys/derive';
+import { deriveSpkiDer } from '#micro509/keys/derive';
 import type { ImportKeyResult } from '#micro509/keys/import';
 import {
 	importAsyncStage,
@@ -30,7 +31,6 @@ import {
 	importResult,
 	importStage,
 } from '#micro509/keys/import';
-import { exportSpkiDer } from '#micro509/keys/spki';
 import type { PemDecodeOptions } from '#micro509/pem/pem';
 import { pemEncode } from '#micro509/pem/pem';
 
@@ -137,12 +137,9 @@ async function assertDeclaredPublicKeyMatches(
 	privateKey: CryptoKey,
 	declared: Uint8Array,
 ): Promise<void> {
-	const spki = await exportSpkiDer(await derivePublicKey(privateKey));
+	const spki = await deriveSpkiDer(privateKey);
 	const derived = publicKeyPayload(readSequenceChildren(spki)[1], 'Malformed PKCS#8 private key');
-	if (
-		derived.length !== declared.length ||
-		derived.some((byte, index) => byte !== declared[index])
-	) {
+	if (!bytesEqual(derived, declared)) {
 		throw new Error('PKCS#8 publicKey does not match the private key');
 	}
 }

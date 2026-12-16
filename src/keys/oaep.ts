@@ -93,13 +93,7 @@ export async function encryptRsaOaepOrThrow(
 		throw new Error(keyProblem);
 	}
 	try {
-		return new Uint8Array(
-			await getCrypto().subtle.encrypt(
-				toRsaOaepParams(options),
-				publicKey,
-				toArrayBuffer(plaintext),
-			),
-		);
+		return new Uint8Array(await encryptOaepBytes(publicKey, toArrayBuffer(plaintext), options));
 	} catch (error) {
 		rethrowIfInvariant(error);
 		throw new Error(
@@ -176,13 +170,7 @@ export async function decryptRsaOaepOrThrow(
 		throw new Error(keyProblem);
 	}
 	try {
-		return new Uint8Array(
-			await getCrypto().subtle.decrypt(
-				toRsaOaepParams(options),
-				privateKey,
-				toArrayBuffer(ciphertext),
-			),
-		);
+		return new Uint8Array(await decryptOaepBytes(privateKey, toArrayBuffer(ciphertext), options));
 	} catch (error) {
 		rethrowIfInvariant(error);
 		throw new Error('RSA-OAEP decryption failed: wrong key, wrong label, or corrupted ciphertext');
@@ -247,6 +235,24 @@ function validateRsaOaepKey(
 		return `RSA-OAEP ${operation} requires a key with '${usage}' usage`;
 	}
 	return undefined;
+}
+
+// These operations leave provider errors intact. Each public boundary classifies
+// them according to whether the ciphertext is external or a fresh pair challenge.
+export function encryptOaepBytes(
+	publicKey: CryptoKey,
+	plaintext: ArrayBuffer,
+	options: RsaOaepOptions = {},
+): Promise<ArrayBuffer> {
+	return getCrypto().subtle.encrypt(toRsaOaepParams(options), publicKey, plaintext);
+}
+
+export function decryptOaepBytes(
+	privateKey: CryptoKey,
+	ciphertext: ArrayBuffer,
+	options: RsaOaepOptions = {},
+): Promise<ArrayBuffer> {
+	return getCrypto().subtle.decrypt(toRsaOaepParams(options), privateKey, ciphertext);
 }
 
 /** Build the WebCrypto RSA-OAEP params, attaching the optional label. */

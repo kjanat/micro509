@@ -484,6 +484,7 @@ export type {
 	CertificateMaterial,
 	CertificatePolicies,
 	CreateCertificateErrorCode,
+	CreateCertificateFromIssuerInput,
 	CreateCertificateInput,
 	CreateCsrInput,
 	CreateSelfSignedCertificateBase,

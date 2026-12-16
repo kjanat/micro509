@@ -18,7 +18,9 @@ import {
 	encodeAlternativeNames,
 	encodeExtendedKeyUsage,
 	encodeKeyUsage,
-	GENERAL_NAME_TYPE_BY_TAG,
+	GENERAL_NAME_TAGS,
+	generalNameTypeByTagNumber,
+	generalNameTypeByWireTag,
 	KEY_USAGES,
 	KNOWN_EXTENDED_KEY_USAGES,
 	parseCertificateDer,
@@ -58,19 +60,84 @@ describe('typed extensions', () => {
 	} as const;
 
 	describe.each(['certificate', 'CSR'] as const)('%s extensions', (kind) => {
-		it.each([
-			['defaults', {}, [true, false, false]],
-			['only EKU overridden', { extendedKeyUsage: true }, [true, true, false]],
-			[
-				'all overrides',
-				{ keyUsage: false, extendedKeyUsage: true, subjectAltNames: true },
-				[false, true, true],
+		const configured = {
+			...usages,
+			basicConstraints: { ca: false },
+			certificatePolicies: [{ policyIdentifier: '1.2.3.4' }],
+			policyMappings: [{ issuerDomainPolicy: '1.2.3.4', subjectDomainPolicy: '1.2.3.5' }],
+			crlDistributionPoints: [
+				{
+					distributionPoint: {
+						type: 'fullName',
+						fullName: [{ type: 'uri', value: 'https://ca.test/crl' }],
+					},
+				},
 			],
-		] as const)('criticality with %s', async (_label, critical, [key, extended, san]) => {
-			const list = await issueExtensions(kind, { ...usages, critical });
-			expect(findExtension(list, OIDS.keyUsage)?.critical).toBe(key);
-			expect(findExtension(list, OIDS.extendedKeyUsage)?.critical).toBe(extended);
-			expect(findExtension(list, OIDS.subjectAltName)?.critical).toBe(san);
+			customExtensions: [{ oid: '1.2.3.99', critical: true, value: Uint8Array.of(5, 0) }],
+		} as const;
+
+		const defaults = [
+			['basicConstraints', OIDS.basicConstraints, true],
+			['keyUsage', OIDS.keyUsage, true],
+			['extendedKeyUsage', OIDS.extendedKeyUsage, false],
+			['subjectAltNames', OIDS.subjectAltName, false],
+			['certificatePolicies', OIDS.certificatePolicies, false],
+			['policyMappings', OIDS.policyMappings, true],
+			['crlDistributionPoints', OIDS.cRLDistributionPoints, false],
+		] as const;
+
+		it.each(['defaults', 'all', ...defaults.map(([field]) => field)])(
+			'independent criticality for %s',
+			async (selected) => {
+				const changed = defaults.filter(([field]) => selected === 'all' || selected === field);
+				const critical = Object.fromEntries(
+					changed.map(([field, , defaultValue]) => [field, !defaultValue]),
+				);
+				const list = await issueExtensions(kind, { ...configured, critical });
+				for (const [field, oid, defaultValue] of defaults) {
+					expect(findExtension(list, oid)?.critical).toBe(
+						selected === 'all' || selected === field ? !defaultValue : defaultValue,
+					);
+				}
+				expect(findExtension(list, '1.2.3.99')?.critical).toBe(true);
+			},
+		);
+
+		it.each([
+			['nameConstraints', false],
+			['policyConstraints', false],
+			['inhibitAnyPolicy', false],
+			['authorityInfoAccess', true],
+			['noRevAvail', true],
+			['subjectKeyIdentifier', true],
+			['authorityKeyIdentifier', true],
+			['issuerAltNames', true],
+			['keyUsage', 'false'],
+		] as const)('rejects invalid criticality for %s from JS', async (field, value) => {
+			await expectRejectedErrorCode(
+				callUntyped(issueExtensions, kind, { ...configured, critical: { [field]: value } }),
+				'invalid_extension_criticality_override',
+			);
+		});
+
+		it('requires critical basicConstraints for a certificate-signing CA', async () => {
+			await expectRejectedErrorCode(
+				issueExtensions(kind, {
+					basicConstraints: { ca: true },
+					keyUsage: ['keyCertSign'],
+					critical: { basicConstraints: false },
+				}),
+				'extension_must_be_critical',
+			);
+		});
+
+		it('allows non-critical basicConstraints for a CA restricted to signing CRLs', async () => {
+			const list = await issueExtensions(kind, {
+				basicConstraints: { ca: true },
+				keyUsage: ['cRLSign'],
+				critical: { basicConstraints: false },
+			});
+			expect(findExtension(list, OIDS.basicConstraints)?.critical).toBe(false);
 		});
 
 		// RFC 5280 §4.2.1.9 requires keyCertSign even when pathLength is zero.
@@ -146,19 +213,52 @@ describe('typed extensions', () => {
 		expect(decodeExtendedKeyUsage(der)).toEqual([custom]);
 	});
 
-	it('maps numeric context tags to SAN kinds', () => {
-		expect(Object.isFrozen(GENERAL_NAME_TYPE_BY_TAG)).toBe(true);
-		expect(GENERAL_NAME_TYPE_BY_TAG).toEqual([
-			'otherName',
-			'email',
-			'dns',
-			'x400Address',
-			'directoryName',
-			'ediPartyName',
-			'uri',
-			'ip',
-			'registeredID',
-		]);
+	// Independent GeneralNames DER fixtures. Each SEQUENCE contains one GeneralName.
+	it.each([
+		[
+			0,
+			0xa0,
+			'300ba00906032a0304a0020500',
+			{ type: 'otherName', typeId: '1.2.3.4', value: hexToBytes('0500') },
+		],
+		[1, 0x81, '300a81086140622e74657374', { type: 'email', value: 'a@b.test' }],
+		[2, 0x82, '30088206622e74657374', { type: 'dns', value: 'b.test' }],
+		[3, 0xa3, '3004a3023000', { type: 'x400Address', value: hexToBytes('3000') }],
+		[
+			4,
+			0xa4,
+			'3010a40e300c310a300806035504030c0141',
+			{ type: 'directoryName', derHex: '300c310a300806035504030c0141' },
+		],
+		[5, 0xa5, '3007a505a1030c0141', { type: 'ediPartyName', value: hexToBytes('a1030c0141') }],
+		[6, 0x86, '3010860e68747470733a2f2f622e74657374', { type: 'uri', value: 'https://b.test' }],
+		[7, 0x87, '30068704c0000201', { type: 'ip', value: '192.0.2.1' }],
+		[8, 0x88, '300588032a0304', { type: 'registeredID', value: '1.2.3.4' }],
+	] as const)(
+		'maps and encodes GeneralName [%i] with its DER wire tag',
+		(number, tag, hex, name) => {
+			const { type } = name;
+			const der = hexToBytes(hex);
+			expect(Object.isFrozen(GENERAL_NAME_TAGS)).toBe(true);
+			expect(Object.isFrozen(GENERAL_NAME_TAGS[type])).toBe(true);
+			expect(GENERAL_NAME_TAGS[type].tagNumber).toBe(number);
+			expect(GENERAL_NAME_TAGS[type].wireTag).toBe(tag);
+			expect(generalNameTypeByTagNumber(number)).toBe(type);
+			expect(generalNameTypeByWireTag(tag)).toBe(type);
+			expect(generalNameTypeByTagNumber(tag)).toBeUndefined();
+			expect(generalNameTypeByWireTag(number)).toBeUndefined();
+			expect(decodeSubjectAltNames(der)).toEqual([name]);
+			expect(encodeAlternativeNames([name])).toEqual(der);
+			expect(encodeAlternativeNames([{ type: 'unknown', tag, value: der.slice(4) }])).toEqual(der);
+		},
+	);
+
+	it.each([2, 0xa2, 0x89, 0x42])('rejects invalid GeneralName wire tag %i', (tag) => {
+		expect(generalNameTypeByWireTag(tag)).toBeUndefined();
+		expectBuildErrorCode(
+			() => encodeAlternativeNames([{ type: 'unknown', tag, value: Uint8Array.of(65) }]),
+			'invalid_general_name_tag',
+		);
 	});
 
 	it('encodes and decodes a complete GeneralNames sequence', () => {

@@ -39,9 +39,8 @@ certificate the handshake authenticated. The
 [TLS client recipe](./recipes.md#authenticate-a-tls-client) shows the whole
 flow.
 
-Parsing a certificate, matching its fingerprint against an allow-list, and
-`matchCertificatePrivateKey` all work on public material or on a key you
-already hold. Only the transport's proof of possession ties a certificate to
+[Exact SPKI comparison and a local key challenge](./certificates.md#match-a-certificate-to-a-private-key)
+check keys you already hold. Only the transport's proof of possession ties a certificate to
 the peer on the other end of a session.
 
 `buildCandidatePath` builds a path and checks its signatures, issuer validity
