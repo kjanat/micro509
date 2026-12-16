@@ -42,6 +42,8 @@ PRERELEASE. NO DOWNSTREAM USERS.
   show it. Run the example twice and compare the actual console output.
 - Keep tables scannable. Link to configuration or use a Markdown footnote for
   details that would widen a row. Check the rendered result on narrow screens.
+- Avoid middle dots in documentation and UI labels. Use parentheses for
+  secondary details and `×` for multiplication.
 - Run the examples and read their output. Check that the normal case works
   and that each expected failure produces the documented error.
 

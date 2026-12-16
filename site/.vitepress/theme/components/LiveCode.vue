@@ -249,7 +249,7 @@ onMounted(() => {
       <div class="live-code-label">
         <span class="live-code-run">
           Run {{ runCount }}
-          <span v-if="!busy"> · {{ elapsedMs.toFixed(1) }} ms</span>
+          <span v-if="!busy">({{ elapsedMs.toFixed(1) }} ms)</span>
         </span>
         <span class="live-code-actions">
           <button

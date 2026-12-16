@@ -228,12 +228,12 @@ async function decodePrivateBinary(
  * bytes are verified, and RSA integers must be canonical positive `mpint`s.
  *
  * The public key embedded in the file must equal the public half of the
- * private section and its key type, or the result is `key_mismatch`. The
- * private material is then checked cryptographically: for RSA, `p·q = n`,
- * `d·e ≡ 1` modulo both `p-1` and `q-1`, and `iqmp·q ≡ 1 (mod p)`; for every
- * key, a signature made with the private key must verify under the embedded
- * public key. For Ed25519 the 32-byte suffix of the private field must equal
- * the public key.
+ * private section and its key type, or the result is `key_mismatch`.
+ * For every key type, a signature made with the private key must verify
+ * under the embedded public key. For RSA, the importer also checks
+ * `p × q = n`, `d × e ≡ 1` modulo both `p-1` and `q-1`, and
+ * `iqmp × q ≡ 1 (mod p)`. For Ed25519 the 32-byte suffix of the private
+ * field must equal the public key.
  *
  * Both keys are returned extractable. The decoded binary copy of the file is
  * zeroed before returning. JavaScript strings, including the PEM text and the

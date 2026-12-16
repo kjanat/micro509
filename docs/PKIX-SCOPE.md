@@ -743,10 +743,10 @@ makes no SSH transport, agent, certificate or `authorized_keys` option claim.
       identifier that differs from the key type suffix ([RFC 5656 §6.2][rfc5656-section-6.2]),
       trailing data, and a private section whose key type or public key differs
       from the file's public key (`key_mismatch`).
-- [x] Check the private key against the public key: RSA `p·q = n`, `d·e ≡ 1`
-      modulo `p-1` and `q-1`, `iqmp·q ≡ 1 (mod p)`; for every key type a
-      signature made with the private key must verify under the embedded public
-      key; the Ed25519 private field must end with the public key.
+- [x] Verify a signature made with the private key under the embedded public
+      key for every key type. For RSA, check `p × q = n`, `d × e ≡ 1` modulo
+      both `p-1` and `q-1`, and `iqmp × q ≡ 1 (mod p)`. The Ed25519 private
+      field must end with the public key.
 - [x] RSA moduli below `minRsaModulusBits` (default 2048) return `unsupported`.
       The standards leave key strength to the relying party; [RFC 8332 §5.1][rfc8332-section-5.1]
       calls 2048 bits prudent and OpenSSH accepts 1024. Moduli above 16384 bits
