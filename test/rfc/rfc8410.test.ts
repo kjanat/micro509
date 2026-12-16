@@ -4340,7 +4340,7 @@ describe('RFC 8410: Safe Curves for X.509', () => {
 			// { iso(1) member-body(2) us(840) ansi-X9-62(10045) keyType(2) 1 }, and
 			// 2.1.1.1 publishes "curve identifiers for the fifteen NIST-recommended
 			// curves". The expected values are read out of the vendored text rather
-			// than repeated here, so a wrong arc in oids.json fails this.
+			// than repeated here, so a wrong arc in oid-tree.ts fails this.
 			it.each(IMPLEMENTED_CURVES)(
 				'spells a %s key as id-ecPublicKey over the %s OID of RFC 5480 2.1.1.1',
 				async (curve, name) => {

@@ -1,19 +1,9 @@
 import { describe, expect, expectTypeOf, it } from 'bun:test';
-import {
-	linkSync,
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	statSync,
-	writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import type { OidNode } from '#micro509/internal/asn1/oid-tree';
+import { OID_TREE } from '#micro509/internal/asn1/oid-tree';
 import { OIDS as internalOids } from '#micro509/internal/asn1/oids';
 import type { KnownOid, OidName } from '#micro509/oids';
 import * as registry from '#micro509/oids';
-import { registrySource, syncOidRegistry } from '../scripts/oid-registry.ts';
 
 const { OIDS } = registry;
 
@@ -36,30 +26,21 @@ describe('micro509/oids', () => {
 		expect(OIDS.sha256).toBe('2.16.840.1.101.3.4.2.1');
 	});
 
-	it('matches oids.json', async () => {
-		const file = new URL('../src/internal/asn1/oid-values.ts', import.meta.url);
-		expect(await Bun.file(file).text()).toBe(registrySource());
-	});
-
-	it('publishes a complete replacement and leaves current output untouched', () => {
-		const directory = mkdtempSync(join(tmpdir(), 'micro509-oids-'));
-		try {
-			const file = join(directory, 'registry');
-			const previous = join(directory, 'previous');
-			syncOidRegistry(file);
-			expect(readFileSync(file, 'utf8')).toBe(registrySource());
-			const original = statSync(file).ino;
-			syncOidRegistry(file);
-			expect(statSync(file).ino).toBe(original);
-
-			writeFileSync(file, 'outdated');
-			linkSync(file, previous);
-			syncOidRegistry(file);
-			expect(readFileSync(previous, 'utf8')).toBe('outdated');
-			expect(readFileSync(file, 'utf8')).toBe(registrySource());
-			expect(readdirSync(directory).sort()).toEqual(['previous', 'registry']);
-		} finally {
-			rmSync(directory, { recursive: true, force: true });
+	it('publishes every leaf with its full registration path', () => {
+		const entries = new Map<string, string>(Object.entries(OIDS));
+		function check(node: OidNode, path: string[]): void {
+			const arcs = [...path, node.arc];
+			for (const [name, arc] of Object.entries(node.oids ?? {})) {
+				expect(name).toMatch(/^[a-zA-Z_$][a-zA-Z0-9_$]*$/);
+				expect(name).not.toBe('__proto__');
+				const oid = [...arcs, arc].join('.');
+				expect(oid).toMatch(/^[012](?:\.(?:0|[1-9]\d*))+$/);
+				expect(entries.get(name)).toBe(oid);
+				expect(entries.delete(name)).toBe(true);
+			}
+			for (const child of Object.values(node.children ?? {})) check(child, arcs);
 		}
+		for (const root of Object.values(OID_TREE)) check(root, []);
+		expect(entries.size).toBe(0);
 	});
 });

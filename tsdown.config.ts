@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { getBuffer as getFmtBiome } from '@dprint/biome';
 import { createContext } from '@dprint/formatter';
@@ -9,7 +9,7 @@ import { defineConfig } from 'tsdown';
 import jsr from '#jsr' with { type: 'json' };
 import pkg from '#pkg' with { type: 'json' };
 import fmtCfg from './.dprint.json' with { type: 'json' };
-import { syncOidRegistry } from './scripts/oid-registry.ts';
+import { OID_TREE } from './src/internal/asn1/oid-tree.ts';
 
 const fmt = createContext({ useTabs: true, indentWidth: 2, lineWidth: 100, newLineKind: 'lf' });
 fmt.addPlugin(getFmtBiome(), fmtCfg.biome);
@@ -63,21 +63,16 @@ export default defineConfig((options) => [
 		unused: 'ci-only',
 		failOnWarn: 'ci-only',
 		exports,
-		plugins: [
-			{
-				name: 'oid-registry',
-				buildStart() {
-					this.addWatchFile(join(import.meta.dirname, 'src/internal/asn1/oids.json'));
-					syncOidRegistry();
-				},
-			},
-		],
-		watch: options.watch ? ['src/**/*.ts', 'src/internal/asn1/oids.json'] : false,
+		watch: options.watch ? ['src/**/*.ts'] : false,
 		...(options.watch
 			? {}
 			: {
 					hooks: {
 						'build:done': async () => {
+							const tree = { $schema: './oids.schema.json', ...OID_TREE };
+							await writeFile('dist/oids.json', `${JSON.stringify(tree, null, '\t')}\n`);
+							await copyFile('src/internal/asn1/oids.schema.json', 'dist/oids.schema.json');
+
 							// jsr.json
 							const jsrNext = { ...jsr, exports: {} };
 							jsrNext.exports = Object.fromEntries(

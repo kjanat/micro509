@@ -87,8 +87,8 @@
 				"json": {
 					"schemas": [
 						{
-							"fileMatch": ["src/internal/asn1/oids.json"],
-							"url": "./src/internal/asn1/oids.schema.json"
+							"fileMatch": ["dist/oids.json"],
+							"url": "./dist/oids.schema.json"
 						},
 						{
 							"fileMatch": [".stackblitzrc"],

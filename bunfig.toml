@@ -5,7 +5,6 @@ linker = "hoisted"
 jsr = "https://npm.jsr.io"
 
 [test]
-preload                    = ["./scripts/sync-oids.bun.ts"]
 concurrentTestGlob         = "**/*{differential,fuzz}*.test.ts"
 coveragePathIgnorePatterns = ["test/**", "dist/**", "packages/**", "scripts/**", ".claude/**"]
 coverageReporter           = ["text", "lcov"]

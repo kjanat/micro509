@@ -29,7 +29,7 @@ The modules here serve multiple domains.
   bare `throw new Error` stays `malformed`. A catch that replaces a decode
   error with its own message calls `rethrowDecodeRefusal` first.
 - Use integer and length helpers from `asn1/` instead of local reimplementation.
-- Register new OIDs in `asn1/oids.json` under their registration arc; consume
+- Register new OIDs in `asn1/oid-tree.ts` under their registration arc; consume
   them as `OIDS.<name>`. Never inline a dotted-decimal literal in source.
 - URI name constraints and URI-ID matching read a URI's host through
   `shared/uri-host.ts`, so the two decisions see the same host.
