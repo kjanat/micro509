@@ -13,6 +13,8 @@ import {
 	createSelfSignedCertificate,
 	distinguishedNameToString,
 	encodeName,
+	NAME_FIELD_OIDS,
+	nameFieldKeyFromOid,
 	parseCertificatePemOrThrow,
 	relativeDistinguishedNameToString,
 	subjectAltNameLabel,
@@ -22,6 +24,23 @@ import {
 function directoryName(name: Parameters<typeof encodeName>[0]): SubjectAltName {
 	return { type: 'directoryName', derHex: toHex(encodeName(name)) };
 }
+
+describe('distinguished-name field OIDs', () => {
+	it('round-trips every builder field through its attribute OID', () => {
+		expect(Object.isFrozen(NAME_FIELD_OIDS)).toBe(true);
+		expect(NAME_FIELD_OIDS.organization).toBe(OIDS.organizationName);
+		expect(nameFieldKeyFromOid(OIDS.stateOrProvinceName)).toBe('state');
+		for (const [field, oid] of Object.entries(NAME_FIELD_OIDS)) {
+			expect<string | undefined>(nameFieldKeyFromOid(oid)).toBe(field);
+		}
+	});
+
+	it('ignores display aliases and OIDs outside the builder fields', () => {
+		for (const input of ['CN', 'commonName', OIDS.domainComponent, '1.2.3.4', '']) {
+			expect(nameFieldKeyFromOid(input)).toBeUndefined();
+		}
+	});
+});
 
 describe('subjectAltNameToString', () => {
 	it('renders every string-valued variant as its value', () => {
