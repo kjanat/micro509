@@ -153,7 +153,7 @@
       "wrangler": "^4.162.0",
     },
     "deno": {
-      "@deno/doc": "npm:@jsr/deno__doc@0.212.0",
+      "@deno/doc": "npm:@jsr/deno__doc@0.213.0",
       "@types/deno": "^2.7.0",
       "deno": "^2.9.6",
       "importmapify": "^2.0.0",
@@ -251,7 +251,7 @@
 
     "@deno/darwin-x64": ["@deno/darwin-x64@2.9.9", "", { "os": "darwin", "cpu": "x64" }, "sha512-cBJuweQpFfxM6pDbskxcjSCvUbm08jBjgzuJ3Fn+BSaZaiG0tcGR6uN8ihJ4XuHnwqTQ0VKalcsAAVqt98F22w=="],
 
-    "@deno/doc": ["@jsr/deno__doc@0.212.0", "https://npm.jsr.io/~/11/@jsr/deno__doc/0.212.0.tgz", { "dependencies": { "@jsr/deno__cache-dir": "^0.25.0", "@jsr/deno__graph": "^0.100" } }, "sha512-JDK3R4bIyIQ3BU31WSV7tcwEtOWctj8jsc4oH+JCUe7U4FysWnof3F7PFY8iHX4QYQdK+k3CZgP7k3PfK+uasw=="],
+    "@deno/doc": ["@jsr/deno__doc@0.213.0", "https://npm.jsr.io/~/11/@jsr/deno__doc/0.213.0.tgz", { "dependencies": { "@jsr/deno__cache-dir": "^0.25.0", "@jsr/deno__graph": "^0.100" } }, "sha512-QXeLdo0T1uw1Kz7XLs61SvaaGwxgWdYY7Obu1O+2omjL+AyK9fH/xb5IkbbWUin7O4kbZVqF3gC6iikxOyhOUQ=="],
 
     "@deno/linux-arm64-glibc": ["@deno/linux-arm64-glibc@2.9.9", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-DimkAN9Q2gou9J7nk/LrBDIjmyozAMaWZl45wcSvhhtKCwO5cuYwm/a5ygPLzj3W2jAWG07KW0clNV/09C+UVA=="],
 
