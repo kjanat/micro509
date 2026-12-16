@@ -9,7 +9,6 @@ on:
     inputs:
       source-sha: { type: string, required: true }
 permissions: {}
-
 defaults: { run: { shell: "bash -euo pipefail {0}" } }
 
 jobs:
@@ -38,7 +37,7 @@ jobs:
         run: run test:coverage:native
       - name: Upload coverage to Codecov
         if: &OG github.repository == 'kjanat/micro509'
-        uses: &codecov codecov/codecov-action@a99c28d3f0da835de33ff2feb2e15691c7b9641f # v7
+        uses: &codecov codecov/codecov-action@72404638b7f232e9fe665ac9a855a394be48fbbf # PR 1981
         with:
           flags: bun,node
           fail_ci_if_error: true
@@ -69,24 +68,33 @@ jobs:
         run: bun test ./site/.vitepress/theme/components/version-catalog.test.ts
       - name: Every version's examples import the library that version documents
         run: run site:import-maps
-      - run: run playwright:chromium
       - name: Examples run in a browser, with a content blocker simulated
-        run: run site:live-examples
+        env: { PLAYWRIGHT_TASK: site:live-examples }
+        run: &playwright |
+          docker run --rm --init --shm-size=1g \
+            --volume "${GITHUB_WORKSPACE}:/work:ro" --workdir /work \
+            'mcr.microsoft.com/playwright:latest' \
+            node --run '${{ env.PLAYWRIGHT_TASK }}'
 
   runtime-smoke:
     name: Workerd + browser smoke
     runs-on: *U
     timeout-minutes: 25
     permissions: { contents: *r, id-token: write }
+    env:
+      MISE_NODE_VERSION: "22"
     steps:
       - *checkout
       - uses: *TS
-      - run: runner install --no-tools -sf bd playwright:chromium smoke
+      - run: runner install --no-tools -f build
+      - parallel:
+          - run: run smoke:runtimes
+          - name: Chromium smoke
+            env: { PLAYWRIGHT_TASK: smoke:browser }
+            run: *playwright
       - name: Setup Node without native Argon2
-        run: mise install node@22
+        run: mise install "node@${{ env.MISE_NODE_VERSION }}"
       - name: Argon2 fallback after native KeyFormat rejection
-        # Runner reloads mise tool paths, so select Node 22 in mise as well.
-        env: { MISE_NODE_VERSION: "22" }
         run: run test:coverage:portable
       - name: Upload portable fallback coverage to Codecov
         if: *OG
@@ -106,7 +114,5 @@ jobs:
     env: { DIFFERENTIAL_OPENSSL: "1" }
     steps:
       - *checkout
-      - parallel:
-          - uses: *TS
-          - { uses: *SSL }
+      - parallel: [uses: *TS, uses: *SSL]
       - run: runner install --no-tools -f test:differential
