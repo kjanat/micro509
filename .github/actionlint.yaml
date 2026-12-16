@@ -34,5 +34,5 @@ lint:
         options: null
         level: on
 plugins:
-  - ruff
-  - shellcheck
+  - github.com/kjanat/actionlint-plugin-ruff@v0.4.0
+  - github.com/kjanat/actionlint-plugin-shellcheck@v0.3.1
