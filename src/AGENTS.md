@@ -27,7 +27,7 @@ Compact JWS and JWT support RS256/384/512, ES256/384 and native ML-DSA-44/65/87.
   model clearly needs a new public ownership file.
 - A new `src/*.ts` file becomes a published subpath. Add one only for a new
   domain, and rebuild so `jsr.json` and `package.json` publish it.
-- New OIDs go in `src/internal/asn1/oids.json` under their registration arc and
+- New OIDs go in `src/internal/asn1/oid-tree.ts` under their registration arc and
   are consumed as `OIDS.<name>`; never inline a dotted-decimal literal in
   source.
 - Public API additions need both module export and barrel review.

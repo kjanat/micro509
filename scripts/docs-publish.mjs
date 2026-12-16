@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { cp, lstat, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { flag, isMainModule, readFlags } from '@kjanat/dreamcli';
 
 import { publishedCatalog } from '../packages/vitepress-versioned-docs/src/catalog.mjs';
 import {
@@ -283,51 +283,19 @@ export async function assembleDocs(options) {
 	await commitStage(stage, destination);
 }
 
-/** @param {string[]} args @returns {Partial<AssembleOptions>} */
-function parseArgs(args) {
-	/** @type {Partial<AssembleOptions>} */
-	const options = {};
-	for (let index = 0; index < args.length; index += 1) {
-		const arg = args[index];
-		if (arg === '--repair') options.repair = true;
-		else if (arg === '--channel') {
-			const value = args[++index];
-			if (!isPublishedChannel(value)) throw new Error(`invalid channel: ${value}`);
-			options.channel = value;
-		} else if (arg === '--input') options.input = args[++index];
-		else if (arg === '--output') options.output = args[++index];
-		else if (arg === '--version') options.version = args[++index];
-		else throw new Error(`unknown argument: ${arg}`);
-	}
-	return options;
-}
-
-/** @param {Partial<AssembleOptions>} options @returns {AssembleOptions} */
-function requiredOptions(options) {
-	if (
-		options.channel === undefined ||
-		options.input === undefined ||
-		options.output === undefined
-	) {
-		throw new Error(
-			'usage: docs-publish.mjs --channel CHANNEL --input DIR --output DIR [--version TAG] [--repair]',
-		);
-	}
-	return {
-		channel: options.channel,
-		input: options.input,
-		output: options.output,
-		...(options.version === undefined ? {} : { version: options.version }),
-		...(options.repair === undefined ? {} : { repair: options.repair }),
-	};
-}
-
-if (
-	process.argv[1] !== undefined &&
-	import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (isMainModule(import.meta)) {
 	try {
-		await assembleDocs(requiredOptions(parseArgs(process.argv.slice(2))));
+		const options = await readFlags(
+			{
+				channel: flag.enum(['next', 'archive', 'latest']).required(),
+				input: flag.string().required(),
+				output: flag.string().required(),
+				version: flag.string(),
+				repair: flag.boolean(),
+			},
+			{ help: 'off' },
+		);
+		await assembleDocs(options);
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : String(error));
 		process.exitCode = 1;

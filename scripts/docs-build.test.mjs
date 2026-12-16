@@ -8,32 +8,44 @@ import test from 'node:test';
 import { selectReleases } from '../packages/vitepress-versioned-docs/src/releases.mjs';
 import { extractSourceTag, parseArgs, stableVersions } from './docs-build.mjs';
 
-test('parses explicit single-target build modes', () => {
-	assert.deepEqual(parseArgs(['--channel', 'next', '--output', '.publish']), {
-		channel: 'next',
+test('parses explicit single-target build modes', async () => {
+	for (const channel of ['next', 'bootstrap']) {
+		assert.deepEqual(await parseArgs(['--channel', channel, '--output', '.publish']), {
+			channel,
+			output: '.publish',
+		});
+	}
+	const target = ['--version', 'v1.2.3', '--output', '.publish'];
+	assert.deepEqual(await parseArgs(['--channel', 'release', ...target]), {
+		channel: 'release',
+		version: 'v1.2.3',
 		output: '.publish',
 	});
-	assert.deepEqual(
-		parseArgs(['--channel', 'release', '--version', 'v1.2.3', '--output', '.publish']),
-		{
-			channel: 'release',
-			version: 'v1.2.3',
-			output: '.publish',
-		},
-	);
-	assert.deepEqual(
-		parseArgs(['--channel', 'repair', '--version', 'v1.2.3', '--output', '.publish']),
-		{
+	for (const flags of [[], ['--repair']]) {
+		assert.deepEqual(await parseArgs(['--channel', 'repair', ...target, ...flags]), {
 			channel: 'repair',
 			version: 'v1.2.3',
 			output: '.publish',
 			repair: true,
-		},
+		});
+	}
+});
+
+test('rejects invalid build flags before fetching or rendering', async () => {
+	const next = ['--channel', 'next', '--output', '.publish'];
+	await assert.rejects(parseArgs([...next, '--version', 'v1.2.3']), /--version/);
+	await assert.rejects(parseArgs([...next, '--repair']), /--repair/);
+	await assert.rejects(parseArgs([...next, '--unknown']), /--unknown/);
+	await assert.rejects(parseArgs(['--channel', 'next', '--output']), /--output/);
+	await assert.rejects(parseArgs(['--channel', 'latest', '--output', '.publish']), /--channel/);
+	await assert.rejects(
+		parseArgs(['--channel', 'repair', '--output', '.publish']),
+		/stable --version/,
 	);
-	assert.throws(() =>
-		parseArgs(['--channel', 'next', '--version', 'v1.2.3', '--output', '.publish']),
+	await assert.rejects(
+		parseArgs(['--channel', 'release', '--version', 'v1.2.3-rc.1', '--output', '.publish']),
+		/stable --version/,
 	);
-	assert.throws(() => parseArgs(['--channel', 'repair', '--output', '.publish']));
 });
 
 test('bootstrap release selection filters prereleases and sorts stable versions newest first', () => {

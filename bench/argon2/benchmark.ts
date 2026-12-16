@@ -8,7 +8,7 @@ import { cpus } from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { cli, command, flag } from 'dreamcli';
+import { cli, command, flag } from '@kjanat/dreamcli';
 import type { Argon2Input, Argon2Result } from '#micro509/kdf';
 import pkg from '#pkg' with { type: 'json' };
 import { wasmArgon2 } from '#test/oracles/argon2/wasm';

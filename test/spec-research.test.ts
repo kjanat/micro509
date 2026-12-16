@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { runCommand } from 'dreamcli/testkit';
+import { runCommand } from '@kjanat/dreamcli/testkit';
 import { fetchCommand } from '../scripts/fetch-spec.bun.ts';
 import { censusLines } from '../scripts/spec/census-data.ts';
 import { discover } from '../scripts/spec/corpus.ts';

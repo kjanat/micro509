@@ -1,4 +1,4 @@
-import { CLIError } from 'dreamcli';
+import { CLIError } from '@kjanat/dreamcli';
 import type { SourceLine } from './types.ts';
 
 /** Offsets count source lines in the section after page furniture is removed. */

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CLIError } from 'dreamcli';
+import { CLIError } from '@kjanat/dreamcli';
 import { ituIdentifier, parseItu } from './itu.ts';
 import { msIdentifier, parseMs } from './ms.ts';
 import { parsePkits } from './pkits.ts';

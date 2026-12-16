@@ -57,6 +57,10 @@
 			"types": "./dist/keys.d.ts",
 			"default": "./dist/keys.js"
 		},
+		"./oids": {
+			"types": "./dist/oids.d.ts",
+			"default": "./dist/oids.js"
+		},
 		"./pem": {
 			"types": "./dist/pem.d.ts",
 			"default": "./dist/pem.js"
@@ -157,6 +161,7 @@
 		"@dprint/formatter": "catalog:dprint",
 		"@dprint/json": "catalog:dprint",
 		"@gorhill/ubo-core": "0.1.30",
+		"@kjanat/dreamcli": "catalog:",
 		"@kjanat/fmt": "catalog:",
 		"@kjanat/tsc-bridge": "catalog:typebridge",
 		"@kprint/kprint": "catalog:",
@@ -167,7 +172,6 @@
 		"@types/node": "catalog:ts",
 		"biome": "catalog:",
 		"deno": "catalog:deno",
-		"dreamcli": "npm:@kjanat/dreamcli@^5.0.0",
 		"importmapify": "catalog:deno",
 		"jose": "^6.2.17",
 		"jose-v5": "npm:jose@5",
@@ -214,7 +218,7 @@
 		"npm": "12.2.3"
 	},
 	"catalog": {
-		"@kjanat/dreamcli": "npm:@kjanat/dreamcli@^5.0.0",
+		"@kjanat/dreamcli": "^5.9.0",
 		"@kjanat/fmt": "^0.68.0",
 		"@kprint/kprint": "^0.68.0",
 		"biome": "npm:@biomejs/biome@^2.6.7",

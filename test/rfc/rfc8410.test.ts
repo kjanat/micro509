@@ -2492,7 +2492,7 @@ describe('RFC 8410: Safe Curves for X.509', () => {
 			['id-Ed25519', 112, OIDS.ed25519],
 			['id-Ed448', 113, OIDS.ed448],
 		])('registers %s as arc %i of id-edwards-curve-algs', (_name, arc, oid) => {
-			expect(oid).toBe(`${ID_EDWARDS_CURVE_ALGS}.${arc}`);
+			expect<string>(oid).toBe(`${ID_EDWARDS_CURVE_ALGS}.${arc}`);
 			expect(objectIdentifier(oid)).toEqual(
 				Uint8Array.from([0x06, ARC_CONTENT.length + 1, ...ARC_CONTENT, arc]),
 			);
@@ -4340,7 +4340,7 @@ describe('RFC 8410: Safe Curves for X.509', () => {
 			// { iso(1) member-body(2) us(840) ansi-X9-62(10045) keyType(2) 1 }, and
 			// 2.1.1.1 publishes "curve identifiers for the fifteen NIST-recommended
 			// curves". The expected values are read out of the vendored text rather
-			// than repeated here, so a wrong arc in oids.json fails this.
+			// than repeated here, so a wrong arc in oid-tree.ts fails this.
 			it.each(IMPLEMENTED_CURVES)(
 				'spells a %s key as id-ecPublicKey over the %s OID of RFC 5480 2.1.1.1',
 				async (curve, name) => {

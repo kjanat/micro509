@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { runCommand } from 'dreamcli/testkit';
+import { runCommand } from '@kjanat/dreamcli/testkit';
 import { projectRoot, rfcDir } from '#test/helpers';
 import { ituIdentifier, ituMeta, parseItu } from '../scripts/spec/itu.ts';
 import { headingsCommand, listCommand, readCommand, searchCommand } from '../scripts/spec/main.ts';
