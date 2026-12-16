@@ -75,7 +75,7 @@ encoding, or a list mixing a directory name with a URI, cannot authorize the CRL
 
 ### Parse and validate a CRL
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import { createSelfSignedCertificate } from 'micro509';
@@ -117,15 +117,13 @@ if (!validationResult.ok) {
 } else {
   const parsed = validationResult.value;
   const entry = parsed.revokedCertificates[0];
-  const body = crl.pem.trimEnd().split('\n').slice(1, -1).join('');
-  console.log(`\
-validated:  true
-sig algo:   ${parsed.signatureAlgorithmName}
-signature:  …${body.slice(-44)}
-thisUpdate: ${parsed.thisUpdate.toISOString()}
-entry 01:   revoked ${entry?.revocationDate.toISOString().slice(0, 10)}, reason ${entry?.reasonCode}
-revoked 01: ${isCertificateRevoked('01', parsed)}
-revoked 02: ${isCertificateRevoked('02', parsed)}`);
+  console.log('Signature algorithm', parsed.signatureAlgorithmName);
+  console.log('Revoked serial', entry?.serialNumberHex);
+  console.log('Reason', entry?.reasonCode);
+
+  // Only serial 01 appears on this list.
+  console.log('01 revoked', isCertificateRevoked('01', parsed));
+  console.log('02 revoked', isCertificateRevoked('02', parsed));
 }
 ```
 
@@ -273,10 +271,9 @@ const request = await createOcspRequest({
 
 // Parse it back to see the CertID the responder will look up
 const certId = parseOcspRequestDerOrThrow(request.der).requests[0];
-console.log(`\
-serial:   ${certId?.serialNumberHex}
-hashed:   with ${certId?.hashAlgorithmName} (RFC 9919 default)
-key hash: ${certId?.issuerKeyHashHex}`);
+console.log('Serial number', certId?.serialNumberHex);
+console.log('CertID hash algorithm', certId?.hashAlgorithmName);
+console.log('Issuer key hash', certId?.issuerKeyHashHex);
 console.log(request.pem);
 ```
 
@@ -358,17 +355,20 @@ const result = await validateOcspResponse({
 if (result.ok) {
   const entry = result.value.responses?.[0];
   const responder = response.responderId;
-  console.log(`\
-status:     ${response.responseStatus}, ${entry?.certStatus}
-serial:     ${entry?.certId.serialNumberHex}
-certId:     hashed with ${entry?.certId.hashAlgorithmName} (RFC 9919 default)
-responder:  ${responder?.type === 'byKeyHash' ? `key hash ${responder.keyHashHex}` : 'by name'}
-signature:  ${response.signatureAlgorithmName}, verified
-nonce:      ${response.nonce === nonceHex ? 'echoed' : response.nonce}
-window:     ${entry?.thisUpdate.toISOString()} → ${entry?.nextUpdate?.toISOString() ?? 'no nextUpdate'}
-producedAt: ${response.producedAt?.toISOString()}`);
+  console.log('Response status', response.responseStatus);
+  console.log('Certificate status', entry?.certStatus);
+  console.log('Serial number', entry?.certId.serialNumberHex);
+  console.log('CertID hash algorithm', entry?.certId.hashAlgorithmName);
+  if (responder?.type === 'byKeyHash') {
+    console.log('Responder key hash', responder.keyHashHex);
+  }
+  console.log('Verified signature', response.signatureAlgorithmName);
+  console.log('Nonce echoed', response.nonce === nonceHex);
+  console.log('This update', entry?.thisUpdate.toISOString());
+  console.log('Next update', entry?.nextUpdate?.toISOString() ?? 'omitted');
+  console.log('Produced at', response.producedAt?.toISOString());
 } else {
-  console.log(`invalid: ${result.error.code}`);
+  console.log('Invalid response', result.code);
 }
 ```
 
@@ -499,20 +499,15 @@ const result = await checkCertificateRevocation({
 // Evidence failures are represented by an indeterminate status.
 const status = unwrap(result);
 if (status.status === 'revoked') {
-  // CRL evidence reports a RevocationReason name,
-  // OCSP a raw CRLReason integer;
-  // revocationReasonFromCode() maps the integer to
-  // the same name so either path yields one answer
+  // CRLs carry a reason name. Convert the OCSP reason number to the same name.
   const reason =
     status.revocationReason ??
     revocationReasonFromCode(status.revocationReasonCode);
-  console.log(`\
-status:     revoked
-serial:     ${serialHex}
-revoked at: ${status.revokedAt?.toISOString()}
-reason:     ${reason}`);
+  console.log('Revoked serial', serialHex);
+  console.log('Revoked at', status.revokedAt?.toISOString());
+  console.log('Reason', reason);
 } else {
-  console.log('status:', status.status);
+  console.log('Status', status.status);
 }
 ```
 
@@ -596,13 +591,11 @@ const result = await verifyCertificateChain({
 
 if (result.ok) {
   const parsedLeaf = result.value.leaf;
-  console.log(`\
-verified: true
-leaf:     ${parsedLeaf.subject.values.commonName}
-serial:   ${parsedLeaf.serialNumberHex}
-chain:    ${result.value.chain.length} certificates`);
+  console.log('Verified leaf', parsedLeaf.subject.values.commonName);
+  console.log('Serial number', parsedLeaf.serialNumberHex);
+  console.log('Chain length', result.value.chain.length);
 } else {
-  console.log(`verified: false (${result.error.code})`);
+  console.log('Verification failed', result.code);
 }
 ```
 

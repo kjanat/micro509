@@ -9,15 +9,13 @@ Use `micro509/ssh` to read OpenSSH key material into WebCrypto `CryptoKey`s,
 convert it to PEM formats, and write OpenSSH keys again. RSA, Ed25519 and
 ECDSA P-256/P-384/P-521 are supported.
 
-The examples below all use the same Ed25519 demo key. Its public line, private
-file and SPKI are included so each example runs independently and their
-fingerprints can be compared. This key is published demo material.
+The OpenSSH public line, private key file and SPKI below encode the same
+Ed25519 public key. Compare the SHA-256 fingerprints after each conversion.
 
 ## Inspect a public key
 
 Pass the contents of a `.pub` file to `importSshPublicKey`. The result includes
 the comment, algorithm, public `CryptoKey` and OpenSSH-style SHA-256 fingerprint.
-For an existing file, read its text in your application and replace `publicLine`.
 
 <LiveCode data-output="deterministic">
 
@@ -34,7 +32,8 @@ console.log('Public line:', publicLine);
 console.log('Key type:', result.value.keyType);
 console.log('Comment:', result.value.comment);
 console.log('Fingerprint:', result.value.fingerprint);
-console.log('SPKI PEM:\n' + (await exportSpkiPem(result.value.publicKey)));
+const spki = await exportSpkiPem(result.value.publicKey);
+console.log(spki);
 ```
 
 </LiveCode>
@@ -82,22 +81,17 @@ const result = await importOpenSshPrivateKey(privateFile);
 if (!result.ok) throw new Error(result.error.code);
 const imported = result.value;
 
-console.log('Fingerprint:', imported.fingerprint);
-console.log(
-  'Public line:',
-  await exportSshPublicKey(imported.publicKey, {
-    comment: imported.comment,
-  }),
-);
-console.log(
-  'PKCS#8 private key:\n' + (await exportPkcs8Pem(imported.privateKey)),
-);
-console.log(
-  'OpenSSH private key:\n' +
-    (await exportOpenSshPrivateKey(imported.privateKey, {
-      comment: imported.comment,
-    })),
-);
+// The public line includes the comment stored in the private file.
+const options = { comment: imported.comment };
+const publicLine = await exportSshPublicKey(imported.publicKey, options);
+console.log(publicLine);
+console.log('Fingerprint', imported.fingerprint);
+
+// These containers encode the same private key with different PEM labels.
+const pkcs8 = await exportPkcs8Pem(imported.privateKey);
+const openSsh = await exportOpenSshPrivateKey(imported.privateKey, options);
+console.log(pkcs8);
+console.log(openSsh);
 ```
 
 </LiveCode>

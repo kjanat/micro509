@@ -5,9 +5,9 @@ The runnable consumer recipe is [test/jose-migration-fixtures.test.ts](../../tes
 
 It contains 21 synthetic cases, public verification keys, expected verdicts and
 claims, a fixed verification clock (`1900000000` seconds), generation provenance
-and a micro509-produced reverse token. No private keys or production credentials
-are stored. The fixture identities use reserved `.example` names. Do not use
-these tokens or public keys as production trust.
+and a token signed by micro509 for verification with `jose`. A second
+key signs the wrong-key case so it tests signature verification independently
+of issuer validation.
 
 Most tokens are signed with jose 5.10.0. Deliberate duplicate/padded header cases
 are signed over their exact bytes with WebCrypto rather than placeholder
@@ -40,14 +40,8 @@ The test deliberately records differences: micro509 requires exp and rejects
 future iat by default, and refuses duplicates and padded base64url. jose's default
 policy accepts the corresponding independently signed fixtures. The policy
 alignment test demonstrates the explicit opt-outs in micro509 and the matching
-`requiredClaims`/`maxTokenAge` checks in jose. Do not change expected acceptance to
-rejection simply to make a migration green.
-
-The primary and secondary keys are generated once per regeneration and reused
-within this synthetic corpus. Wrong-key cases use a distinct secondary key;
-this is not a global production key cache. Runtime-generated test suites may
-similarly share a pair per suite, but must isolate trust and lifecycle in real
-applications.
+`requiredClaims`/`maxTokenAge` checks in jose. Keep the recorded verdicts for
+both libraries so a change in either default is visible on the next run.
 
 Regenerate in the repository with:
 

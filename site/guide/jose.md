@@ -42,16 +42,13 @@ separate types, audiences and claim policies even when they share signing keys.
 
 ## Verify the same JWT three ways
 
-This runnable example signs one demo token, prints the token and public JWKS,
-and verifies it with each key source. The header's `kid: 'demo-1'` selects the
-matching entry in the JWKS. All three paths apply the same issuer, audience,
-token type and expiry checks.
+Verify one token with a public key, a local JWKS and a remote JWKS.
+The header's `kid: 'demo-1'` selects the same key in both sets. The issuer,
+audience, token type and expiry checks stay the same.
 
-For the remote-resolver path, a small custom transport serves the demo JWKS as
-an HTTP `Response` in memory. This makes the complete example runnable here
-without an external issuer. The resolver still performs key selection, caching
-and real signature verification. [Connecting to your issuer](#connect-to-your-issuer)
-explains how to use its HTTPS endpoint.
+The remote resolver reads an in-memory HTTP response with a five-minute
+cache lifetime. The request counter shows when it reuses that response.
+See [Connect to your issuer](#connect-to-your-issuer) for the HTTPS setup.
 
 <LiveCode>
 
@@ -94,7 +91,7 @@ const local = createJwksKeyResolver(parsed.value);
 let requests = 0;
 const remote = createRemoteJwksKeyResolver({
   url: `${issuer}/.well-known/jwks.json`,
-  // Demo transport. Omit this property to fetch a real issuer's HTTPS URL.
+  // Each transport call counts as one JWKS fetch.
   transport: async (url) => {
     requests++;
     console.log('JWKS request:', url);
@@ -118,17 +115,14 @@ for (const [label, key] of [
   ['Remote JWKS', remote],
 ] as const) {
   const result = await verifyJwt(token, { ...policy, key });
-  console.log(label, result);
   if (!result.ok) throw new Error(`${label}: ${result.code}`);
   console.log(`${label} claims:`, result.value.claims);
 }
 
 // Reuse the resolver for subsequent requests to use its cached JWKS.
-console.log(
-  'Cached verification:',
-  await verifyJwt(token, { ...policy, key: remote }),
-);
-console.log('JWKS requests after two remote verifications:', requests);
+const cached = await verifyJwt(token, { ...policy, key: remote });
+if (!cached.ok) throw new Error(cached.code);
+console.log('JWKS requests after two verifications', requests);
 
 // A valid signature does not make this token valid for a different audience.
 const rejected = await verifyJwt(token, {
@@ -136,7 +130,10 @@ const rejected = await verifyJwt(token, {
   key: remote,
   claims: { issuer, audience: 'api://another-service' },
 });
-console.log('Wrong audience (expected audience_mismatch):', rejected);
+if (rejected.ok || rejected.code !== 'audience_mismatch') {
+  throw new Error('Expected audience_mismatch');
+}
+console.log('Wrong audience', rejected.code);
 ```
 
 </LiveCode>
@@ -154,7 +151,7 @@ acting on those claims.
 ## Connect to your issuer
 
 Configure one `createRemoteJwksKeyResolver` per issuer at application startup.
-Use the issuer's documented JWKS URL and omit the demo's `transport` property.
+Use the issuer's documented JWKS URL and omit `transport`.
 The resolver uses `fetch`. Pass the received compact JWT string to `verifyJwt`
 with that resolver as `key`, as in the example above.
 
@@ -254,9 +251,8 @@ import against a fresh set needs no fetch and leaves the refresh cooldown in pla
 
 ## Handle rejected tokens
 
-A JOSE verification failure has `result.code` at the top level:
-`{ ok: false, code, message, details? }`. The examples print that result so you can
-inspect the code and details. In an application, handle the relevant category:
+When `verifyJwt` returns `ok: false`, branch on `result.code`. A token
+rejection and a key source failure need different responses.
 
 | Codes                                                           | Application response                                                                                      |
 | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -334,10 +330,12 @@ const result = await verifyCompactJws(token, {
   key: keys.publicKey,
   tokenType: { absent: true },
 });
-console.log('Compact JWS:', token);
-console.log('Verification:', result);
-if (result.ok)
-  console.log('Payload:', new TextDecoder().decode(result.value.payload));
+if (!result.ok) throw new Error(result.code);
+
+console.log('Compact JWS', token);
+console.log('Verified algorithm', result.value.header.alg);
+const message = new TextDecoder().decode(result.value.payload);
+console.log('Verified payload', message);
 ```
 
 </LiveCode>
@@ -385,16 +383,18 @@ invalid characters, impossible lengths or nonzero trailing bits. Empty input
 round-trips as an empty string/array. These are byte codecs, not UTF-8 decoders
 or token verification; use `TextEncoder`/`TextDecoder` explicitly for text.
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import { base64UrlEncode, base64UrlDecode } from 'micro509/jose';
 
-const bytes = crypto.getRandomValues(new Uint8Array(32));
+// These bytes encode as +/8= in standard Base64 and -_8 in base64url.
+const bytes = Uint8Array.of(0xfb, 0xff);
 const encoded = base64UrlEncode(bytes);
 const decoded = base64UrlDecode(encoded);
 console.log('URL-safe:', encoded);
-console.log('Round-trip bytes:', decoded?.length);
+if (!decoded) throw new Error('Expected valid base64url');
+console.log('Decoded bytes', Array.from(decoded));
 console.log('Padding rejected:', base64UrlDecode(encoded + '=') === undefined);
 ```
 
@@ -494,8 +494,8 @@ const keys = await crypto.subtle.generateKey(algorithm, false, [
 ]);
 if (!('privateKey' in keys)) throw new Error('Expected a key pair');
 
-// Publish only the public key. Serialization omits the unused fields
-// that workerd 2026-12-08 sets to undefined on public AKP keys.
+// JSON serialization drops the undefined fields that workerd 2026-12-08
+// adds to public AKP keys. parseJwks reads the resulting wire format.
 const publicJwk = await crypto.subtle.exportKey('jwk', keys.publicKey);
 const publishedKeys = JSON.stringify({ keys: [publicJwk] });
 

@@ -18,15 +18,13 @@ native operation runs through the TypeScript implementation.
 
 ## Encrypt and decrypt a message
 
-The example uses a disposable demo password and RFC 9106's 64 MiB Argon2id
-parameter set. `memoryKiB` is measured in **KiB**, `passes` is the number of passes
-through that memory, and `parallelism` is the number of lanes. The 32-byte output
-becomes an AES-256-GCM key.
+RFC 9106's second recommended Argon2id profile uses 64 MiB of memory
+(`memoryKiB: 65536`), three passes and four lanes. Its 32-byte output
+becomes the AES-256-GCM key.
 
-Each run prints a compact encrypted record with base64url-encoded binary fields.
-It serializes and reloads that JSON, validates its fields, derives the key again,
-and verifies the recovered message. It also modifies the ciphertext to demonstrate
-AES-GCM authentication. Neither the password nor derived key is printed or saved.
+To decrypt the message later, the reader needs the password and the saved
+record. The record carries the Argon2 parameters, salt, IV and ciphertext.
+Changing even one ciphertext byte makes AES-GCM authentication fail.
 
 <LiveCode>
 
@@ -72,16 +70,20 @@ try {
     key,
     new TextEncoder().encode(message),
   );
-  const saved = JSON.stringify({
-    format: 1,
-    kdf: parameters,
-    passwordEncoding: 'UTF-8',
-    salt: encode(salt),
-    cipher: 'AES-256-GCM',
-    iv: encode(iv),
-    ciphertext: encode(new Uint8Array(ciphertext)),
-  });
-  console.log('Saved record:', saved);
+  const saved = JSON.stringify(
+    {
+      format: 1,
+      kdf: parameters,
+      passwordEncoding: 'UTF-8',
+      salt: encode(salt),
+      cipher: 'AES-256-GCM',
+      iv: encode(iv),
+      ciphertext: encode(new Uint8Array(ciphertext)),
+    },
+    null,
+    2,
+  );
+  console.log('Saved record', saved);
 
   // Later: reload the saved JSON and use the same password.
   const record = loadRecord(saved);
@@ -239,8 +241,8 @@ Limits apply per call. Four simultaneous 64 MiB derivations can use about
 
 ## Open an existing format
 
-The format defines the password preprocessing and parameters. Applying the demo's
-parameters to an existing file will derive a different key.
+Use the password preprocessing and KDF parameters recorded by the file format.
+Changing either derives a different key.
 
 | Format                  | Inputs to prepare                                                                                                                                                                                            |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

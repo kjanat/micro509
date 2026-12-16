@@ -13,7 +13,8 @@ service with `parseJwks` and `createJwksKeyResolver`; it does not reimplement HT
 Keep original response text/bytes in the shared cache. Parse those bytes before
 creating a resolver: `JSON.stringify(JSON.parse(raw))` cannot recover duplicate
 members. Legacy object entries may use `validateJwks`, with its explicitly weaker
-lexical guarantees. Never serialize imported `CryptoKey` objects into arbitrary KV.
+lexical guarantees. Keep the resolver and its imported `CryptoKey` handles local
+to each worker. JSON serialization loses the key material.
 
 ## Keep two cache layers
 
@@ -39,14 +40,14 @@ A verification already underway can finish under the snapshot it acquired.
 The `readRaw(config, force)` adapter must preserve raw bytes and, when `force` is
 true, ask the application's refresh service to bypass its old shared entry. Its
 expiry must reflect authoritative freshness, not the time an old KV value was
-read. Production adapters also bound transport time, response bytes and parallel
-origin work; the library parser independently bounds document/key size.
+read. Bound request time, response bytes and parallel fetches in the adapter.
+The parser limits document size and key count after the response arrives.
 
 ## Execute the cache lifecycle
 
-The in-memory raw store here is a controlled fixture for the shared-cache service.
-It uses real RSA signatures and two different signing keys. A production adapter
-replaces `readRaw`; it does not change the verification/trust boundary.
+Here `readRaw` reads from an in-memory map. Two issuers use the same `kid`
+with different RSA keys, so a cache indexed by `kid` alone would select the
+wrong key. The read counter shows when concurrent requests share one load.
 
 <LiveCode data-output="deterministic">
 
@@ -109,7 +110,8 @@ let reads = 0;
 let unavailable = false;
 async function readRaw(config: Config, _force: boolean): Promise<Raw> {
   reads++;
-  await Promise.resolve(); // Real asynchronous shared-store boundary; concurrent callers can coalesce.
+  // Yield once so a second caller can join this pending read.
+  await Promise.resolve();
   if (unavailable) throw new Error('fixture refresh unavailable');
   const raw = shared.get(config.source);
   if (raw === undefined) throw new Error('missing fixture source');

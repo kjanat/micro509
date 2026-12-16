@@ -126,15 +126,13 @@ const result = await verifyCertificateChain({
 
 if (result.ok) {
   const parsedLeaf = result.value.leaf;
-  console.log(`\
-Valid chain: ${result.value.chain.length} certificates
-leaf:        ${parsedLeaf.subject.values.commonName}
-serial:      ${parsedLeaf.serialNumberHex}
-expires:     ${parsedLeaf.notAfter.toISOString()}`);
+  console.log('Chain length', result.value.chain.length);
+  console.log('Verified leaf', parsedLeaf.subject.values.commonName);
+  console.log('Serial number', parsedLeaf.serialNumberHex);
+  console.log('Expires', parsedLeaf.notAfter.toISOString());
 } else {
-  console.log(`\
-Failed:   ${result.error.code}
-At index: ${result.error.index}`);
+  console.log('Verification failed', result.code);
+  console.log('Certificate index', result.error.index);
 }
 ```
 
@@ -250,7 +248,7 @@ Four built-in validation profiles. `serverAuth`,
 `validateForCa` wrappers; code signing has its own
 `validateForCodeSigning` profile:
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import {
@@ -271,27 +269,27 @@ const root = await createSelfSignedCertificate({
 });
 
 // Issue a leaf with the extended key usage under test
-async function issue(cn = '', eku = '') {
-  if (eku !== 'serverAuth' && eku !== 'clientAuth' && eku !== 'codeSigning') {
-    throw new Error(`Unsupported EKU: ${eku}`);
-  }
+async function issue(
+  hostname: string,
+  purpose: 'serverAuth' | 'clientAuth' | 'codeSigning',
+) {
   const keys = await generateKeyPair();
   return createCertificate({
     issuer: { commonName: 'Demo Root CA' },
-    subject: { commonName: cn },
+    subject: { commonName: hostname },
     publicKey: keys.publicKey,
     signerPrivateKey: root.keyPair.privateKey,
     issuerCertificate: root.certificate.pem,
     extensions: {
-      extendedKeyUsage: [eku],
-      subjectAltNames: [{ type: 'dns', value: cn }],
+      extendedKeyUsage: [purpose],
+      subjectAltNames: [{ type: 'dns', value: hostname }],
     },
   });
 }
 
-// TLS server (default)
+// Require the serverAuth usage for the server certificate.
 const server = await issue('srv.example', 'serverAuth');
-const r1 = await verifyCertificateChain({
+const serverCheck = await verifyCertificateChain({
   leaf: server.pem,
   roots: [root.certificate.pem],
   purpose: 'serverAuth',
@@ -299,7 +297,7 @@ const r1 = await verifyCertificateChain({
 
 // TLS client
 const client = await issue('cli.example', 'clientAuth');
-const r2 = await verifyCertificateChain({
+const clientCheck = await verifyCertificateChain({
   leaf: client.pem,
   roots: [root.certificate.pem],
   purpose: 'clientAuth',
@@ -307,7 +305,7 @@ const r2 = await verifyCertificateChain({
 
 // Code signing
 const signer = await issue('sign.example', 'codeSigning');
-const r3 = await validateForCodeSigning({
+const signingCheck = await validateForCodeSigning({
   leaf: signer.pem,
   roots: [root.certificate.pem],
 });
@@ -325,24 +323,28 @@ const intermediate = await createCertificate({
     keyUsage: ['keyCertSign', 'cRLSign'],
   },
 });
-const r4 = await verifyCertificateChain({
+const caCheck = await verifyCertificateChain({
   leaf: intermediate.pem,
   roots: [root.certificate.pem],
   purpose: 'ca',
 });
 
-console.log(`\
-serverAuth:  ${r1.ok ? `ok, serial ${r1.value.leaf.serialNumberHex}` : `${r1.error.code}@${r1.error.index}`}
-clientAuth:  ${r2.ok ? `ok, serial ${r2.value.leaf.serialNumberHex}` : `${r2.error.code}@${r2.error.index}`}
-codeSigning: ${r3.ok ? `ok, serial ${r3.value.leaf.serialNumberHex}` : `${r3.error.code}@${r3.error.index}`}
-ca:          ${r4.ok ? `ok, serial ${r4.value.leaf.serialNumberHex}` : `${r4.error.code}@${r4.error.index}`}`);
+for (const [purpose, result] of [
+  ['TLS server', serverCheck],
+  ['TLS client', clientCheck],
+  ['Code signing', signingCheck],
+  ['Intermediate CA', caCheck],
+] as const) {
+  if (!result.ok) throw new Error(result.code);
+  console.log(purpose, result.value.leaf.subject.values.commonName);
+}
 ```
 
 </LiveCode>
 
 ## Service identity matching
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import {
@@ -363,9 +365,10 @@ const { certificate } = await createSelfSignedCertificate({
 
 const parsed = unwrap(parseCertificatePem(certificate.pem));
 
+const hostname = 'example.com';
 const result = matchServiceIdentity({
   certificate: parsed,
-  serviceIdentity: { type: 'dns', value: 'example.com' },
+  serviceIdentity: { type: 'dns', value: hostname },
 });
 
 const sans = (parsed.subjectAltNames ?? [])
@@ -373,13 +376,10 @@ const sans = (parsed.subjectAltNames ?? [])
   .join(', ');
 
 if (result.ok) {
-  console.log(`\
-matched: dns example.com
-SANs:    ${sans}
-serial:  ${parsed.serialNumberHex}`);
+  console.log('Matched DNS name', hostname);
+  console.log('Certificate names', sans);
 } else {
-  console.log(result.error.code);
-  // 'subject_alt_name_mismatch' | ...
+  console.log('No match', result.code);
 }
 ```
 
@@ -493,7 +493,7 @@ Every other error-code union in the library is tabled in the
 
 ## CSR verification
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import {
@@ -503,7 +503,7 @@ import {
   verifyCertificateSigningRequest,
 } from 'micro509';
 
-// Build a CSR to verify
+// Sign the request with the private key for the public key in the CSR.
 const keyPair = await generateKeyPair({ kind: 'ed25519' });
 const csr = await createCertificateSigningRequest({
   subject: { commonName: 'csr.example' },
@@ -520,14 +520,11 @@ if (result.ok) {
   const sans = (result.value.subjectAltNames ?? [])
     .map((name) => subjectAltNameToString(name))
     .join(', ');
-  const body = csr.pem.trimEnd().split('\n').slice(1, -1).join('');
-  console.log(`\
-subject:   ${result.value.subject.values.commonName}
-sig algo:  ${result.value.signatureAlgorithmName}
-SANs:      ${sans}
-signature: …${body.slice(-44)}`);
+  console.log('Verified subject', result.value.subject.values.commonName);
+  console.log('Signature algorithm', result.value.signatureAlgorithmName);
+  console.log('Requested names', sans);
 } else {
-  console.log('CSR invalid:', result.error.code);
+  console.log('CSR invalid', result.code);
 }
 ```
 
@@ -607,7 +604,7 @@ returns the signature beside its `AlgorithmIdentifier` material;
 `verifySignature` checks it against the signer's SubjectPublicKeyInfo,
 retrying the alternate DER/raw ECDSA encoding when needed.
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import {
@@ -616,6 +613,7 @@ import {
   signData,
   verifySignature,
 } from 'micro509/crypto';
+import { toHex } from 'micro509/der';
 import {
   createSelfSignedCertificate,
   parseCertificatePem,
@@ -631,44 +629,39 @@ const parsed = unwrap(parseCertificatePem(certificate.pem));
 const data = new TextEncoder().encode('release-v1.tar.gz');
 const signed = await signData(keyPair.privateKey, data);
 
-const result = await verifySignature({
-  signerSpkiDer: parsed.subjectPublicKeyInfoDer,
-  signatureAlgorithm: { oid: signed.algorithmOid },
-  publicKeyAlgorithm: {
-    oid: parsed.publicKeyAlgorithmOid,
-    parametersOid: parsed.publicKeyParametersOid,
-  },
-  signature: signed.signature,
-  data,
-});
+// The EC key's parameters identify its named curve.
+const curveOid = parsed.publicKeyParametersOid;
+if (!curveOid) throw new Error('Expected a named curve in the SPKI');
 
-const tampered = await verifySignature({
+// Keep the signature and public key fixed, then change only the data.
+const verification = {
   signerSpkiDer: parsed.subjectPublicKeyInfoDer,
   signatureAlgorithm: { oid: signed.algorithmOid },
   publicKeyAlgorithm: {
     oid: parsed.publicKeyAlgorithmOid,
-    parametersOid: parsed.publicKeyParametersOid,
+    parametersOid: curveOid,
   },
   signature: signed.signature,
+};
+
+const original = await verifySignature({ ...verification, data });
+const changed = await verifySignature({
+  ...verification,
   data: new TextEncoder().encode('release-v2.tar.gz'),
 });
 
-// ECDSA signatures convert between the DER encoding
-// X.509/CMS embed and the raw r||s form WebCrypto and
-// JOSE use, bridging an HSM or JWS signature into a
-// PKIX structure, or the other way around.
+// A provider failure gives ok: false. A completed check reports valid.
+if (!original.ok) throw new Error(original.reason);
+if (!changed.ok) throw new Error(changed.reason);
+console.log('Original data verified', original.valid);
+console.log('Changed data verified', changed.valid);
+
+// WebCrypto uses two fixed-width integers for P-256. X.509 encodes
+// those integers in a DER sequence.
 const raw = ecdsaSignatureDerToRaw(signed.signature, 'P-256');
 const der = ecdsaSignatureRawToDer(raw, 'P-256');
-
-const rawHex = Array.from(raw, (byte) =>
-  byte.toString(16).padStart(2, '0'),
-).join('');
-console.log(`\
-algorithm: ${signed.algorithmOid}
-valid:     ${result.ok && result.valid}
-tampered:  ${tampered.ok && tampered.valid}
-raw r||s:  ${raw.length} bytes, ${rawHex.slice(0, 48)}…
-DER again: ${der.length} bytes`);
+console.log('Raw signature bytes', raw.length);
+console.log('DER encoding restored', toHex(der) === toHex(signed.signature));
 ```
 
 </LiveCode>
@@ -684,14 +677,16 @@ and `'raw'` for RSA or Ed25519.
 This example imports a public JWK once, then checks a signature and an altered
 message with the same non-extractable key.
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import { generateKeyPair } from 'micro509/keys';
 import { signData, verifySignatureWithKey } from 'micro509/crypto';
 
 const keys = await generateKeyPair({ kind: 'rsa', modulusLength: 2048 });
-const jwk = await crypto.subtle.exportKey('jwk', keys.publicKey);
+const jwk = await keys.exportPublicJwk();
+
+// Import once with verify usage and disable subsequent export.
 const publicKey = await crypto.subtle.importKey(
   'jwk',
   jwk,
@@ -699,29 +694,29 @@ const publicKey = await crypto.subtle.importKey(
   false,
   ['verify'],
 );
+
 const data = new TextEncoder().encode('release-v1.tar.gz');
 const signed = await signData(keys.privateKey, data);
+
+// The PKCS#1 v1.5 signature OID identifies both the scheme and the hash.
 const input = {
   publicKey,
-  signatureAlgorithm: {
-    oid: signed.algorithmOid,
-    parametersDer: signed.parametersDer,
-  },
+  signatureAlgorithm: { oid: signed.algorithmOid },
   signatureEncoding: 'raw',
   signature: signed.signature,
-  data,
 } as const;
 
-console.log('Public JWK:', jwk);
-console.log('Key extractable:', publicKey.extractable);
-console.log('Verification:', await verifySignatureWithKey(input));
-console.log(
-  'Altered message:',
-  await verifySignatureWithKey({
-    ...input,
-    data: new TextEncoder().encode('release-v2.tar.gz'),
-  }),
-);
+const original = await verifySignatureWithKey({ ...input, data });
+const changed = await verifySignatureWithKey({
+  ...input,
+  data: new TextEncoder().encode('release-v2.tar.gz'),
+});
+if (!original.ok) throw new Error(original.reason);
+if (!changed.ok) throw new Error(changed.reason);
+
+console.log('Key extractable', publicKey.extractable);
+console.log('Original data verified', original.valid);
+console.log('Changed data verified', changed.valid);
 ```
 
 </LiveCode>

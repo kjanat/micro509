@@ -157,11 +157,10 @@ for (const id of [
 Copy the [independent corpus and consumer recipe](https://github.com/kjanat/micro509/tree/master/examples/jose-migration)
 into the migrating application's suite. It includes tampered payload/signature,
 wrong-key, issuer/audience and exp/iat/nbf boundaries, malformed encodings,
-duplicate JSON, real signed unsupported-algorithm and unsecured-token cases.
-The wrong-key fixture uses a separate key; never use a newly micro509-generated
-token as your only test of a newly micro509-backed verifier. Both libraries may
-use the same WebCrypto provider, so this checks independent JOSE behavior rather
-than provider diversity.
+duplicate JSON, a PS256 signature rejected by an RS256-only policy and an
+unsecured token. A separate key signs the wrong-key case. Independent
+signers and verifiers can catch disagreements about JOSE encoding even when
+both use the same WebCrypto provider.
 
 ## Preserve the authentication and application boundaries
 

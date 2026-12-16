@@ -53,9 +53,9 @@ import it straight from a CDN.
 </script>
 ```
 
-Subpaths work the same way — `https://esm.run/micro509/x509` — and pinning a
-version (`https://esm.run/micro509@{{ $frontmatter.packageVersion }}`) is what
-you want in production, so a release cannot change under you.
+Use `https://esm.run/micro509/x509` for a subpath. To keep the same release
+across page loads, pin the version in the URL, for example
+`https://esm.run/micro509@{{ $frontmatter.packageVersion }}`.
 
 - [`examples/browser`][browser-example] is that, in full: one HTML file that issues a certificate and parses it back, with nothing installed and nothing built. [open in stackblitz][browser-example:stackblitz]
 - [`examples/vite`][vite-example]: the same demo with types and a dev server. [open in stackblitz][vite-example:stackblitz]
@@ -175,14 +175,13 @@ if (!result.ok) {
   const sans = (parsed.subjectAltNames ?? [])
     .map((name) => subjectAltNameToString(name))
     .join(', ');
-  console.log(`\
-subject:   ${parsed.subject.values.commonName}
-org:       ${parsed.subject.values.organization}
-serial:    ${parsed.serialNumberHex}
-sig algo:  ${parsed.signatureAlgorithmName}
-pubkey:    ${parsed.publicKeyAlgorithmName}
-key usage: ${parsed.keyUsage?.flags.join(', ') ?? 'none'}
-SANs:      ${sans}`);
+  console.log('Subject', parsed.subject.values.commonName);
+  console.log('Organization', parsed.subject.values.organization);
+  console.log('Serial number', parsed.serialNumberHex);
+  console.log('Signature algorithm', parsed.signatureAlgorithmName);
+  console.log('Public key algorithm', parsed.publicKeyAlgorithmName);
+  console.log('Key usage', parsed.keyUsage?.flags.join(', ') ?? 'none');
+  console.log('Alternative names', sans);
 }
 ```
 
@@ -190,7 +189,7 @@ SANs:      ${sans}`);
 
 ### Verify a chain
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import {
@@ -232,21 +231,19 @@ const result = await verifyCertificateChain({
   },
 });
 
-if (result.ok) {
-  const { leaf: parsed } = result.value;
-  console.log(`\
-verified ${parsed.subject.values.commonName}
-  issuer:       ${parsed.issuer.values.commonName}
-  serial:       ${parsed.serialNumberHex}
-  chain length: ${result.value.chain.length}`);
-}
+if (!result.ok) throw new Error(result.code);
+
+const { leaf: verified, chain } = result.value;
+console.log('Verified host', verified.subject.values.commonName);
+console.log('Issuer', verified.issuer.values.commonName);
+console.log('Chain length', chain.length);
 ```
 
 </LiveCode>
 
 ### Reject a self-signed leaf
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import { createSelfSignedCertificate, verifyCertificateChain } from 'micro509';
@@ -255,24 +252,21 @@ const { certificate } = await createSelfSignedCertificate({
   subject: { commonName: 'rogue.example' },
 });
 
-// Self-signed leaf is rejected even when listed as a root
-const trusted = await verifyCertificateChain({
-  leaf: certificate.pem,
-  roots: [certificate.pem],
-});
+// Listing a root and allowing that same certificate as the leaf are
+// separate policy decisions.
+const inputs = { leaf: certificate.pem, roots: [certificate.pem] };
+const rejected = await verifyCertificateChain(inputs);
+if (rejected.ok || rejected.code !== 'self_signed_leaf_not_allowed') {
+  throw new Error('Expected self_signed_leaf_not_allowed');
+}
+console.log('Default policy', rejected.code);
 
-// Explicit opt-in allows it for development use
-const selfSigned = await verifyCertificateChain({
-  leaf: certificate.pem,
-  roots: [certificate.pem],
-  /** Allow a self-signed leaf. @default false */
+const accepted = await verifyCertificateChain({
+  ...inputs,
   allowSelfSignedLeaf: true,
 });
-
-console.log(`\
-trusted: ${trusted.ok} (${!trusted.ok && trusted.error.code})
-opt-in:  ${selfSigned.ok}
-serial:  ${selfSigned.ok ? selfSigned.value.leaf.serialNumberHex : ''}`);
+if (!accepted.ok) throw new Error(accepted.code);
+console.log('Accepted leaf', accepted.value.leaf.subject.values.commonName);
 ```
 
 </LiveCode>

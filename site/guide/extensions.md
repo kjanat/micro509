@@ -70,7 +70,7 @@ select a specialized variant such as `srv` or `upn` during decoding.
 `micro509/der` ships the builders to produce one without hand-assembling
 bytes:
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import { createSelfSignedCertificate, unwrap } from 'micro509';
@@ -84,7 +84,7 @@ import { findExtension, parseCertificatePem } from 'micro509/x509';
 
 // A private extension: SEQUENCE { tier UTF8String, seats INTEGER }
 const LICENSE_OID = '1.3.6.1.4.1.55555.1';
-const seats = crypto.getRandomValues(new Uint32Array(1))[0] ?? 25;
+const seats = 25;
 const payload = derSequence([
   derUtf8String('enterprise'),
   derIntegerFromNumber(seats),
@@ -100,11 +100,11 @@ const { certificate } = await createSelfSignedCertificate({
 const parsed = unwrap(parseCertificatePem(certificate.pem));
 const raw = findExtension(parsed.extensions, LICENSE_OID);
 
-console.log(`\
-oid:      ${raw?.oid}
-critical: ${raw?.critical}
-payload:  ${toHex(payload)}
-carried:  ${raw?.valueHex}`);
+if (!raw) throw new Error('Missing license extension');
+console.log('Extension OID', raw.oid);
+console.log('Critical', raw.critical);
+console.log('Encoded license', toHex(payload));
+console.log('Value in the certificate', raw.valueHex);
 ```
 
 </LiveCode>
@@ -115,7 +115,7 @@ A `defineExtensionDecoder` registered through `ParseOptions` runs during
 parsing and lands its typed result on the parsed certificate, next to the
 built-in fields:
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import { createSelfSignedCertificate, unwrap } from 'micro509';
@@ -145,8 +145,8 @@ const license = defineExtensionDecoder({
   },
 });
 
-// Same certificate shape as the previous example
-const seats = crypto.getRandomValues(new Uint32Array(1))[0] ?? 25;
+// Encode the license in the same field order the decoder expects.
+const seats = 25;
 const { certificate } = await createSelfSignedCertificate({
   subject: { commonName: 'licensed.example' },
   extensions: {
@@ -169,9 +169,9 @@ const parsed = unwrap(
 );
 
 const decoded = parsed.decodedExtensionMap?.license;
-console.log(`\
-tier:  ${decoded?.value.tier}
-seats: ${decoded?.value.seats}`);
+if (!decoded) throw new Error('Missing decoded license');
+console.log('Tier', decoded.value.tier);
+console.log('Seats', decoded.value.seats);
 ```
 
 </LiveCode>
@@ -187,7 +187,7 @@ The readers work on any DER, not only extension payloads. Every reader has
 two forms. The plain form returns a typed `Result` and `OrThrow` throws, the same split
 as the rest of the library.
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import { createSelfSignedCertificate } from 'micro509';
@@ -195,11 +195,11 @@ import {
   decodeDerOidOrThrow,
   derChildrenOrThrow,
   readDerRootOrThrow,
-  toHex,
 } from 'micro509/der';
 
 const { certificate } = await createSelfSignedCertificate({
   subject: { commonName: 'walk.example' },
+  algorithm: { kind: 'ed25519' },
 });
 
 // Certificate ::= SEQUENCE { tbsCertificate, signatureAlgorithm, signature }
@@ -215,10 +215,12 @@ if (algorithm === undefined) {
   throw new Error('empty AlgorithmIdentifier');
 }
 
-console.log(`\
-tbs:       tag 0x${tbs.tag.toString(16)}, ${tbs.value.length} bytes
-sig algo:  ${decodeDerOidOrThrow(algorithm)}
-signature: ${toHex(sig.value).slice(0, 48)}…`);
+console.log('TBSCertificate tag (hex)', tbs.tag.toString(16));
+console.log('Signature algorithm OID', decodeDerOidOrThrow(algorithm));
+
+// The first octet of a DER BIT STRING counts unused bits.
+console.log('Unused bits', sig.value[0]);
+console.log('Signature bytes', sig.value.length - 1);
 ```
 
 </LiveCode>

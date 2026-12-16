@@ -74,6 +74,8 @@ import {
   parseCertificatePem,
   unwrap,
 } from 'micro509';
+import { OIDS } from 'micro509/oids';
+import { findExtension } from 'micro509/x509';
 
 // Create a CA
 const ca = await createSelfSignedCertificate({
@@ -106,12 +108,14 @@ const leaf = await createCertificate({
 });
 
 const parsed = unwrap(parseCertificatePem(leaf.pem));
-console.log(`\
-leaf:    ${parsed.subject.values.commonName}
-issuer:  ${parsed.issuer.values.commonName}
-serial:  ${parsed.serialNumberHex}
-expires: ${parsed.notAfter.toISOString()}
-sig:     ${parsed.signatureAlgorithmName}`);
+console.log('Subject', parsed.subject.values.commonName);
+console.log('Issuer', parsed.issuer.values.commonName);
+console.log('Serial number', parsed.serialNumberHex);
+console.log('Expires', parsed.notAfter.toISOString());
+console.log('Signature algorithm', parsed.signatureAlgorithmName);
+
+const san = findExtension(parsed.extensions, OIDS.subjectAltName);
+console.log('Critical SAN', san?.critical);
 ```
 
 </LiveCode>
@@ -151,7 +155,6 @@ import {
   unwrap,
 } from 'micro509';
 
-// Build a certificate inline, then parse it back
 const { certificate } = await createSelfSignedCertificate({
   subject: {
     commonName: 'example.com',
@@ -170,26 +173,25 @@ const { certificate } = await createSelfSignedCertificate({
 
 const parsed = unwrap(parseCertificatePem(certificate.pem));
 
-// Typed metadata: RFC 4514 DN rendering, the random
-// serial, the embedded subject key identifier, and the
-// raw extension list with criticality
+// Prefix each alternative name with its type, such as DNS or IP.
 const sans = (parsed.subjectAltNames ?? []).map((name) =>
   subjectAltNameToString(name, { prefix: true }),
 );
-const days = Math.round(
-  (parsed.notAfter.getTime() - parsed.notBefore.getTime()) / 86_400_000,
-);
-console.log(`\
-subject:    ${distinguishedNameToString(parsed.subject)}
-serial:     ${parsed.serialNumberHex}
-public key: ${parsed.publicKeyAlgorithmName}, SKI ${parsed.subjectKeyIdentifier}
-signature:  ${parsed.signatureAlgorithmName}
-validity:   ${days} days from ${parsed.notBefore.toISOString().slice(0, 10)}
-key usage:  ${parsed.keyUsage?.flags.join(', ')}
-SANs:       ${sans.join(', ')}
-extensions: ${parsed.extensions
-  .map((ext) => `${ext.oid}${ext.critical ? ' (critical)' : ''}`)
-  .join(', ')}`);
+
+console.log('Subject', distinguishedNameToString(parsed.subject));
+console.log('Serial number', parsed.serialNumberHex);
+console.log('Public key', parsed.publicKeyAlgorithmName);
+console.log('Subject key identifier', parsed.subjectKeyIdentifier);
+console.log('Signature algorithm', parsed.signatureAlgorithmName);
+console.log('Valid from', parsed.notBefore.toISOString());
+console.log('Valid until', parsed.notAfter.toISOString());
+console.log('Key usage', parsed.keyUsage?.flags.join(', '));
+console.log('Alternative names', sans.join(', '));
+
+// Each extension carries its own critical bit.
+for (const extension of parsed.extensions) {
+  console.log(extension.oid, 'critical', extension.critical);
+}
 ```
 
 </LiveCode>
@@ -309,40 +311,30 @@ const leaf = await createCertificate({
   issuerCertificate: ca.certificate.pem,
 });
 
-// A typical fullchain dump: certificates in whatever
-// order, with a stray private key between them
+// The chain parser reads CERTIFICATE blocks and skips other PEM labels.
 const bundle = [
   leaf.pem,
-  await ca.keyPair.exportPkcs8Pem(),
+  await leafKeys.exportPkcs8Pem(),
   ca.certificate.pem,
 ].join('\n');
 
 const chain = unwrap(parseCertificateChainPem(bundle));
-console.log(`${chain.length} certificates parsed, key block skipped`);
+console.log('Certificates parsed', chain.length);
 
-// Sort out who is who: CA flags, then issuer -> subject
-// links by RFC 5280 semantic DN comparison
+// Matching names identify possible issuers. Only signature verification
+// can confirm that a candidate key signed the certificate.
 for (const cert of chain) {
-  const role = cert.basicConstraints?.ca === true ? 'CA  ' : 'leaf';
   const issuer = chain.find((candidate) =>
     compareDistinguishedNames(cert.issuer, candidate.subject),
   );
-  const signer =
-    issuer === cert
-      ? 'self-signed'
-      : `issued by ${issuer?.subject.values.commonName}`;
-  console.log(
-    `${role} ${(cert.subject.values.commonName ?? '?').padEnd(16)} ${signer}, serial ${cert.serialNumberHex}`,
-  );
+  console.log('Subject', cert.subject.values.commonName);
+  console.log('Is a CA', cert.basicConstraints?.ca === true);
+  console.log('Issuer name matches', issuer?.subject.values.commonName);
 }
 
-// PEM, DER, or already-parsed: one normalizer
 const fromDer = parseCertificateFromSource(leaf.der);
-console.log(
-  `DER  ${(fromDer.subject.values.commonName ?? '?').padEnd(16)} same certificate: ${
-    fromDer.serialNumberHex === chain[0]?.serialNumberHex
-  }`,
-);
+console.log('Leaf serial from DER', fromDer.serialNumberHex);
+console.log('Leaf serial from PEM', chain[0]?.serialNumberHex);
 ```
 
 </LiveCode>
@@ -380,12 +372,17 @@ const parsed = unwrap(parseCertificatePem(certificate.pem));
 // Algorithm and curve are inferred from the certificate's own SPKI
 const publicKey = unwrap(await getSubjectPublicKey(parsed));
 
-console.log(`\
-subject:  ${distinguishedNameToString(parsed.subject)}
-serial:   ${parsed.serialNumberHex}
-inferred: ${parsed.publicKeyAlgorithmName} -> ${JSON.stringify(publicKey.algorithm)}
-usages:   ${publicKey.usages.join(', ')}, extractable ${publicKey.extractable}`);
-console.log(await exportSpkiPem(publicKey));
+console.log('Subject', distinguishedNameToString(parsed.subject));
+console.log('SPKI algorithm', parsed.publicKeyAlgorithmName);
+console.log('WebCrypto algorithm', publicKey.algorithm.name);
+if ('namedCurve' in publicKey.algorithm) {
+  console.log('Curve', publicKey.algorithm.namedCurve);
+}
+console.log('Key usage', publicKey.usages.join(', '));
+console.log('Extractable', publicKey.extractable);
+
+const pem = await exportSpkiPem(publicKey);
+console.log(pem);
 ```
 
 </LiveCode>
@@ -411,10 +408,9 @@ const { certificate } = await createSelfSignedCertificate({
 const sha256 = await certificateFingerprint(certificate.pem);
 const sha1 = await certificateFingerprint(certificate.der, 'SHA-1');
 
-console.log(`\
-SHA-256: ${sha256.colonHex}
-hex:     ${sha256.hex}
-SHA-1:   ${sha1.colonHex}`);
+console.log('SHA-256', sha256.colonHex);
+console.log('SHA-256 in lowercase hex', sha256.hex);
+console.log('SHA-1', sha1.colonHex);
 ```
 
 </LiveCode>
@@ -428,11 +424,10 @@ A difference in the key or its encoded algorithm identifier returns `false`.
 For example, a parameterized PSS SPKI differs from a generic RSA SPKI even
 when they contain the same modulus and exponent.
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import {
-  certificateFingerprint,
   certificateMatchesPrivateKey,
   createSelfSignedCertificate,
   generateKeyPair,
@@ -443,22 +438,19 @@ const { certificate, keyPair } = await createSelfSignedCertificate({
   algorithm: { kind: 'ecdsa', curve: 'P-256' },
 });
 
-const { colonHex } = await certificateFingerprint(certificate.pem);
-console.log(`certificate:  ${colonHex.slice(0, 47)}…`);
-
-// The subject key of this self-signed certificate matches.
-console.log(
-  `own key:      ${await certificateMatchesPrivateKey(certificate.pem, keyPair.privateKey)}`,
+const matches = await certificateMatchesPrivateKey(
+  certificate.pem,
+  keyPair.privateKey,
 );
+console.log('Original key', matches);
 
-// ...an unrelated key of the same type does not.
-const impostor = await generateKeyPair({
-  kind: 'ecdsa',
-  curve: 'P-256',
-});
-console.log(
-  `impostor key: ${await certificateMatchesPrivateKey(certificate.pem, impostor.privateKey)}`,
+// The algorithm and curve match, but the public point differs.
+const other = await generateKeyPair({ kind: 'ecdsa', curve: 'P-256' });
+const otherMatches = await certificateMatchesPrivateKey(
+  certificate.pem,
+  other.privateKey,
 );
+console.log('Different P-256 key', otherMatches);
 ```
 
 </LiveCode>
@@ -479,11 +471,10 @@ Success carries `undefined`. A different algorithm identifier yields
 
 Certificate decoding errors also have [typed codes](../reference/errors.md#matchcertificateprivatekeyerrorcode).
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import {
-  certificateFingerprint,
   generateKeyPair,
   matchCertificatePrivateKey,
   createSelfSignedCertificate,
@@ -503,11 +494,10 @@ const result = await matchCertificatePrivateKey(
   certificate.pem,
   rsa.privateKey,
 );
-const { hex } = await certificateFingerprint(certificate.pem);
-console.log(
-  result.ok ? 'match' : result.code,
-  `(certificate ${hex.slice(0, 40)}…)`,
-);
+if (result.ok || result.code !== 'key_type_mismatch') {
+  throw new Error('Expected key_type_mismatch');
+}
+console.log('RSA key with ECDSA certificate', result.code);
 ```
 
 </LiveCode>
@@ -520,11 +510,10 @@ together. It does not compare encodings or establish trust in the certificate.
 An ordinary RSA SPKI omits the scheme and hash. Supply the parameters bound
 to the private key, independently of the issuer's signature algorithm.
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import {
-  certificateFingerprint,
   createSelfSignedCertificate,
   getSubjectPublicKey,
   parseCertificateDer,
@@ -560,16 +549,15 @@ unwrap(pairCheck);
 
 // Wrapping adds export methods. The private key remains non-extractable.
 const checkedPair = wrapKeyPair(publicKey, privateKey);
-const fingerprint = await certificateFingerprint(certificate.der);
-console.log('Checked certificate', fingerprint.colonHex);
-console.log('Private key extractable', checkedPair.privateKey.extractable); // false
+console.log('Checked subject', parsed.subject.values.commonName);
+console.log('Private key extractable', checkedPair.privateKey.extractable);
 ```
 
 </LiveCode>
 
 ## Parse a CSR
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import {
@@ -580,7 +568,7 @@ import {
   unwrap,
 } from 'micro509';
 
-// Build a CSR inline, then parse it back
+// The request asks the issuer to include a DNS name in the certificate.
 const keyPair = await generateKeyPair({ kind: 'ed25519' });
 const csr = await createCertificateSigningRequest({
   subject: { commonName: 'csr.example' },
@@ -595,12 +583,10 @@ const parsed = unwrap(parseCertificateSigningRequestPem(csr.pem));
 const sans = (parsed.subjectAltNames ?? []).map((name) =>
   subjectAltNameToString(name),
 );
-const body = csr.pem.trimEnd().split('\n').slice(1, -1).join('');
-console.log(`\
-subject:   ${parsed.subject.values.commonName}
-sig algo:  ${parsed.signatureAlgorithmName}
-SANs:      ${sans.join(', ')}
-signature: …${body.slice(-44)}`);
+console.log('Subject', parsed.subject.values.commonName);
+console.log('Signature algorithm', parsed.signatureAlgorithmName);
+console.log('Requested names', sans.join(', '));
+console.log('Signature length in bytes', parsed.signatureValue.byteLength);
 ```
 
 </LiveCode>
