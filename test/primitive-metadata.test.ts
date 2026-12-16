@@ -74,8 +74,8 @@ describe('primitive metadata and protocol boundaries', () => {
 		expect(rsaOaepCapacity(withoutHash)).toBeLessThanOrEqual(0);
 	});
 
-	it('keeps certificate signing and OID registries out of WebCrypto key operations', async () => {
-		const entrypoints = ['keys/pair', 'keys/rsa-hash', 'internal/crypto/digest-names'].map(
+	it('keeps signing and OID registries out of pair checks and digest normalization', async () => {
+		const entrypoints = ['keys/pair', 'internal/crypto/digest-names'].map(
 			(file) => new URL(`../src/${file}.ts`, import.meta.url).pathname,
 		);
 		const bundle = await Bun.build({
@@ -91,6 +91,34 @@ describe('primitive metadata and protocol boundaries', () => {
 		for (const { inputs } of outputs) {
 			expect(
 				Object.keys(inputs).filter((path) => /\/(?:oid-tree|oids|signing)\.ts$/.test(path)),
+			).toEqual([]);
+		}
+	});
+
+	it('loads the RSA wrapper and OID registry only through the hash-bound export fallback', async () => {
+		const bundle = await Bun.build({
+			entrypoints: [new URL('../src/keys/rsa-hash.ts', import.meta.url).pathname],
+			target: 'browser',
+			metafile: true,
+			minify: true,
+			splitting: true,
+		});
+		expect(bundle.success).toBe(true);
+		if (!bundle.metafile) throw new Error('Missing build metadata');
+		const { outputs } = bundle.metafile;
+		const entry = Object.values(outputs).find((output) =>
+			output.entryPoint?.endsWith('/rsa-hash.ts'),
+		);
+		const lazy = entry?.imports.find((dependency) => dependency.kind === 'dynamic-import');
+		if (!lazy) throw new Error('Expected a separate RSA import fallback');
+		expect(outputs[lazy.path]?.entryPoint).toEndWith('/rsa-der.ts');
+		for (const [file, output] of Object.entries(outputs)) {
+			const inputs = Object.keys(output.inputs);
+			expect(inputs.some((path) => path.endsWith('/signing.ts'))).toBe(false);
+			expect(inputs.some((path) => path.endsWith('/oid-tree.ts'))).toBe(file === lazy.path);
+			expect(inputs.some((path) => path.endsWith('/oids.ts'))).toBe(file === lazy.path);
+			expect(
+				output.imports.filter((edge) => edge.path === lazy.path && edge.kind !== 'dynamic-import'),
 			).toEqual([]);
 		}
 	});

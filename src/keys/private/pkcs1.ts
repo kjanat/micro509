@@ -1,13 +1,7 @@
 /** PKCS#1 RSAPrivateKey import and export via PKCS#8. @module */
 
 import type { DerElement } from '#micro509/internal/asn1/der';
-import {
-	nullValue,
-	objectIdentifier,
-	octetString,
-	readSequenceChildren,
-	sequence,
-} from '#micro509/internal/asn1/der';
+import { octetString, readSequenceChildren, sequence } from '#micro509/internal/asn1/der';
 import { OIDS } from '#micro509/internal/asn1/oids';
 import type { ImportRsaKeyInput } from '#micro509/keys/algorithms';
 import { assertRuntimeImportKind } from '#micro509/keys/algorithms';
@@ -19,6 +13,7 @@ import {
 	importPkcs8DerKey,
 	parsePkcs8PrivateKey,
 } from '#micro509/keys/private/pkcs8';
+import { rsaEncryptionIdentifier } from '#micro509/keys/rsa-der';
 import { pemEncode } from '#micro509/pem/pem';
 
 /**
@@ -173,7 +168,7 @@ function isOtherPrimeInfosShape(source: Uint8Array, element: DerElement): boolea
 function wrapPkcs1InPkcs8(der: Uint8Array): Uint8Array {
 	return sequence([
 		Uint8Array.of(0x02, 0x01, 0x00),
-		sequence([objectIdentifier(OIDS.rsaEncryption), nullValue()]),
+		rsaEncryptionIdentifier(),
 		octetString(new Uint8Array(der)),
 	]);
 }

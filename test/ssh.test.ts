@@ -27,6 +27,7 @@ import {
 	sshFingerprintSha256,
 } from '#micro509/ssh';
 import { bigintToBytes, createSshReader, sshMpint } from '#micro509/ssh/wire';
+import { expectRejectedErrorCode } from '#test/helpers/assertions';
 
 const KEYGEN = Bun.which('ssh-keygen');
 const keygenAvailable = KEYGEN !== null;
@@ -916,7 +917,7 @@ describe('private key files', () => {
 		expect(codeOf(await importOpenSshPrivateKey(pem))).toBe('malformed');
 	});
 
-	it('rejects an ECDSA private scalar that does not belong to the point', async () => {
+	it('reports an inconclusive ECDSA private JWK rejection before the challenge', async () => {
 		const fields = await fieldsFor('p256');
 		const other = await fieldsFor('p256');
 		const pointEnd = 4 + 8 + 4 + 65;
@@ -929,7 +930,8 @@ describe('private key files', () => {
 			typeName: fields.typeName,
 			privateFields: mixed,
 		});
-		expect(codeOf(await importOpenSshPrivateKey(pem))).toBe('key_mismatch');
+		expect(codeOf(await importOpenSshPrivateKey(pem))).toBe('backend_rejected');
+		await expectRejectedErrorCode(importOpenSshPrivateKeyOrThrow(pem), 'backend_rejected');
 	});
 
 	it('rejects RSA factors that do not multiply to the modulus', async () => {

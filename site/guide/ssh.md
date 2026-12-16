@@ -152,9 +152,10 @@ failures. The throwing variants expose the same codes on `ResultError`.
 | `invalid_options`   | Import settings     |
 
 A provider failure can occur during import, pair verification or
-fingerprinting. A rejected import without a clear cause leaves the key
-relationship unknown. Only `key_mismatch` establishes that the embedded
-public and private keys disagree.
+fingerprinting. If WebCrypto rejects the private JWK before the signature
+check, `backend_rejected` leaves the key relationship unknown.
+`key_mismatch` means the file contains conflicting key fields or the
+signature failed verification.
 
 The complete result and error types are in the [SSH API reference](../api/ssh.md).
 

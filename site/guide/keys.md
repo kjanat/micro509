@@ -96,6 +96,11 @@ Use rebinding to correct an import that picked the wrong digest for a protocol.
 the hash and mask generation function fixed for each OAEP or PSS key.
 When migrating to a different digest, use a new key pair.
 
+WebCrypto providers can encode the original hash in a PSS or OAEP export.
+The helper uses a temporary generic RSA container to import the same key
+under the selected digest. A successful rebind does not change the
+algorithms allowed by an existing certificate or protocol.
+
 <LiveCode>
 
 ```ts
@@ -263,6 +268,11 @@ console.log('Reason', result.details.reason);
 </LiveCode>
 
 ### PKCS#8 (private keys)
+
+When a `OneAsymmetricKey` includes its public key, the importer checks
+that it matches the private key. For ECDSA, a compressed point and the
+corresponding uncompressed point match. This check is separate from the
+exact SPKI comparison used by `matchCertificatePrivateKey`.
 
 For a dedicated key file, pass `{ wholeInput: true }` as the third argument to
 `importPkcs8Pem`. The file must contain one unencrypted `PRIVATE KEY` block

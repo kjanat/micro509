@@ -110,10 +110,13 @@ export async function importPrivateMaterial(
 	options: ResolvedImportOptions,
 ): Promise<CryptoKey> {
 	const result = await importPrivateJwk(privateJwk(material), importInputFor(envelope, options));
-	// Some providers reject inconsistent EC or Ed25519 halves at import,
-	// before we can sign. An ambiguous refusal is not evidence of a mismatch.
+	// DataError covers several JWK checks. Until import succeeds we cannot
+	// run the challenge that distinguishes a mismatched private key.
 	if (!result.ok && result.code === 'malformed' && result.details?.reason === 'backend_rejected') {
-		return sshFail('key_mismatch', 'Invalid private material for the embedded public key');
+		return sshFail(
+			'backend_rejected',
+			'WebCrypto rejected the private JWK before pair verification',
+		);
 	}
 	return unwrap(result);
 }

@@ -18,6 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Certificate issuance rejects `keyCertSign` without `basicConstraints.ca: true`
+  with `key_cert_sign_requires_ca`. A raw basic constraints extension replaces
+  the implicit default. A CA key reserved for other uses can have non-critical
+  basic constraints. CSRs can request CA extensions independently of the
+  issuer's final key usage and criticality checks.
+- OpenSSH import reports `backend_rejected` when WebCrypto refuses a private
+  JWK before the pair check. Conflicting fields and failed signature checks
+  still report `key_mismatch`.
+- PKCS#8 import recognizes matching compressed EC points in the optional
+  public key of an RFC 5958 `OneAsymmetricKey`.
 - **Breaking**. `matchCertificatePrivateKey` replaces `unsupported_private_key`
   with `key_unsuitable`, `key_not_extractable`, `unsupported_algorithm` and
   `provider_failure`. `certificateMatchesPrivateKey` returns `false` for the
@@ -56,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `KNOWN_EXTENDED_KEY_USAGES`.
 - `micro509/keys` exports `verifyKeyPair` for operational checks including
   non-extractable keys, and `rebindRsaHash` for PKCS#1 v1.5, PSS and OAEP.
+  Rebinding accepts both generic and hash-bound WebCrypto exports.
   `micro509/crypto` exports `normalizeSha2Digest`.
 - `micro509/keys` exports `wrapKeyPair(publicKey, privateKey)` so you can use
   an existing WebCrypto key pair with `createSelfSignedCertificate`.

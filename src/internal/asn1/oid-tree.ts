@@ -58,6 +58,7 @@ export const OID_TREE = {
 												oids: {
 													rsaEncryption: '1',
 													sha1WithRSAEncryption: '5',
+													rsaesOaep: '7',
 													mgf1: '8',
 													rsassaPss: '10',
 													sha256WithRSAEncryption: '11',

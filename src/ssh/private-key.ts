@@ -233,7 +233,8 @@ async function decodePrivateBinary(
  * under the embedded public key. For RSA, the importer also checks
  * `p × q = n`, `d × e ≡ 1` modulo both `p-1` and `q-1`, and
  * `iqmp × q ≡ 1 (mod p)`. For Ed25519 the 32-byte suffix of the private
- * field must equal the public key.
+ * field must equal the public key. If WebCrypto rejects the private JWK
+ * before the challenge, `backend_rejected` leaves the relationship unknown.
  *
  * Both keys are returned extractable. The decoded binary copy of the file is
  * zeroed before returning. JavaScript strings, including the PEM text and the

@@ -1,7 +1,7 @@
 /** Select the digest bound to an RSA key. @module */
 
 import { normalizeSha2Digest } from '#micro509/internal/crypto/digest-names';
-import { isRsaAlgorithm } from '#micro509/internal/crypto/rsa';
+import { isRsaAlgorithm, RSA_ALGORITHMS } from '#micro509/internal/crypto/rsa';
 import { getCrypto, keyHashName } from '#micro509/internal/crypto/webcrypto';
 import type { KeyOperationErrorCode } from '#micro509/keys/operation';
 import type { ErrorResult, Micro509Error } from '#micro509/result/result';
@@ -30,7 +30,8 @@ export type RebindRsaHashResult =
  * returns the original key, even when it cannot be exported. Both peers must
  * agree on the new digest. Keep the original binding to verify earlier
  * signatures or decrypt existing OAEP ciphertext. A longer OAEP digest
- * reduces the plaintext capacity of the same modulus.
+ * reduces the plaintext capacity of the same modulus. Use only a digest
+ * permitted by the key's certificate and the application protocol.
  */
 export async function rebindRsaHash(key: CryptoKey, digest: string): Promise<RebindRsaHashResult> {
 	const { name } = key.algorithm;
@@ -53,16 +54,38 @@ export async function rebindRsaHash(key: CryptoKey, digest: string): Promise<Reb
 	}
 
 	const format = key.type === 'private' ? 'pkcs8' : 'spki';
-	let der: ArrayBuffer | undefined;
+	let exported: Uint8Array<ArrayBuffer> | undefined;
+	let rewrapped: Uint8Array<ArrayBuffer> | undefined;
 	try {
 		const { subtle } = getCrypto();
-		der = await subtle.exportKey(format, key);
-		const rebound = await subtle.importKey(format, der, { name, hash }, true, key.usages);
-		return successResult(rebound);
+		exported = new Uint8Array(await subtle.exportKey(format, key));
+		const importWithHash = (bytes: Uint8Array<ArrayBuffer>) =>
+			subtle.importKey(format, bytes, { name, hash }, true, key.usages);
+		try {
+			// Current providers export generic RSA. Reimport directly without
+			// loading the ASN.1 registry or making another copy of a private key.
+			return successResult(await importWithHash(exported));
+		} catch (error) {
+			// The 2017 WebCrypto Recommendation also has hash-bound exports.
+			// Only retry a data rejection, never an operational failure.
+			if (
+				!(error instanceof DOMException) ||
+				error.name !== 'DataError' ||
+				name === RSA_ALGORITHMS['pkcs1-v1_5']
+			) {
+				throw error;
+			}
+
+			const { rsaRebindDer } = await import('#micro509/keys/rsa-der');
+			rewrapped = rsaRebindDer(exported, format, name);
+			if (rewrapped === exported) throw error;
+			return successResult(await importWithHash(rewrapped));
+		}
 	} catch (error) {
 		rethrowIfInvariant(error);
 		return failureResult('provider_failure', 'WebCrypto could not reimport the RSA key');
 	} finally {
-		if (der) new Uint8Array(der).fill(0);
+		exported?.fill(0);
+		if (rewrapped !== exported) rewrapped?.fill(0);
 	}
 }

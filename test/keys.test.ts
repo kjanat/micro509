@@ -74,8 +74,9 @@ import {
 	wrapKeyPair,
 } from '#micro509/keys';
 import { checkOaepResponse } from '#micro509/keys/pair';
+import { rsaRebindDer } from '#micro509/keys/rsa-der';
 import { expectRejectedErrorCode } from '#test/helpers/assertions';
-import { hexToBytes } from '#test/helpers/der';
+import { childAt, hexToBytes } from '#test/helpers/der';
 import * as legacyOaep from './fixtures/rsa-oaep-sha1.mjs';
 
 /** Minimal shape every `import*` Result satisfies, success or failure. */
@@ -342,6 +343,38 @@ describe('key pair verification', () => {
 describe('RSA digest rebinding', () => {
 	// OpenSSL-generated RSA-2048 material, independent of micro509 key generation.
 	const der = Uint8Array.from(atob(legacyOaep.pkcs8), (char) => char.charCodeAt(0));
+	// Independent AlgorithmIdentifier fixtures from the 2017 WebCrypto
+	// export rules. Both specify SHA-256 and MGF1-SHA-256. PSS adds a 32-byte salt.
+	const hashes =
+		'a00f300d06096086480165030402010500' +
+		'a11c301a06092a864886f70d010108300d06096086480165030402010500';
+	it.each([
+		['RSA-PSS', `304106092a864886f70d01010a3034${hashes}a203020120`],
+		['RSA-OAEP', `303c06092a864886f70d010107302f${hashes}`],
+	] as const)('reimports hash-bound %s containers under a different digest', async (name, hex) => {
+		const bound = hexToBytes(hex);
+		const publicKey = await derivePublicKey(unwrap(await importPkcs8Der(der)));
+		const spki = await exportSpkiDer(publicKey);
+		const exportedPublic = new Uint8Array(sequence([bound, childAt(spki, 1)]));
+		const exportedPrivate = new Uint8Array(sequence([childAt(der, 0), bound, childAt(der, 2)]));
+		const publicInput = rsaRebindDer(exportedPublic, 'spki', name);
+		const privateInput = rsaRebindDer(exportedPrivate, 'pkcs8', name);
+		expect(spki).toEqual(publicInput);
+		expect(privateInput).toEqual(der);
+		expect(rsaRebindDer(privateInput, 'pkcs8', name)).toBe(privateInput);
+		expect(() => rsaRebindDer(exportedPublic, 'spki', 'RSASSA-PKCS1-v1_5')).toThrow();
+
+		const algorithm = { name, hash: 'SHA-384' };
+		const signing = name === 'RSA-PSS';
+		const importedPublic = await crypto.subtle.importKey('spki', publicInput, algorithm, false, [
+			signing ? 'verify' : 'encrypt',
+		]);
+		const importedPrivate = await crypto.subtle.importKey('pkcs8', privateInput, algorithm, false, [
+			signing ? 'sign' : 'decrypt',
+		]);
+		expect(unwrap(await verifyKeyPair(importedPublic, importedPrivate))).toBeUndefined();
+	});
+
 	describe.each(['pkcs1-v1_5', 'pss', 'oaep'] as const)('RSA %s', (scheme) => {
 		it.each(['SHA-256', 'SHA-384', 'SHA-512'] as const)(
 			'rebinds both roles to %s',
@@ -369,8 +402,14 @@ describe('RSA digest rebinding', () => {
 					expect(after.usages).toEqual(before.usages);
 					expect(unwrap(await rebindRsaHash(after, hash))).toBe(after);
 				}
-				expect(await exportSpkiDer(publicKey)).toEqual(await exportSpkiDer(originalPublic));
-				expect(await exportPkcs8Der(privateKey)).toEqual(await exportPkcs8Der(original));
+				// Compare the RSA material. A provider can encode the bound hash
+				// in the enclosing AlgorithmIdentifier.
+				expect(childAt(await exportSpkiDer(publicKey), 1)).toEqual(
+					childAt(await exportSpkiDer(originalPublic), 1),
+				);
+				expect(childAt(await exportPkcs8Der(privateKey), 2)).toEqual(
+					childAt(await exportPkcs8Der(original), 2),
+				);
 				expect(unwrap(await verifyKeyPair(publicKey, privateKey))).toBeUndefined();
 				expect(await verifyKeyPair(originalPublic, privateKey)).toMatchObject({
 					code: 'key_type_mismatch',
