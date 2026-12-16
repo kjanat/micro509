@@ -40,8 +40,7 @@ for (const { publicKey, privateKey } of [ed25519, ecdsa, rsa]) {
   console.log('  Private key can', privateKey.usages.join(', '));
   console.log('  Public key can', publicKey.usages.join(', '));
 
-  // SPKI encodes the public key. Show just the end so you can see it
-  // change each time you run the example.
+  // SPKI contains the algorithm identifier and the public key bytes.
   const spki = await exportBinaryBase64(publicKey);
   const suffix = spki.slice(-16);
   console.log('  SPKI suffix', suffix);
@@ -97,7 +96,7 @@ Use rebinding to correct an import that picked the wrong digest for a protocol.
 the hash and mask generation function fixed for each OAEP or PSS key.
 When migrating to a different digest, use a new key pair.
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
@@ -108,8 +107,7 @@ import {
   verifyKeyPair,
 } from 'micro509/keys';
 
-// Simulate an import that used the default SHA-256 binding.
-// The protocol expects SHA-384. For new keys, choose it during generation.
+// The protocol requires SHA-384, but these handles are bound to SHA-256.
 const original = await generateKeyPair({
   kind: 'rsa',
   scheme: 'oaep',
@@ -125,8 +123,7 @@ const publicKey = unwrap(publicResult);
 const privateResult = await rebindRsaHash(original.privateKey, requiredHash);
 const privateKey = unwrap(privateResult);
 
-// Check the keys together before using them with application data.
-// unwrap throws a ResultError if the check fails.
+// A successful round trip confirms that the rebound keys work together.
 const pairCheck = await verifyKeyPair(publicKey, privateKey);
 unwrap(pairCheck);
 
@@ -135,9 +132,7 @@ const message = new TextEncoder().encode('OAEP with SHA-384');
 const encryption = await encryptRsaOaep(publicKey, message);
 const ciphertext = unwrap(encryption);
 
-// Show a short preview here. The recipient needs the entire ciphertext.
-const preview = ciphertext.slice(0, 12);
-console.log('First 12 ciphertext bytes', Array.from(preview));
+console.log('Ciphertext length in bytes', ciphertext.byteLength);
 
 // The recipient recovers the original message with the private key.
 const decryption = await decryptRsaOaep(privateKey, ciphertext);
@@ -180,90 +175,87 @@ existing password-taking `importEncryptedPkcs8Pem`, `importEncryptedPkcs1Pem` or
 
 ```ts
 import {
-  generateKeyPair,
   exportPkcs1Pem,
+  exportPkcs8Pem,
+  generateKeyPair,
   importPrivateKeyPem,
 } from 'micro509/keys';
 
-const pair = await generateKeyPair({
-  kind: 'rsa',
-  scheme: 'pkcs1-v1_5',
-  hash: 'SHA-256',
-});
+// Encode one RSA private key in two different containers.
+const { privateKey } = await generateKeyPair({ kind: 'rsa' });
+const pkcs1 = await exportPkcs1Pem(privateKey);
+const pkcs8 = await exportPkcs8Pem(privateKey);
 
-const pem = await exportPkcs1Pem(pair.privateKey);
-const imported = await importPrivateKeyPem(pem, {
-  kind: 'rsa',
-  scheme: 'pkcs1-v1_5',
-  hash: 'SHA-256',
-});
-if (!imported.ok) throw new Error(imported.code);
+// The label selects the decoder. Both imports yield an RSA signing key.
+for (const pem of [pkcs1, pkcs8]) {
+  const [header] = pem.split('\n');
+  console.log(header);
 
-// Compare the two encodings without logging the private key.
-const exported = await exportPkcs1Pem(imported.value);
-console.log('Imported algorithm', imported.value.algorithm.name);
-console.log('PEM matches', exported === pem);
+  const imported = await importPrivateKeyPem(pem);
+  if (!imported.ok) throw new Error(imported.code);
+  console.log('Algorithm', imported.value.algorithm.name);
+}
 
-// The importer requires exactly one key. Give it two to see the refusal.
-const bundle = await importPrivateKeyPem(pem + pem);
+// Even when both blocks encode the same key, the importer requires one block.
+const bundle = await importPrivateKeyPem(pkcs1 + pkcs8);
 if (bundle.ok || bundle.details?.reason !== 'multiple_blocks') {
   throw new Error('Expected a multiple_blocks error');
 }
-console.log('Bundle refusal', bundle.details.reason);
+console.log('Two blocks', bundle.details.reason);
 ```
 
 </LiveCode>
 
 ### Handle import diagnostics
 
-Ordinary key import reports invalid input as `malformed` and oversized input
-as `limit_exceeded`. A WebCrypto failure gives `provider_failure`. A native
-`OperationError` during import gives `backend_rejected` because its cause is
-unclear. Neither outcome proves that the supplied key is invalid.
+Use [`result.code`](../reference/errors.md#importkeyerrorcode) to decide how
+to handle a failed import. `malformed` indicates invalid input, while
+`limit_exceeded` means the input exceeded a size or decoding limit.
+`provider_failure` and `backend_rejected` leave the key's validity unresolved.
 
-For more context, read `details.stage`, `details.reason` and, when known,
-`details.container`. The frozen `KEY_IMPORT_REASONS` table in `micro509/keys`
-lists the possible reasons for each stage.
-These fields appear on the failed Result and `result.error`, and survive
-`unwrap` and `*OrThrow` via `isResultError(error)` and `error.error.details`.
-Use these stable fields to decide how to handle each failure.
+Read `details.stage` to locate the failure and `details.reason` for the
+specific cause. When the importer knows the format, it also sets
+`details.container`. The table links each stage to its reasons.
 
-| Stage       | Representative reasons                                      | Application response                                                                                         |
-| ----------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `container` | `unsupported_container`, `multiple_blocks`, `encrypted_key` | Select an explicit container or password-taking API.                                                         |
-| `pem`       | `invalid_armor`                                             | Check the PEM boundaries and body layout.                                                                    |
-| `base64`    | `invalid_base64`                                            | Fix a malformed/noncanonical encoded body.                                                                   |
-| `asn1`      | `invalid_asn1`, `decode_limit`, `public_key_mismatch`       | Reject malformed DER or unsupported input size.                                                              |
-| `algorithm` | `unsupported_algorithm`, `algorithm_mismatch`               | Check family/curve and the requested descriptor.                                                             |
-| `backend`   | `backend_rejected`                                          | Check the top-level code. Invalid key data gives `malformed`. An ambiguous refusal gives `backend_rejected`. |
-| `backend`   | `provider_failure`, `unsupported_algorithm`                 | Check provider availability and runtime algorithm support.                                                   |
+| Stage       | What to check                         |
+| ----------- | ------------------------------------- |
+| `container` | PEM label and block count[^container] |
+| `pem`       | Boundaries and size[^pem]             |
+| `base64`    | Encoded body[^base64]                 |
+| `asn1`      | DER structure[^asn1]                  |
+| `algorithm` | Key type and curve[^algorithm]        |
+| `backend`   | WebCrypto result[^backend]            |
+
+[`KEY_IMPORT_REASONS`](../api/var/KEY_IMPORT_REASONS) in `micro509/keys`
+lists the reasons for each stage. The failed result and `result.error` share
+the same details. If you use `unwrap` or an `OrThrow` function, narrow the
+caught error with `isResultError(error)` and read `error.error.details`.
 
 Encrypted imports preserve `provider_failure` during derivation, decryption
 and key import. A CBC padding failure or unusable decrypted structure gives
 `invalid_password` for both a wrong password and corrupted ciphertext.
 
-For example, map a configuration error to a stable application category:
+A certificate file has valid PEM boundaries but the wrong label for a
+private key. The importer can identify the problem before decoding the body.
 
 <LiveCode data-output="deterministic">
 
 ```ts
+import { createSelfSignedCertificate } from 'micro509';
 import { importPrivateKeyPem } from 'micro509/keys';
 
-const result = await importPrivateKeyPem('not PEM');
-if (result.ok) throw new Error('unexpected key');
-// Only ask for a different file when the input itself was rejected.
-let category = 'invalid key file';
-if (result.code === 'provider_failure' || result.code === 'backend_rejected') {
-  category = 'key import could not be completed';
-} else if (result.code === 'limit_exceeded') {
-  category = 'input exceeds a limit';
-} else if (result.details?.reason === 'encrypted_key') {
-  category = 'password-capable loader required';
-} else if (result.details?.stage === 'algorithm') {
-  category = 'key algorithm configuration error';
+const { certificate } = await createSelfSignedCertificate({
+  subject: { commonName: 'example.com' },
+});
+
+const result = await importPrivateKeyPem(certificate.pem);
+if (result.ok || result.details?.reason !== 'unsupported_container') {
+  throw new Error('Expected unsupported_container');
 }
 
-console.log(category, result.code, result.details?.reason);
+console.log('Code', result.code);
+console.log('Stage', result.details.stage);
+console.log('Reason', result.details.reason);
 ```
 
 </LiveCode>
@@ -297,7 +289,7 @@ console.log('Imported algorithm:', result.value.algorithm.name);
 For another known PEM label, `pemDecode(label, text, { wholeInput: true })`
 from `micro509/pem` applies the same policy and returns the decoded bytes.
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
@@ -320,6 +312,8 @@ const privateKey = unwrap(imported);
 const exported = await exportPkcs8Pem(privateKey);
 console.log('Algorithm', privateKey.algorithm.name);
 console.log('Key usage', privateKey.usages.join(', '));
+console.log('Original PEM', pem);
+console.log('Re-exported PEM', exported);
 console.log('PEM matches', exported === pem);
 ```
 
@@ -346,7 +340,7 @@ something else.
 
 ### SPKI (public keys)
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
@@ -369,6 +363,8 @@ const publicKey = unwrap(imported);
 const exported = await exportSpkiPem(publicKey);
 console.log('Algorithm', publicKey.algorithm.name);
 console.log('Key usage', publicKey.usages.join(', '));
+console.log('Original PEM', pem);
+console.log('Re-exported PEM', exported);
 console.log('PEM matches', exported === pem);
 ```
 
@@ -400,23 +396,18 @@ unsupported algorithm (`unsupported_algorithm`) or WebCrypto fails
 (`provider_failure`). To check a non-extractable private key, supply the
 public key separately and [verify the pair](#check-a-key-pair).
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
-import {
-  derivePublicKey,
-  exportBinaryBase64,
-  exportSpkiPem,
-  importPkcs8Pem,
-} from 'micro509/keys';
+import { derivePublicKey, exportSpkiPem, importPkcs8Pem } from 'micro509/keys';
 
 const keys = await generateKeyPair({
   kind: 'ecdsa',
   curve: 'P-256',
 });
 
-// Simulate loading a private key from disk. Only the private handle is returned.
+// Importing a PKCS#8 file gives you the private key handle.
 const pem = await keys.exportPkcs8Pem();
 const imported = await importPkcs8Pem(pem);
 const privateKey = unwrap(imported);
@@ -426,8 +417,6 @@ const publicKey = await derivePublicKey(privateKey);
 const derivedSpki = await exportSpkiPem(publicKey);
 const originalSpki = await keys.exportSpkiPem();
 
-const base64 = await exportBinaryBase64(publicKey);
-console.log('Public key suffix', base64.slice(-44));
 console.log('SPKI matches', derivedSpki === originalSpki);
 ```
 
@@ -435,7 +424,7 @@ console.log('SPKI matches', derivedSpki === originalSpki);
 
 ### JWK
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
@@ -451,15 +440,17 @@ const keys = await generateKeyPair({
   curve: 'P-256',
 });
 
-// Both JWKs contain the public point. The private JWK also contains the
-// secret scalar, so print only the public fields.
+// Both JWKs contain the public point (x, y). Only the private JWK has
+// the scalar d that WebCrypto needs to sign.
 const publicJwk = await exportPublicJwk(keys.publicKey);
 const privateJwk = await exportPrivateJwk(keys.privateKey);
 
 console.log('Key type', publicJwk.kty);
 console.log('Curve', publicJwk.crv);
-console.log('Public x coordinate', publicJwk.x);
-console.log('Public y coordinate', publicJwk.y);
+const samePoint = publicJwk.x === privateJwk.x && publicJwk.y === privateJwk.y;
+console.log('Same public point', samePoint);
+console.log('Public JWK has d', 'd' in publicJwk);
+console.log('Private JWK has d', 'd' in privateJwk);
 
 // The importer reads the algorithm and curve from each JWK.
 const publicResult = await importPublicJwk(publicJwk);
@@ -483,7 +474,7 @@ PKCS#1 v1.5 with SHA-256.
 
 ### PKCS#1 (RSA-specific)
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
@@ -506,6 +497,8 @@ const privateKey = unwrap(imported);
 const exported = await exportPkcs1Pem(privateKey);
 console.log('Algorithm', privateKey.algorithm.name);
 console.log('Key usage', privateKey.usages.join(', '));
+console.log('Original PEM', pem);
+console.log('Re-exported PEM', exported);
 console.log('PEM matches', exported === pem);
 ```
 
@@ -513,7 +506,7 @@ console.log('PEM matches', exported === pem);
 
 ### SEC1 (EC-specific)
 
-<LiveCode data-output="deterministic">
+<LiveCode>
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
@@ -536,6 +529,8 @@ const privateKey = unwrap(imported);
 const exported = await exportSec1Pem(privateKey);
 console.log('Algorithm', privateKey.algorithm.name);
 console.log('Key usage', privateKey.usages.join(', '));
+console.log('Original PEM', pem);
+console.log('Re-exported PEM', exported);
 console.log('PEM matches', exported === pem);
 ```
 
@@ -583,9 +578,11 @@ if (!result.ok) {
 
 console.log('Imported algorithm', result.value.algorithm.name);
 
-// Inspect the failed result directly to see the password error code.
+// A wrong password cannot unlock this PKCS#8 file.
 const wrongPassword = await importEncryptedPkcs8Pem(pem, 'nope');
-if (wrongPassword.ok) throw new Error('Unexpected decryption success');
+if (wrongPassword.ok || wrongPassword.code !== 'invalid_password') {
+  throw new Error('Expected invalid_password');
+}
 console.log('Wrong password', wrongPassword.code);
 ```
 
@@ -705,7 +702,7 @@ fault. Encryption checks the plaintext length before calling WebCrypto.
 Only a message that exceeds the key's capacity gives `message_too_long`.
 The `OrThrow` variants carry these codes on a `ResultError`.
 
-<LiveCode>
+<LiveCode data-output="deterministic">
 
 ```ts
 import { generateKeyPair, unwrap } from 'micro509';
@@ -724,21 +721,42 @@ const message = encoder.encode('session key');
 
 const encryption = await encryptRsaOaep(keys.publicKey, message, { label });
 const ciphertext = unwrap(encryption);
-console.log('First four ciphertext bytes', Array.from(ciphertext.slice(0, 4)));
 
 // The recipient supplies the same label to recover the message.
 const decryption = await decryptRsaOaep(keys.privateKey, ciphertext, { label });
 const plaintext = unwrap(decryption);
 console.log('Recovered message', new TextDecoder().decode(plaintext));
 
-// Omitting the label makes decryption fail. Inspect the expected failure
-// directly so the example can print its code without throwing.
+// OAEP checks the label during decryption, even with the correct key.
 const missingLabel = await decryptRsaOaep(keys.privateKey, ciphertext);
-if (!missingLabel.ok) {
-  console.log('Missing label', missingLabel.code);
+if (missingLabel.ok || missingLabel.code !== 'decryption_failed') {
+  throw new Error('Expected decryption_failed');
 }
+console.log('Missing label', missingLabel.code);
 ```
 
 </LiveCode>
 
 [rfc5915]: https://www.rfc-editor.org/rfc/rfc5915.html
+
+[^container]: For `unsupported_container`, check the [PEM label](#choose-a-private-key-container-by-pem-label).
+    Pass a single key for `multiple_blocks` and use a [password-based importer](#encrypted-keys) for `encrypted_key`.
+
+[^pem]: `invalid_armor` points to the PEM boundaries or line layout.
+    `invalid_input_limit` means the configured limit is invalid.
+    `input_too_large` means the file exceeds that limit.
+
+[^base64]: `invalid_base64` means the body is malformed or uses a noncanonical encoding.
+
+[^asn1]: `invalid_asn1` indicates malformed DER. `decode_limit` means a
+    decoding limit was exceeded. `public_key_mismatch` means the embedded
+    public key disagrees with the private key.
+
+[^algorithm]: For `algorithm_mismatch`, compare the requested key family and curve
+    with the encoded key. `unsupported_algorithm` means the importer does not
+    support the algorithm. `decode_limit` can also occur while reading its parameters.
+
+[^backend]: For the reason `backend_rejected`, check the top-level code.
+    `malformed` indicates invalid key data. `backend_rejected` means WebCrypto
+    returned an ambiguous `OperationError`. The reasons `unsupported_algorithm`
+    and `provider_failure` both carry the code `provider_failure`.

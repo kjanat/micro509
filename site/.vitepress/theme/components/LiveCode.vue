@@ -376,8 +376,8 @@ onMounted(() => {
   padding: 12px 16px;
   font-size: 13px;
   line-height: 1.6;
-  white-space: pre;
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   overflow-y: auto;
   max-height: 400px;
   background: var(--vp-code-block-bg);
