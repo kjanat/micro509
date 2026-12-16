@@ -41,6 +41,13 @@
 			"groupName": "docs site tools"
 		},
 		{
+			"matchPackageNames": ["playwright"],
+			"groupName": "Playwright",
+			"groupSlug": "playwright",
+			"minimumGroupSize": 2,
+			"automerge": false
+		},
+		{
 			"matchPackageNames": ["wrangler", "@cloudflare/vite-plugin"],
 			"matchUpdateTypes": ["minor", "patch", "pin", "digest"],
 			"groupName": "Cloudflare tools"
@@ -83,6 +90,16 @@
 		}
 	],
 	"customManagers": [
+		{
+			"customType": "regex",
+			"description": "Use the same stable npm release for the Playwright client and its browser image.",
+			"managerFilePatterns": ["/^\\.github/workflows/test\\.yml$/"],
+			"matchStrings": [
+				"(?<depName>mcr\\.microsoft\\.com/playwright):v(?<currentValue>\\d+\\.\\d+\\.\\d+)-noble"
+			],
+			"packageNameTemplate": "playwright",
+			"datasourceTemplate": "npm"
+		},
 		{
 			"customType": "regex",
 			"managerFilePatterns": ["/^\\.dprint\\.json$/"],

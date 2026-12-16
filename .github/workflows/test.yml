@@ -73,8 +73,8 @@ jobs:
         run: &playwright |
           docker run --rm --init --shm-size=1g \
             --volume "${GITHUB_WORKSPACE}:/work:ro" --workdir /work \
-            'mcr.microsoft.com/playwright:latest' \
-            node --run '${{ env.PLAYWRIGHT_TASK }}'
+            'mcr.microsoft.com/playwright:v1.66.0-noble' \
+            node --run "${PLAYWRIGHT_TASK}"
 
   runtime-smoke:
     name: Workerd + browser smoke
@@ -93,7 +93,7 @@ jobs:
             env: { PLAYWRIGHT_TASK: smoke:browser }
             run: *playwright
       - name: Setup Node without native Argon2
-        run: mise install "node@${{ env.MISE_NODE_VERSION }}"
+        run: mise install "node@${MISE_NODE_VERSION}"
       - name: Argon2 fallback after native KeyFormat rejection
         run: run test:coverage:portable
       - name: Upload portable fallback coverage to Codecov
