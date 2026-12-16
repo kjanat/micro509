@@ -494,8 +494,8 @@ const keys = await crypto.subtle.generateKey(algorithm, false, [
 ]);
 if (!('privateKey' in keys)) throw new Error('Expected a key pair');
 
-// Publish only the public key. Serialization drops optional fields that
-// WebCrypto providers such as workerd may leave set to undefined.
+// Publish only the public key. Serialization omits the unused fields
+// that workerd 2026-12-08 sets to undefined on public AKP keys.
 const publicJwk = await crypto.subtle.exportKey('jwk', keys.publicKey);
 const publishedKeys = JSON.stringify({ keys: [publicJwk] });
 

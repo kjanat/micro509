@@ -44,7 +44,16 @@ parameter sets.
 | workerd 2026-12-08 with `webcrypto_modern_algorithms` | Passed                                                         | Passed                              | Passed                                 |
 | Node.js 22.24.0, workerd 2026-12-08 without the flag  | Import and `verifyCompactJws` returned `unsupported_algorithm` | Import unavailable, signing skipped | Generation unavailable, export skipped |
 
-Both workerd runs use compatibility date `2026-06-29`.
+Both workerd runs use compatibility date `2026-06-29`. With the flag enabled,
+workerd 2026-12-08 exported all three public AKP keys with 15 extra fields
+set to `undefined`, including `priv`. No private key bytes were present.
+Node.js 24.22.3, Bun 1.4.5, Deno 2.9.9 and Chromium 156.0.8078.79 exported
+only `kty`, `alg`, `key_ops`, `ext` and `pub`.
+
+For a trusted WebCrypto export, [serialize the public JWKS](../guide/jose.md#use-ml-dsa)
+before passing it to `parseJwks`. This omits undefined fields. `validateJwks`
+requires plain JSON data and rejects `undefined`.
+
 A public import refusal prevents the JWKS path from reaching native verification.
 Parsing and key selection still work. micro509 never retries with a different algorithm.
 

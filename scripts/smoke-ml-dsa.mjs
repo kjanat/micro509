@@ -202,7 +202,9 @@ export async function runMlDsaSmoke(micro509, joseApi, examples) {
 	const reports = [];
 	/** @param {JsonWebKey} entry */
 	const resolver = (entry) => {
-		// Some providers include unused JWK members with undefined values.
+		// With webcrypto_modern_algorithms, workerd 2026-12-08 includes 15
+		// undefined fields in a public AKP export, including priv. Node 24.22.3,
+		// Bun 1.4.5, Deno 2.9.9 and Chromium 156.0.8078.79 omit them.
 		// Serialize the public key as a JWKS publisher would.
 		const document = JSON.stringify({ keys: [entry] });
 		const set = micro509.unwrap(joseApi.parseJwks(document));
