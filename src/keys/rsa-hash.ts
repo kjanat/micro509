@@ -54,38 +54,51 @@ export async function rebindRsaHash(key: CryptoKey, digest: string): Promise<Reb
 	}
 
 	const format = key.type === 'private' ? 'pkcs8' : 'spki';
-	let exported: Uint8Array<ArrayBuffer> | undefined;
-	let rewrapped: Uint8Array<ArrayBuffer> | undefined;
 	try {
-		const { subtle } = getCrypto();
-		exported = new Uint8Array(await subtle.exportKey(format, key));
-		const importWithHash = (bytes: Uint8Array<ArrayBuffer>) =>
-			subtle.importKey(format, bytes, { name, hash }, true, key.usages);
-		try {
-			// Current providers export generic RSA. Reimport directly without
-			// loading the ASN.1 registry or making another copy of a private key.
-			return successResult(await importWithHash(exported));
-		} catch (error) {
-			// The 2017 WebCrypto Recommendation also has hash-bound exports.
-			// Only retry a data rejection, never an operational failure.
-			if (
-				!(error instanceof DOMException) ||
-				error.name !== 'DataError' ||
-				name === RSA_ALGORITHMS['pkcs1-v1_5']
-			) {
-				throw error;
-			}
-
-			const { rsaRebindDer } = await import('#micro509/keys/rsa-der');
-			rewrapped = rsaRebindDer(exported, format, name);
-			if (rewrapped === exported) throw error;
-			return successResult(await importWithHash(rewrapped));
-		}
+		const exported = new Uint8Array(await getCrypto().subtle.exportKey(format, key));
+		const rebound = await reimportRsaExport(format, exported, { name, hash }, key.usages);
+		return successResult(rebound);
 	} catch (error) {
 		rethrowIfInvariant(error);
 		return failureResult('provider_failure', 'WebCrypto could not reimport the RSA key');
+	}
+}
+
+/**
+ * Consume a fresh, extractable WebCrypto export. This operation owns the
+ * supplied buffer and clears it on every exit, including a failed retry.
+ */
+export async function reimportRsaExport(
+	format: 'pkcs8' | 'spki',
+	exported: Uint8Array<ArrayBuffer>,
+	algorithm: RsaHashedImportParams,
+	usages: KeyUsage[],
+): Promise<CryptoKey> {
+	let rewrapped: Uint8Array<ArrayBuffer> | undefined;
+	const importWithHash = (bytes: Uint8Array<ArrayBuffer>) =>
+		getCrypto().subtle.importKey(format, bytes, algorithm, true, usages);
+
+	try {
+		// Current providers export generic RSA. Reimport directly without
+		// loading the ASN.1 registry or making another copy of a private key.
+		return await importWithHash(exported);
+	} catch (error) {
+		// WebCrypto 2017 §21.4 and §22.4 specify DataError when an encoded
+		// PSS or OAEP hash differs. An operational failure must not be retried.
+		if (
+			!(error instanceof DOMException) ||
+			error.name !== 'DataError' ||
+			algorithm.name === RSA_ALGORITHMS['pkcs1-v1_5']
+		) {
+			throw error;
+		}
+
+		const { rsaRebindDer } = await import('#micro509/keys/rsa-der');
+		rewrapped = rsaRebindDer(exported, format, algorithm.name);
+		if (rewrapped === exported) throw error;
+		return await importWithHash(rewrapped);
 	} finally {
-		exported?.fill(0);
+		exported.fill(0);
 		if (rewrapped !== exported) rewrapped?.fill(0);
 	}
 }

@@ -75,7 +75,8 @@ import {
 } from '#micro509/keys';
 import { checkOaepResponse } from '#micro509/keys/pair';
 import { rsaRebindDer } from '#micro509/keys/rsa-der';
-import { expectRejectedErrorCode } from '#test/helpers/assertions';
+import { reimportRsaExport } from '#micro509/keys/rsa-hash';
+import { expectRejectedErrorCode, expectRejectedWith } from '#test/helpers/assertions';
 import { childAt, hexToBytes } from '#test/helpers/der';
 import * as legacyOaep from './fixtures/rsa-oaep-sha1.mjs';
 
@@ -366,13 +367,24 @@ describe('RSA digest rebinding', () => {
 
 		const algorithm = { name, hash: 'SHA-384' };
 		const signing = name === 'RSA-PSS';
-		const importedPublic = await crypto.subtle.importKey('spki', publicInput, algorithm, false, [
+		// Exercise the real rejection and retry with both 2017 wrappers.
+		const importedPublic = await reimportRsaExport('spki', exportedPublic, algorithm, [
 			signing ? 'verify' : 'encrypt',
 		]);
-		const importedPrivate = await crypto.subtle.importKey('pkcs8', privateInput, algorithm, false, [
+		const importedPrivate = await reimportRsaExport('pkcs8', exportedPrivate, algorithm, [
 			signing ? 'sign' : 'decrypt',
 		]);
+		expect(exportedPrivate).toEqual(new Uint8Array(exportedPrivate.length));
+		expect(importedPublic.algorithm).toMatchObject({ name, hash: { name: 'SHA-384' } });
+		expect(importedPrivate.algorithm).toMatchObject({ name, hash: { name: 'SHA-384' } });
 		expect(unwrap(await verifyKeyPair(importedPublic, importedPrivate))).toBeUndefined();
+
+		// The native importer must reject an invalid inner private key even
+		// after the wrapper changes. The export still has to be cleared.
+		const invalid = new Uint8Array(sequence([childAt(der, 0), bound, hexToBytes('040100')]));
+		const rejected = reimportRsaExport('pkcs8', invalid, algorithm, [signing ? 'sign' : 'decrypt']);
+		await expectRejectedWith(rejected, DOMException);
+		expect(invalid).toEqual(new Uint8Array(invalid.length));
 	});
 
 	describe.each(['pkcs1-v1_5', 'pss', 'oaep'] as const)('RSA %s', (scheme) => {

@@ -26,6 +26,7 @@ import {
 	importPrivateKeyPem,
 	importPublicJwk,
 	KEY_IMPORT_REASONS,
+	rebindRsaHash,
 	verifyKeyPair,
 } from '#micro509/keys';
 import { importBackendStage, importResult } from '#micro509/keys/import';
@@ -269,7 +270,11 @@ it.serial('keeps provider loss separate from OAEP size and ciphertext rejections
 	const ciphertext = unwrap(await encryptRsaOaep(publicKey, message));
 	expect(unwrap(await decryptRsaOaep(privateKey, ciphertext))).toEqual(message);
 
+	// Begin a real export, then lose WebCrypto before the reimport.
+	const rebind = rebindRsaHash(privateKey, 'SHA-256');
 	await withoutWebCrypto(async () => {
+		expectProviderFailure(await rebind);
+		expectProviderFailure(await rebindRsaHash(privateKey, 'SHA-256'));
 		expectProviderFailure(await encryptRsaOaep(publicKey, message));
 		await expectRejectedErrorCode(encryptRsaOaepOrThrow(publicKey, message), 'provider_failure');
 		expectProviderFailure(await decryptRsaOaep(privateKey, ciphertext));
