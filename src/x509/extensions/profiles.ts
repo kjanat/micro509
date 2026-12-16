@@ -276,7 +276,10 @@ function throwNoRevAvailConflict(conflict: string): never {
 export function assertEmptySubjectHasCriticalSubjectAltName(
 	input: CertificateExtensionsInput | undefined,
 ): void {
-	if (input?.subjectAltNames?.some(subjectAltNameHasIdentity) === true) {
+	if (
+		input?.critical?.subjectAltNames !== false &&
+		input?.subjectAltNames?.some(subjectAltNameHasIdentity) === true
+	) {
 		return;
 	}
 	const criticalCustomSan = input?.customExtensions?.some(

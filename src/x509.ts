@@ -20,6 +20,7 @@ export {
 	parseIpAddressToBytes,
 } from '#micro509/internal/shared/ip';
 export type {
+	CertificateIssuerSource,
 	CertificateMaterial,
 	CreateCertificateErrorCode,
 	CreateCertificateInput,
@@ -67,6 +68,7 @@ export {
 	parseAuthorityInfoAccessMethodOid,
 } from '#micro509/x509/extensions/access';
 export {
+	encodeAlternativeNames,
 	encodeSubjectAltName,
 	parseSubjectAltNames as decodeSubjectAltNames,
 } from '#micro509/x509/extensions/alternative-names';
@@ -149,6 +151,7 @@ export type {
 	UnsupportedNameConstraintForm,
 	UserNoticePolicyQualifierInfo,
 } from '#micro509/x509/extensions/model';
+export { KEY_USAGES, KNOWN_EXTENDED_KEY_USAGES } from '#micro509/x509/extensions/model';
 export {
 	encodeCertificatePolicies,
 	encodeInhibitAnyPolicy,
@@ -195,7 +198,11 @@ export {
 } from '#micro509/x509/names/display';
 export type { NameEncoderErrorCode } from '#micro509/x509/names/encode';
 export { encodeName, encodeRelativeDistinguishedName } from '#micro509/x509/names/encode';
-export { getNameFieldOid, parseNameFieldOid } from '#micro509/x509/names/fields';
+export {
+	getNameFieldOid,
+	parseNameFieldAlias,
+	parseNameFieldOid,
+} from '#micro509/x509/names/fields';
 export type {
 	GeneralName,
 	NameAttribute,
@@ -209,4 +216,5 @@ export type {
 	SubjectAltName,
 } from '#micro509/x509/names/model';
 export { parseDistinguishedNameDer } from '#micro509/x509/names/read';
+export { GENERAL_NAME_TYPE_BY_TAG } from '#micro509/x509/names/tags';
 export { parseCertificateFromSource, parseCertificatesFromSource } from '#micro509/x509/source';

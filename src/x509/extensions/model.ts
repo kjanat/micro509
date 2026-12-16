@@ -127,23 +127,22 @@ export interface ParsedBitFlags<T extends string> {
 	readonly nonZeroPadding: boolean;
 }
 
-/**
- * RFC 5280 §4.2.1.3 Key Usage bit flag.
- *
- * Each value corresponds to one bit in the KeyUsage BIT STRING.
- *
- * @see {@link https://datatracker.ietf.org/doc/html/rfc5280#section-4.2.1.3 RFC 5280 §4.2.1.3}
- */
-export type KeyUsage =
-	| 'digitalSignature'
-	| 'nonRepudiation'
-	| 'keyEncipherment'
-	| 'dataEncipherment'
-	| 'keyAgreement'
-	| 'keyCertSign'
-	| 'cRLSign'
-	| 'encipherOnly'
-	| 'decipherOnly';
+/** Supported Key Usage flags in RFC 5280 §4.2.1.3 bit order. */
+export const KEY_USAGES = [
+	'digitalSignature',
+	'nonRepudiation',
+	'keyEncipherment',
+	'dataEncipherment',
+	'keyAgreement',
+	'keyCertSign',
+	'cRLSign',
+	'encipherOnly',
+	'decipherOnly',
+] as const;
+Object.freeze(KEY_USAGES);
+
+/** One bit of the Key Usage extension. */
+export type KeyUsage = (typeof KEY_USAGES)[number];
 
 /**
  * Revocation reason flags for CRL Distribution Points and Issuing Distribution Points
@@ -434,6 +433,15 @@ export interface InhibitAnyPolicy {
  * by the builder.
  */
 export interface CertificateExtensionsInput {
+	/** Override criticality for the listed extensions when present. */
+	readonly critical?: {
+		/** Defaults to true. */
+		readonly keyUsage?: boolean;
+		/** Defaults to false. */
+		readonly extendedKeyUsage?: boolean;
+		/** Defaults to false. Certificates with an empty subject require true. */
+		readonly subjectAltNames?: boolean;
+	};
 	/** Subject Alternative Names (dns, ip, email, uri, srv, directoryName). */
 	readonly subjectAltNames?: readonly SubjectAltName[];
 	/** Key Usage flags (digitalSignature, keyCertSign, etc.). */
@@ -721,14 +729,19 @@ export type AuthorityInformationAccessInput =
 			readonly location: GeneralName;
 	  };
 
-/** Well-known Extended Key Usage purpose strings (RFC 5280 §4.2.1.12). */
-export type KnownExtendedKeyUsage =
-	| 'serverAuth'
-	| 'clientAuth'
-	| 'codeSigning'
-	| 'emailProtection'
-	| 'timeStamping'
-	| 'ocspSigning';
+/** Named Extended Key Usage purposes (RFC 5280 §4.2.1.12). */
+export const KNOWN_EXTENDED_KEY_USAGES = [
+	'serverAuth',
+	'clientAuth',
+	'codeSigning',
+	'emailProtection',
+	'timeStamping',
+	'ocspSigning',
+] as const;
+Object.freeze(KNOWN_EXTENDED_KEY_USAGES);
+
+/** A known Extended Key Usage name. */
+export type KnownExtendedKeyUsage = (typeof KNOWN_EXTENDED_KEY_USAGES)[number];
 
 /** Extended Key Usage purpose identified by a custom OID. */
 export interface CustomExtendedKeyUsage {
@@ -739,17 +752,7 @@ export interface CustomExtendedKeyUsage {
 }
 
 /** Extended Key Usage — either a well-known purpose string or a custom OID. */
-export type ExtendedKeyUsage =
-	| 'serverAuth'
-	| 'clientAuth'
-	| 'codeSigning'
-	| 'emailProtection'
-	| 'timeStamping'
-	| 'ocspSigning'
-	| {
-			readonly type: 'oid';
-			readonly value: string;
-	  };
+export type ExtendedKeyUsage = KnownExtendedKeyUsage | CustomExtendedKeyUsage;
 
 /**
  * The name component of a CRL Distribution Point, mirroring RFC 5280 §4.2.1.13

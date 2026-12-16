@@ -14,22 +14,8 @@ import {
 import { OIDS } from '#micro509/internal/asn1/oids';
 import { encodeKeyUsageExtension, parseKeyUsageExtension } from '#micro509/x509/extensions/bits';
 import { throwExtensionEncoderError, validateOid } from '#micro509/x509/extensions/errors';
-import type {
-	ExtendedKeyUsage,
-	KeyUsage,
-	KnownExtendedKeyUsage,
-	ParsedBitFlags,
-} from '#micro509/x509/extensions/model';
-
-/** Map from well-known EKU names to their dotted-decimal OIDs. */
-const EXTENDED_KEY_USAGE_OIDS: Record<KnownExtendedKeyUsage, string> = {
-	serverAuth: OIDS.serverAuth,
-	clientAuth: OIDS.clientAuth,
-	codeSigning: OIDS.codeSigning,
-	emailProtection: OIDS.emailProtection,
-	timeStamping: OIDS.timeStamping,
-	ocspSigning: OIDS.ocspSigning,
-};
+import type { ExtendedKeyUsage, KeyUsage, ParsedBitFlags } from '#micro509/x509/extensions/model';
+import { KNOWN_EXTENDED_KEY_USAGES } from '#micro509/x509/extensions/model';
 
 /**
  * DER-encode a Key Usage BIT STRING from an array of {@linkcode KeyUsage} flags.
@@ -59,7 +45,13 @@ export function encodeExtendedKeyUsage(usages: readonly ExtendedKeyUsage[]): Uin
  */
 export function getExtendedKeyUsageOid(usage: ExtendedKeyUsage): string {
 	if (typeof usage === 'string') {
-		return EXTENDED_KEY_USAGE_OIDS[usage];
+		if (!KNOWN_EXTENDED_KEY_USAGES.includes(usage)) {
+			throwExtensionEncoderError(
+				'unknown_extended_key_usage',
+				'Expected a named extended key usage or an explicit OID',
+			);
+		}
+		return OIDS[usage];
 	}
 	return validateOid(usage.value);
 }
@@ -70,21 +62,9 @@ export function getExtendedKeyUsageOid(usage: ExtendedKeyUsage): string {
  * Returns a well-known string for recognized OIDs, or `{ type: 'oid', value }` otherwise.
  */
 export function parseExtendedKeyUsageOid(oid: string): ExtendedKeyUsage {
-	switch (oid) {
-		case OIDS.serverAuth:
-			return 'serverAuth';
-		case OIDS.clientAuth:
-			return 'clientAuth';
-		case OIDS.codeSigning:
-			return 'codeSigning';
-		case OIDS.emailProtection:
-			return 'emailProtection';
-		case OIDS.timeStamping:
-			return 'timeStamping';
-		case OIDS.ocspSigning:
-			return 'ocspSigning';
-	}
-	return { type: 'oid', value: oid };
+	return (
+		KNOWN_EXTENDED_KEY_USAGES.find((name) => OIDS[name] === oid) ?? { type: 'oid', value: oid }
+	);
 }
 
 /** Decodes the Key Usage BIT STRING extension value. */

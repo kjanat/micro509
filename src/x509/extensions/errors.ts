@@ -15,6 +15,7 @@ import { throwMicro509Error } from '#micro509/result/result';
 
 /** Machine-readable reason an extension encoder rejected its construction input. */
 export type ExtensionEncoderErrorCode =
+	| 'alternative_names_empty'
 	| 'authority_info_access_empty'
 	| 'authority_info_access_ocsp_not_uri'
 	| 'certificate_policies_empty'
@@ -73,7 +74,8 @@ export type ExtensionEncoderErrorCode =
 	| 'policy_mappings_any_policy'
 	| 'policy_mappings_empty'
 	| 'reserved_policy_qualifier_oid'
-	| 'smtp_utf8_mailbox_ascii_local_part';
+	| 'smtp_utf8_mailbox_ascii_local_part'
+	| 'unknown_extended_key_usage';
 
 /** Throws a {@link ResultError} for an extension encoder input-validation failure. */
 export function throwExtensionEncoderError(

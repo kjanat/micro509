@@ -18,6 +18,7 @@ import { OIDS } from '#micro509/internal/asn1/oids';
 import { decodeIpAddress } from '#micro509/internal/shared/ip';
 import { readDirectoryNameTlv } from '#micro509/x509/names/directory';
 import type { GeneralName, SubjectAltName } from '#micro509/x509/names/model';
+import { GENERAL_NAME_TYPE_BY_TAG } from '#micro509/x509/names/tags';
 
 /** Decode a SEQUENCE OF GeneralName. */
 export function parseGeneralNames(source: Uint8Array, element: DerElement): readonly GeneralName[] {
@@ -52,27 +53,30 @@ export function parseGeneralName(source: Uint8Array, element: DerElement): Gener
 		case 0xa0:
 			return parseOtherName(source, element);
 		case 0x81:
-			return { type: 'email' as const, value: requireNonEmptyIa5(element, 'rfc822Name') };
+			return {
+				type: GENERAL_NAME_TYPE_BY_TAG[1],
+				value: requireNonEmptyIa5(element, 'rfc822Name'),
+			};
 		case 0x82:
-			return { type: 'dns' as const, value: requireNonEmptyIa5(element, 'dNSName') };
+			return { type: GENERAL_NAME_TYPE_BY_TAG[2], value: requireNonEmptyIa5(element, 'dNSName') };
 		case 0x86:
 			return {
-				type: 'uri' as const,
+				type: GENERAL_NAME_TYPE_BY_TAG[6],
 				value: requireNonEmptyIa5(element, 'uniformResourceIdentifier'),
 			};
 		case 0x87:
-			return { type: 'ip' as const, value: decodeIpAddress(element.value) };
+			return { type: GENERAL_NAME_TYPE_BY_TAG[7], value: decodeIpAddress(element.value) };
 		case 0xa3:
-			return { type: 'x400Address' as const, value: source.slice(element.start, element.end) };
+			return { type: GENERAL_NAME_TYPE_BY_TAG[3], value: source.slice(element.start, element.end) };
 		case 0xa4:
 			return {
-				type: 'directoryName' as const,
+				type: GENERAL_NAME_TYPE_BY_TAG[4],
 				derHex: toHex(readDirectoryNameTlv(element)),
 			};
 		case 0xa5:
-			return { type: 'ediPartyName' as const, value: source.slice(element.start, element.end) };
+			return { type: GENERAL_NAME_TYPE_BY_TAG[5], value: source.slice(element.start, element.end) };
 		case 0x88:
-			return { type: 'registeredID' as const, value: decodeObjectIdentifier(element.value) };
+			return { type: GENERAL_NAME_TYPE_BY_TAG[8], value: decodeObjectIdentifier(element.value) };
 		default:
 			throw new Error(`Invalid GeneralName tag: ${element.tag}`);
 	}
@@ -256,7 +260,7 @@ function parseOtherName(source: Uint8Array, element: DerElement): SubjectAltName
 		default:
 			return (
 				typedOtherName(typeId, source, value) ?? {
-					type: 'otherName',
+					type: GENERAL_NAME_TYPE_BY_TAG[0],
 					typeId,
 					value: otherNameValueDer(source, value),
 				}

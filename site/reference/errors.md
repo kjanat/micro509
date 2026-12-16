@@ -103,6 +103,7 @@ Returned by `deriveArgon2` from `micro509/kdf`.
 
 | Code                                                    | Meaning                                                                                                                                                                    |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `alternative_names_empty`                               | GeneralNames requires at least one entry                                                                                                                                   |
 | `authority_info_access_empty`                           | AIA input has no access descriptions                                                                                                                                       |
 | `authority_info_access_ocsp_not_uri`                    | An OCSP access method requires a URI location                                                                                                                              |
 | `certificate_policies_empty`                            | certificatePolicies lists no policies                                                                                                                                      |
@@ -162,6 +163,7 @@ Returned by `deriveArgon2` from `micro509/kdf`.
 | `policy_mappings_empty`                                 | Mappings list is empty                                                                                                                                                     |
 | `reserved_policy_qualifier_oid`                         | Custom qualifier uses a reserved qualifier OID                                                                                                                             |
 | `smtp_utf8_mailbox_ascii_local_part`                    | ASCII Local-part must use rfc822Name ([RFC 9598 §3][rfc9598-section-3])                                                                                                    |
+| `unknown_extended_key_usage`                            | Unknown extended key usage name. Pass custom purposes as explicit OIDs.                                                                                                    |
 
 ## micro509/experimental
 

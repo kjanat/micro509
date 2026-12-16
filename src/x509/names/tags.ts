@@ -6,6 +6,23 @@
  */
 
 /**
+ * SAN kind by GeneralName context tag number (0–8), without the DER class and
+ * constructed bits. Tag 0 can have a more specific kind after decoding its OID.
+ */
+export const GENERAL_NAME_TYPE_BY_TAG = [
+	'otherName',
+	'email',
+	'dns',
+	'x400Address',
+	'directoryName',
+	'ediPartyName',
+	'uri',
+	'ip',
+	'registeredID',
+] as const;
+Object.freeze(GENERAL_NAME_TYPE_BY_TAG);
+
+/**
  * Valid GeneralName tags: `otherName [0]`, `rfc822Name [1]`, `dNSName [2]`,
  * `x400Address [3]`, `directoryName [4]`, `ediPartyName [5]`,
  * `uniformResourceIdentifier [6]`, `iPAddress [7]`, `registeredID [8]`. Any

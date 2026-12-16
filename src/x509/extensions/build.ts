@@ -144,7 +144,13 @@ function appendConstraintExtensions(
 		);
 	}
 	if (input.keyUsage !== undefined && input.keyUsage.length > 0) {
-		pushKnownExtension(encoded, seen, KEY_USAGE_EXTENSION_DEFINITION, input.keyUsage);
+		pushKnownExtension(
+			encoded,
+			seen,
+			KEY_USAGE_EXTENSION_DEFINITION,
+			input.keyUsage,
+			input.critical?.keyUsage,
+		);
 	}
 	if (input.nameConstraints !== undefined) {
 		pushKnownExtension(encoded, seen, NAME_CONSTRAINTS_EXTENSION_DEFINITION, input.nameConstraints);
@@ -159,7 +165,7 @@ function appendIdentityExtensions(
 ): void {
 	if (input.subjectAltNames !== undefined && input.subjectAltNames.length > 0) {
 		// RFC 5280 §4.2.1.6: SAN MUST be critical when subject DN is empty.
-		const sanCritical = subjectIsEmpty ? true : undefined;
+		const sanCritical = subjectIsEmpty ? true : input.critical?.subjectAltNames;
 		pushKnownExtension(
 			encoded,
 			seen,
@@ -174,6 +180,7 @@ function appendIdentityExtensions(
 			seen,
 			EXTENDED_KEY_USAGE_EXTENSION_DEFINITION,
 			input.extendedKeyUsage,
+			input.critical?.extendedKeyUsage,
 		);
 	}
 }

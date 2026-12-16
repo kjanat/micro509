@@ -393,8 +393,11 @@ export function decodeDirectoryNameHex(derHex: string): Uint8Array {
 	return bytes.slice(element.start - element.headerLength, element.end);
 }
 
-/** Both subjectAltName and issuerAltName encode a SEQUENCE OF GeneralName. */
+/** Encode a nonempty GeneralNames SEQUENCE for subjectAltName or issuerAltName. */
 export function encodeAlternativeNames(names: readonly SubjectAltName[]): Uint8Array {
+	if (names.length === 0) {
+		throwExtensionEncoderError('alternative_names_empty', 'GeneralNames must not be empty');
+	}
 	return sequence(names.map(encodeSubjectAltName));
 }
 
