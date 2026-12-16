@@ -5,8 +5,17 @@ import type { NameInput } from '#micro509/x509';
 import * as x509 from '#micro509/x509';
 
 describe('x509 domain', () => {
-	it('does not expose internal helpers', () => {
-		expect('nameFieldKeyFromOid' in x509).toBe(false);
+	it('resolves builder fields without exposing internal registries', async () => {
+		expect('OIDS' in x509).toBe(false);
+		expect('NAME_FIELD_DEFINITIONS' in x509).toBe(false);
+		const type = x509.nameFieldKeyFromOid('2.5.4.10');
+		if (type === undefined) throw new Error('Missing organization field');
+		const { certificate } = await x509.createSelfSignedCertificate({
+			subject: [{ type, value: 'Acme' }],
+		});
+		const { subject } = x509.parseCertificatePemOrThrow(certificate.pem);
+		expect(subject.values.organization).toBe('Acme');
+		expect(subject.attributes[0]?.oid).toBe(x509.NAME_FIELD_OIDS.organization);
 	});
 
 	it('creates a self-signed cert with extensions and parses back decoded values', async () => {

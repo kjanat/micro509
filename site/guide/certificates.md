@@ -34,28 +34,15 @@ With no key input, a fresh ECDSA P-256 pair is generated. Pass
 key type, or `keyPair` to reuse keys you already hold. The two are mutually
 exclusive by type.
 
-## Build a subject from an attribute OID
-
-If your input uses dotted-decimal OIDs, look up each field before passing it
-to a certificate builder. Handle unsupported OIDs explicitly.
+## Distinguished-name field OIDs
 
 ```ts
-import { createSelfSignedCertificate } from 'micro509';
 import { NAME_FIELD_OIDS, nameFieldKeyFromOid } from 'micro509/x509';
 
-const oid = '2.5.4.10';
-const type = nameFieldKeyFromOid(oid);
-if (type === undefined) throw new Error(`Unsupported name field: ${oid}`);
-
-const { certificate } = await createSelfSignedCertificate({
-  subject: [{ type, value: 'Acme' }],
-});
-
-console.log(certificate.pem);
-console.log(NAME_FIELD_OIDS.organization); // 2.5.4.10
+NAME_FIELD_OIDS.commonName;     // '2.5.4.3'
+nameFieldKeyFromOid('2.5.4.3'); // 'commonName'
+nameFieldKeyFromOid('1.2.3.4'); // undefined
 ```
-
-The lookup matches exact OIDs. Translate aliases such as `O` or `CN` separately.
 
 ## Create a CA-signed certificate
 
