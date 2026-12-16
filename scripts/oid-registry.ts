@@ -27,7 +27,9 @@ function collect(node: OidNode, prefix: string, entries: Map<string, string>): v
 }
 
 export function registrySource(): string {
-	const document: Readonly<Record<string, OidNode | string>> = JSON.parse(readFileSync(source, 'utf8'));
+	const document: Readonly<Record<string, OidNode | string>> = JSON.parse(
+		readFileSync(source, 'utf8'),
+	);
 	const entries = new Map<string, string>();
 	for (const root of Object.values(document)) {
 		if (typeof root !== 'string') collect(root, '', entries);
