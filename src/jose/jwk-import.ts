@@ -1,6 +1,5 @@
 /** Import admitted verification keys and retain successful imports per JWK snapshot. @module */
 
-import { getCrypto } from '#micro509/internal/crypto/webcrypto';
 import type { JoseErrorResult, JoseResult } from '#micro509/jose/errors';
 import { joseFailure } from '#micro509/jose/errors';
 import type { Jwks, SupportedJwkEntry } from '#micro509/jose/jwks';
@@ -9,6 +8,7 @@ import type { JwsKeyResolver } from '#micro509/jose/jws';
 import type { JwsAlgorithm } from '#micro509/jose/jws-profile';
 import { checkJwsVerificationKey, jwsAlgorithmProfile } from '#micro509/jose/jws-profile';
 import type { ImportKeyResult } from '#micro509/keys/import';
+import { importBackendStage, importResult } from '#micro509/keys/import';
 import { importPublicJwk } from '#micro509/keys/jwk';
 import { successResult } from '#micro509/result/result';
 
@@ -19,7 +19,9 @@ import { successResult } from '#micro509/result/result';
 export async function importJwkEntry(
 	entry: SupportedJwkEntry,
 	algorithm: JwsAlgorithm = 'RS256',
-): Promise<JoseResult<CryptoKey, 'key_unsuitable' | 'unsupported_algorithm'>> {
+): Promise<
+	JoseResult<CryptoKey, 'key_unsuitable' | 'unsupported_algorithm' | 'key_resolution_failed'>
+> {
 	const reason = unsuitableReason(entry, algorithm);
 	if (reason !== undefined) {
 		return joseFailure(
@@ -37,27 +39,19 @@ export async function importJwkEntry(
 async function importVerificationKey(
 	entry: SupportedJwkEntry,
 	algorithm: JwsAlgorithm,
-): Promise<JoseResult<CryptoKey, 'key_unsuitable' | 'unsupported_algorithm'>> {
-	if (entry.kind === 'akp') {
-		// Only pass the validated public fields to the runtime, never the original JWK.
-		const jwk = { kty: 'AKP', alg: algorithm, pub: entry.pub };
-		try {
-			return successResult(
-				await getCrypto().subtle.importKey('jwk', jwk, algorithm, false, ['verify']),
-			);
-		} catch (error) {
-			if (error instanceof Error && error.name === 'NotSupportedError') {
-				return joseFailure('unsupported_algorithm', 'WebCrypto cannot import this AKP key', {
-					alg: algorithm,
-				});
-			}
-			return joseFailure('key_unsuitable', 'The AKP key cannot be imported');
-		}
-	}
+): Promise<ImportResult> {
 	const profile = jwsAlgorithmProfile(algorithm);
 	const metadata = { alg: algorithm, key_ops: ['verify'], ext: true };
 	let imported: ImportKeyResult<CryptoKey> | undefined;
-	if (entry.kind === 'rsa' && profile.kind === 'rsa') {
+	if (entry.kind === 'akp') {
+		// Only pass the validated public fields to the runtime, never the original JWK.
+		const jwk = { kty: 'AKP', alg: algorithm, pub: entry.pub };
+		imported = await importResult(() =>
+			importBackendStage('jwk', (subtle) =>
+				subtle.importKey('jwk', jwk, algorithm, false, ['verify']),
+			),
+		);
+	} else if (entry.kind === 'rsa' && profile.kind === 'rsa') {
 		imported = await importPublicJwk(
 			{ kty: 'RSA', n: entry.n, e: entry.e, ...metadata },
 			{ kind: 'rsa', scheme: profile.scheme, hash: profile.hash },
@@ -68,12 +62,18 @@ async function importVerificationKey(
 			{ kind: 'ecdsa', curve: profile.curve },
 		);
 	}
-	if (!imported?.ok) {
-		return joseFailure('key_unsuitable', 'The JWK cannot be imported', {
-			...(entry.kid === undefined ? {} : { kid: entry.kid }),
+	if (imported?.ok) return successResult(imported.value);
+	if (imported?.details?.reason === 'unsupported_algorithm') {
+		return joseFailure('unsupported_algorithm', 'WebCrypto cannot import this algorithm', {
+			alg: algorithm,
 		});
 	}
-	return successResult(imported.value);
+	if (imported?.code === 'provider_failure' || imported?.code === 'backend_rejected') {
+		return joseFailure('key_resolution_failed', 'WebCrypto could not complete JWK import');
+	}
+	return joseFailure('key_unsuitable', 'The JWK cannot be imported', {
+		...(entry.kid === undefined ? {} : { kid: entry.kid }),
+	});
 }
 
 /** Cache identity includes the admitted algorithm, which binds the RSA import hash. */

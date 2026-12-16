@@ -74,6 +74,7 @@ import {
 	wrapKeyPair,
 } from '#micro509/keys';
 import { checkOaepResponse } from '#micro509/keys/pair';
+import { expectRejectedErrorCode } from '#test/helpers/assertions';
 import { hexToBytes } from '#test/helpers/der';
 import * as legacyOaep from './fixtures/rsa-oaep-sha1.mjs';
 
@@ -290,7 +291,7 @@ describe('key pair verification', () => {
 		expect(await certificateMatchesPrivateKey(parsed, keyPair.privateKey)).toBe(true);
 		expect(unwrap(await matchCertificatePrivateKey(parsed, keyPair.privateKey))).toBeUndefined();
 		expect(await matchCertificatePrivateKey(parsed, privateKey)).toMatchObject({
-			code: 'unsupported_private_key',
+			code: 'key_not_extractable',
 		});
 		const defaults = unwrap(await getSubjectPublicKey(parsed));
 		expect(await verifyKeyPair(defaults, privateKey)).toMatchObject({ code: 'key_type_mismatch' });
@@ -948,9 +949,7 @@ describe('keys', () => {
 
 	it('derivePublicKey rejects public and non-extractable keys', async () => {
 		const ec = await generateKeyPair({ kind: 'ecdsa', curve: 'P-256' });
-		expect(derivePublicKey(ec.publicKey)).rejects.toThrow(
-			'derivePublicKey requires a private CryptoKey',
-		);
+		await expectRejectedErrorCode(derivePublicKey(ec.publicKey), 'key_unsuitable');
 
 		const nonExtractable = await crypto.subtle.generateKey(
 			{ name: 'ECDSA', namedCurve: 'P-256' },
@@ -960,8 +959,9 @@ describe('keys', () => {
 		if (!('privateKey' in nonExtractable)) {
 			throw new Error('expected an asymmetric key pair');
 		}
-		expect(derivePublicKey(nonExtractable.privateKey)).rejects.toThrow(
-			'Cannot derive public key from a non-extractable private key',
+		await expectRejectedErrorCode(
+			derivePublicKey(nonExtractable.privateKey),
+			'key_not_extractable',
 		);
 	});
 

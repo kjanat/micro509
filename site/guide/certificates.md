@@ -466,7 +466,17 @@ console.log(
 Use `matchCertificatePrivateKey` for the same comparison with typed failures.
 Success carries `undefined`. A different algorithm identifier yields
 `key_type_mismatch`, a different key under the same algorithm yields
-`key_mismatch`, and a non-extractable key yields `unsupported_private_key`.
+`key_mismatch`. These are the only two failures that make
+`certificateMatchesPrivateKey` return `false`. Other failures throw a
+`ResultError` with the same code as the typed comparison.
+
+- `key_not_extractable` means the private key cannot be exported. Use the
+  [operational check below](#check-a-non-extractable-private-key).
+- `key_unsuitable` means the handle has the wrong role. `unsupported_algorithm`
+  means the algorithm has no supported public-key derivation.
+- `provider_failure` means WebCrypto could not complete the comparison. The
+  key can still be valid.
+
 Certificate decoding errors also have [typed codes](../reference/errors.md#matchcertificateprivatekeyerrorcode).
 
 <LiveCode>
@@ -532,20 +542,26 @@ const { certificate, keyPair } = await createSelfSignedCertificate({
   algorithm,
   signature: { kind: 'rsa-pss' },
 });
-// Simulate a key imported into a store that disallows later export.
-const privateKey = await importPrivateKeyPemOrThrow(
-  await keyPair.exportPkcs8Pem(),
-  algorithm,
-  { extractable: false },
-);
+
+// Simulate a key store that prevents later export of the private key.
+const privatePem = await keyPair.exportPkcs8Pem();
+const privateKey = await importPrivateKeyPemOrThrow(privatePem, algorithm, {
+  extractable: false,
+});
+
+// The certificate carries the public key. Supply the same PSS binding.
 const parsed = unwrap(parseCertificateDer(certificate.der));
-const publicKey = unwrap(await getSubjectPublicKey(parsed, algorithm));
-unwrap(await verifyKeyPair(publicKey, privateKey));
+const imported = await getSubjectPublicKey(parsed, algorithm);
+const publicKey = unwrap(imported);
+
+// Sign and verify a fresh challenge without exporting either handle.
+const pairCheck = await verifyKeyPair(publicKey, privateKey);
+unwrap(pairCheck);
+
+// Wrapping adds export methods. The private key remains non-extractable.
 const checkedPair = wrapKeyPair(publicKey, privateKey);
-console.log(
-  'Checked certificate',
-  (await certificateFingerprint(certificate.der)).colonHex,
-);
+const fingerprint = await certificateFingerprint(certificate.der);
+console.log('Checked certificate', fingerprint.colonHex);
 console.log('Private key extractable', checkedPair.privateKey.extractable); // false
 ```
 

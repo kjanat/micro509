@@ -1,17 +1,16 @@
 /** Select the digest bound to an RSA key. @module */
 
 import { normalizeSha2Digest } from '#micro509/internal/crypto/digest-names';
-import { RSA_ALGORITHMS } from '#micro509/internal/crypto/rsa';
+import { isRsaAlgorithm } from '#micro509/internal/crypto/rsa';
 import { getCrypto, keyHashName } from '#micro509/internal/crypto/webcrypto';
+import type { KeyOperationErrorCode } from '#micro509/keys/operation';
 import type { ErrorResult, Micro509Error } from '#micro509/result/result';
 import { failureResult, rethrowIfInvariant, successResult } from '#micro509/result/result';
 
 /** Why an RSA key could not be rebound to a different digest. */
 export type RebindRsaHashErrorCode =
-	| 'key_unsuitable'
-	| 'unsupported_hash'
-	| 'key_not_extractable'
-	| 'provider_failure';
+	| Extract<KeyOperationErrorCode, 'key_unsuitable' | 'key_not_extractable' | 'provider_failure'>
+	| 'unsupported_hash';
 
 /** A key bound to the requested digest or a typed failure. */
 export type RebindRsaHashResult =
@@ -35,11 +34,7 @@ export type RebindRsaHashResult =
  */
 export async function rebindRsaHash(key: CryptoKey, digest: string): Promise<RebindRsaHashResult> {
 	const { name } = key.algorithm;
-	if (
-		name !== RSA_ALGORITHMS.pss &&
-		name !== RSA_ALGORITHMS['pkcs1-v1_5'] &&
-		name !== RSA_ALGORITHMS.oaep
-	) {
+	if (!isRsaAlgorithm(name)) {
 		return failureResult(
 			'key_unsuitable',
 			'Expected an RSA-PSS, RSASSA-PKCS1-v1_5 or RSA-OAEP key',

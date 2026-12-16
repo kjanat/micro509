@@ -10,12 +10,19 @@ import { isKdfIterationLimitError } from '#micro509/internal/password/budget';
 import { isWrongPasswordError, wrongPasswordError } from '#micro509/internal/password/errors';
 import type { ImportKeyErrorCode } from '#micro509/keys/import';
 import type { ErrorResult, Micro509Error } from '#micro509/result/result';
-import { failureResult, rethrowIfInvariant, successResult } from '#micro509/result/result';
+import {
+	failureResult,
+	isResultError,
+	rethrowIfInvariant,
+	successResult,
+} from '#micro509/result/result';
 
 /**
  * Machine-readable failure reason for the `importEncrypted*` key functions.
  *
- * Distinguishes a wrong decryption password (`'invalid_password'`) from
+ * A provider fault gives `provider_failure`. An inconclusive key import
+ * gives `backend_rejected` after the plaintext passes structure checks.
+ * Other codes distinguish a wrong password (`'invalid_password'`) from
  * structurally invalid input or algorithm mismatches (`'malformed'`), from an
  * encoded KDF iteration count above the caller's limit
  * (`'kdf_iterations_exceeded'`), and from a decoding limit of micro509's own
@@ -54,6 +61,12 @@ export async function encryptedImportResult(
 		return successResult(await run());
 	} catch (error) {
 		rethrowIfInvariant(error);
+		if (
+			isResultError(error) &&
+			(error.code === 'provider_failure' || error.code === 'backend_rejected')
+		) {
+			return failureResult(error.code, error.error.message);
+		}
 		if (isWrongPasswordError(error)) {
 			return failureResult('invalid_password', error.message);
 		}

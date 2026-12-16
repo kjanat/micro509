@@ -118,6 +118,11 @@ SafeContents, as [RFC 7292 §4][rfc7292-section-4] allows, and verifies the MAC 
 AuthenticatedSafe octets as received. Certificates and private keys inside the
 bags must be DER.
 
+If WebCrypto fails while deriving the PBES2 key or decrypting a bag,
+`parsePfxDer` and `parsePfxPem` report `provider_failure`. Treat the password
+as unverified. A rejected CBC padding check can mean a wrong password or
+corrupt ciphertext and gives `invalid_password`.
+
 Both the MAC and the PBES2 key bags carry their own KDF iteration counts, and
 parsing refuses a count above its ceiling with `kdf_iterations_exceeded`. The
 PBES2 bags share one budget of 2,000,000 PBKDF2 rounds per file, matching

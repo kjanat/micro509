@@ -2,6 +2,7 @@
 
 import type { EcNamedCurve } from '#micro509/internal/crypto/curve-parameters';
 import type { RsaHash, RsaSignatureScheme } from '#micro509/keys/algorithms';
+import type { KeyOperationErrorCode } from '#micro509/keys/operation';
 import type { ErrorResult, Micro509Error } from '#micro509/result/result';
 import type { SshErrorCode } from '#micro509/ssh/wire';
 
@@ -46,7 +47,11 @@ export interface SshFailure extends Micro509Error<SshErrorCode> {
  * other key types, RSA below the minimum size, compressed points unless
  * accepted), `'limit_exceeded'` for an implementation bound, and
  * `'key_mismatch'` when the declared key types or the embedded public and
- * private keys disagree. No message contains private key material.
+ * private keys disagree. A challenge can fail with `key_type_mismatch` for
+ * incompatible parameters or `key_unsuitable` for an unusable key. WebCrypto
+ * failures during import, verification or fingerprinting give `provider_failure`.
+ * An import with no clear cause gives `backend_rejected`. Invalid caller
+ * options give `invalid_options`. No message contains private key material.
  */
 export type SshResult<T> =
 	| { readonly ok: true; readonly value: T }
@@ -112,7 +117,8 @@ export type SshExportErrorCode =
 	| 'invalid_key'
 	| 'unsupported_algorithm'
 	| 'not_extractable'
-	| 'invalid_comment';
+	| 'invalid_comment'
+	| Extract<KeyOperationErrorCode, 'provider_failure'>;
 
 export type SshPublicMaterial =
 	| { readonly kind: 'rsa'; readonly e: Uint8Array; readonly n: Uint8Array }

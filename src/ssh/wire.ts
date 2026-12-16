@@ -1,23 +1,26 @@
 import { concatBytes } from '#micro509/internal/asn1/der';
 import { throwMicro509Error } from '#micro509/result/result';
 
-/** Machine-readable failure reason of the SSH key import functions. */
-export type SshErrorCode =
-	| 'malformed'
-	| 'unsupported'
-	| 'limit_exceeded'
-	| 'key_mismatch'
-	| 'invalid_options';
-
-const SSH_ERROR_CODES = [
+/**
+ * All SSH import failures, including the signature challenge on private files.
+ * The decoder uses this same list when it translates a ResultError.
+ */
+export const SSH_ERROR_CODES = [
 	'invalid_options',
 	'malformed',
 	'unsupported',
 	'limit_exceeded',
+	'backend_rejected',
 	'key_mismatch',
-] as const satisfies readonly SshErrorCode[];
+	'key_type_mismatch',
+	'key_unsuitable',
+	'provider_failure',
+] as const;
+Object.freeze(SSH_ERROR_CODES);
 
-/** The {@linkcode SshErrorCode} spelled `code`, if it is one. */
+/** Machine-readable failure reason of the SSH key import functions. */
+export type SshErrorCode = (typeof SSH_ERROR_CODES)[number];
+
 export function asSshErrorCode(code: string): SshErrorCode | undefined {
 	return SSH_ERROR_CODES.find((candidate) => candidate === code);
 }

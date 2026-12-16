@@ -73,9 +73,8 @@ export async function importPublicJwkOrThrow(
 		},
 	);
 	const webCryptoAlgorithm = toImportAlgorithm(importInput);
-	const subtle = getCrypto().subtle;
 	const usages = publicKeyUsages(importInput);
-	return await importBackendStage('jwk', () =>
+	return await importBackendStage('jwk', (subtle) =>
 		subtle.importKey('jwk', jwk, webCryptoAlgorithm, true, usages),
 	);
 }
@@ -130,9 +129,8 @@ export async function importPrivateJwkOrThrow(
 		},
 	);
 	const webCryptoAlgorithm = toImportAlgorithm(importInput);
-	const subtle = getCrypto().subtle;
 	const usages = privateKeyUsages(importInput);
-	return await importBackendStage('jwk', () =>
+	return await importBackendStage('jwk', (subtle) =>
 		subtle.importKey('jwk', jwk, webCryptoAlgorithm, true, usages),
 	);
 }

@@ -60,6 +60,7 @@ export type {
 	ImportKeyResult,
 	ImportKeyStage,
 } from '#micro509/keys/import';
+export { KEY_IMPORT_REASONS } from '#micro509/keys/import';
 export {
 	exportPrivateJwk,
 	exportPublicJwk,
@@ -83,6 +84,7 @@ export {
 	encryptRsaOaep,
 	encryptRsaOaepOrThrow,
 } from '#micro509/keys/oaep';
+export type { KeyOperationErrorCode } from '#micro509/keys/operation';
 export type { VerifyKeyPairErrorCode, VerifyKeyPairResult } from '#micro509/keys/pair';
 export { verifyKeyPair } from '#micro509/keys/pair';
 export type {

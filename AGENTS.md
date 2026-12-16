@@ -9,6 +9,19 @@ It is ESM-only, functional, strict-typed, and Bun-first in tooling.
 
 PRERELEASE. NO DOWNSTREAM USERS.
 
+## Correct the foundation before extending it
+
+- If an existing contract, abstraction or assumption looks wrong, raise it as
+  soon as you notice it. Show the failing behavior, trace the cause through its
+  callers and propose a concrete correction with the compatibility impact.
+- Before 1.0, challenge compatibility decisions that would preserve incorrect
+  behavior. If a change needs a decision, surface it before building on that
+  behavior. Continue independent work while the decision is pending.
+- Fix an approved issue at its source, migrate affected callers and examples,
+  and test the public entry points. Avoid workarounds that hide the defect.
+- Write examples for people learning the API. Separate steps with blank lines,
+  use descriptive names and explain why each non-obvious step is necessary.
+
 ## POSITIONING (WHY THIS LIBRARY)
 
 The practical middle for X.509/PKI in JavaScript: modern workflows, pure

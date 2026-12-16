@@ -10,6 +10,14 @@ export const RSA_ALGORITHMS = {
 	oaep: 'RSA-OAEP',
 } as const;
 
+export function isRsaAlgorithm(name: string): boolean {
+	return (
+		name === RSA_ALGORITHMS.pss ||
+		name === RSA_ALGORITHMS['pkcs1-v1_5'] ||
+		name === RSA_ALGORITHMS.oaep
+	);
+}
+
 function modulusBits(algorithm: KeyAlgorithm): number {
 	return 'modulusLength' in algorithm && typeof algorithm.modulusLength === 'number'
 		? algorithm.modulusLength

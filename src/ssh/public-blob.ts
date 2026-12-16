@@ -6,7 +6,7 @@ import type { EcNamedCurve } from '#micro509/internal/crypto/curve-parameters';
 import { PRIME_EC_CURVES, primeEcYSquared } from '#micro509/internal/crypto/prime-ec';
 import { rsaModulusBits, validRsaPublicExponent } from '#micro509/internal/crypto/rsa';
 import { ED25519 } from '#micro509/internal/crypto/safe-curves';
-import { getCrypto } from '#micro509/internal/crypto/webcrypto';
+import { getCrypto, runProviderOperation } from '#micro509/internal/crypto/webcrypto';
 import { base64Encode } from '#micro509/internal/shared/base64';
 import { bytesEqual } from '#micro509/internal/shared/bytes';
 import type {
@@ -235,6 +235,9 @@ export function samePublicMaterial(left: SshPublicMaterial, right: SshPublicMate
 }
 
 export async function sha256Fingerprint(blob: Uint8Array): Promise<string> {
-	const digest = new Uint8Array(await getCrypto().subtle.digest('SHA-256', toArrayBuffer(blob)));
+	const hash = await runProviderOperation('WebCrypto could not fingerprint the SSH key', () =>
+		getCrypto().subtle.digest('SHA-256', toArrayBuffer(blob)),
+	);
+	const digest = new Uint8Array(hash);
 	return `SHA256:${base64Encode(digest).replace(/=+$/, '')}`;
 }

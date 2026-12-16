@@ -18,7 +18,9 @@ import type {
 	VerifyCertificateChainInput,
 } from '#micro509';
 import type { SignatureProfileInput } from '#micro509/internal/crypto/signing';
+import type { VerifyKeyPairErrorCode } from '#micro509/keys';
 import type { ParsedPkcs12MacData } from '#micro509/pkcs';
+import type { SshErrorCode } from '#micro509/ssh';
 
 type Assert<Condition extends true> = Condition;
 type IsAssignable<Source, Target> = [Source] extends [Target] ? true : false;
@@ -42,6 +44,10 @@ type RootPkcs12MacData = ParsedPkcs12MacData;
 type RootSignatureProfileInput = SignatureProfileInput;
 
 function assertRootTypes(_input: {
+	// All signature challenge failures must survive the SSH import boundary.
+	readonly sshPairFailures?: Assert<
+		IsAssignable<Exclude<VerifyKeyPairErrorCode, 'decryption_failed'>, SshErrorCode>
+	>;
 	readonly legacyOaepImport?: Assert<
 		IsAssignable<{ kind: 'rsa'; scheme: 'oaep'; hash: 'SHA-1' }, ImportRsaKeyInput>
 	>;

@@ -258,15 +258,16 @@ A JOSE verification failure has `result.code` at the top level:
 `{ ok: false, code, message, details? }`. The examples print that result so you can
 inspect the code and details. In an application, handle the relevant category:
 
-| Codes                                                           | Application response                                                           |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `expired`, `not_yet_valid`, `issued_in_future`, `token_too_old` | Reject the token under the configured time policy.                             |
-| `issuer_mismatch`, `audience_mismatch`, `token_type_mismatch`   | Reject a token for a different issuer, application or token profile.           |
-| `invalid_signature`, malformed-token codes                      | Reject the token.                                                              |
-| `key_not_found`, `key_unsuitable`, `ambiguous_key`              | Check the issuer's key publication and your key-selection configuration.       |
-| `unsupported_algorithm`                                         | Check the runtime's native support for the requested operation.                |
-| `jwks_unavailable`, `jwks_malformed`, `aborted`                 | Handle the key-source failure or cancellation. Verification has not succeeded. |
-| `invalid_options`                                               | Fix your application's verification settings.                                  |
+| Codes                                                           | Application response                                                                                      |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `expired`, `not_yet_valid`, `issued_in_future`, `token_too_old` | Reject the token under the configured time policy.                                                        |
+| `issuer_mismatch`, `audience_mismatch`, `token_type_mismatch`   | Reject a token for a different issuer, application or token profile.                                      |
+| `invalid_signature`, malformed-token codes                      | Reject the token.                                                                                         |
+| `key_not_found`, `key_unsuitable`, `ambiguous_key`              | Check the issuer's key publication and your key-selection configuration.                                  |
+| `key_resolution_failed`                                         | The resolver failed or WebCrypto could not complete the selected key import. Check provider availability. |
+| `unsupported_algorithm`                                         | Check the runtime's native support for the requested operation.                                           |
+| `jwks_unavailable`, `jwks_malformed`, `aborted`                 | Handle the key-source failure or cancellation. Verification has not succeeded.                            |
+| `invalid_options`                                               | Fix your application's verification settings.                                                             |
 
 Parsing limits, algorithm admission and the `typ` policy apply first. A wrong
 ML-DSA or ECDSA signature length then yields `invalid_signature` before key

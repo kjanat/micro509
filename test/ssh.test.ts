@@ -817,6 +817,28 @@ describe('private key files', () => {
 		expect(fields.typeName).toBe('ssh-ed25519');
 	});
 
+	it('distinguishes insufficient PSS capacity from an invalid SSH file', async () => {
+		// The same small test key fits SHA-256 but cannot encode SHA-512 even without salt.
+		const pair = await crypto.subtle.generateKey(
+			{
+				name: 'RSA-PSS',
+				hash: 'SHA-256',
+				modulusLength: 512,
+				publicExponent: Uint8Array.of(1, 0, 1),
+			},
+			true,
+			['sign', 'verify'],
+		);
+		const pem = await exportOpenSshPrivateKey(pair.privateKey);
+		const load = (hash: 'SHA-256' | 'SHA-512') =>
+			importOpenSshPrivateKey(pem, {
+				minRsaModulusBits: 512,
+				rsa: { scheme: 'pss', hash },
+			});
+		expect(codeOf(await load('SHA-256'))).toBe('ok');
+		expect(codeOf(await load('SHA-512'))).toBe('key_unsuitable');
+	});
+
 	it('rejects a private section whose key type differs from the file public key', async () => {
 		const ed = await fieldsFor('ed25519');
 		const ec = await fieldsFor('p256');

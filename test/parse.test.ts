@@ -2863,7 +2863,10 @@ describe('certificateMatchesPrivateKey', () => {
 
 	it('throws on malformed certificate input', async () => {
 		const keyPair = await generateKeyPair({ kind: 'ecdsa', curve: 'P-256' });
-		expect(certificateMatchesPrivateKey('not a certificate', keyPair.privateKey)).rejects.toThrow();
+		await expectRejectedErrorCode(
+			certificateMatchesPrivateKey('not a certificate', keyPair.privateKey),
+			'malformed_certificate',
+		);
 	});
 
 	it('throws when the private key is non-extractable', async () => {
@@ -2879,9 +2882,10 @@ describe('certificateMatchesPrivateKey', () => {
 		if (!('privateKey' in nonExtractable)) {
 			throw new Error('expected an asymmetric key pair');
 		}
-		expect(
+		await expectRejectedErrorCode(
 			certificateMatchesPrivateKey(certificate.pem, nonExtractable.privateKey),
-		).rejects.toThrow('Cannot derive public key from a non-extractable private key');
+			'key_not_extractable',
+		);
 	});
 });
 
@@ -2949,7 +2953,26 @@ describe('matchCertificatePrivateKey', () => {
 		}
 	});
 
-	it('reports unsupported_private_key for a non-extractable key instead of throwing', async () => {
+	it('distinguishes a public handle from an unsupported private algorithm', async () => {
+		const { certificate, keyPair } = await createSelfSignedCertificate({
+			subject: { commonName: 'key-roles.example' },
+		});
+		const agreement = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, [
+			'deriveBits',
+		]);
+		for (const [key, code] of [
+			[keyPair.publicKey, 'key_unsuitable'],
+			[agreement.privateKey, 'unsupported_algorithm'],
+		] as const) {
+			expect(await matchCertificatePrivateKey(certificate.der, key)).toMatchObject({
+				ok: false,
+				code,
+			});
+			await expectRejectedErrorCode(certificateMatchesPrivateKey(certificate.der, key), code);
+		}
+	});
+
+	it('reports key_not_extractable for a non-extractable key instead of throwing', async () => {
 		const { certificate } = await createSelfSignedCertificate({
 			subject: { commonName: 'result-nonextractable.example' },
 			algorithm: { kind: 'ecdsa', curve: 'P-256' },
@@ -2965,7 +2988,7 @@ describe('matchCertificatePrivateKey', () => {
 		const result = await matchCertificatePrivateKey(certificate.pem, nonExtractable.privateKey);
 		expect(result.ok).toBe(false);
 		if (!result.ok) {
-			expect(result.error.code).toBe('unsupported_private_key');
+			expect(result.error.code).toBe('key_not_extractable');
 		}
 	});
 });

@@ -24,7 +24,7 @@ import { DIGESTS } from '#micro509/internal/crypto/digests';
 import { getCrypto } from '#micro509/internal/crypto/webcrypto';
 import type { KdfBudget } from '#micro509/internal/password/budget';
 import { chargeKdfBudget, createKdfBudget } from '#micro509/internal/password/budget';
-import { wrongPasswordError } from '#micro509/internal/password/errors';
+import { decryptPasswordProtectedData } from '#micro509/internal/password/decrypt';
 import {
 	assertPbkdf2IterationCount,
 	derivePbkdf2Key,
@@ -139,25 +139,20 @@ export async function decryptPbes2(
 ): Promise<Uint8Array> {
 	const parameters = parsePbes2AlgorithmIdentifier(algorithmIdentifierDer);
 	chargeKdfBudget(budget, parameters.iterations);
-	const key = await deriveAesKey(
-		password,
-		parameters.salt,
-		parameters.iterations,
-		parameters.cipher,
-		parameters.prf,
-		['decrypt'],
-	);
-	try {
-		return new Uint8Array(
-			await getCrypto().subtle.decrypt(
-				{ name: 'AES-CBC', iv: toArrayBuffer(parameters.iv) },
-				key,
-				toArrayBuffer(encryptedData),
+	return await decryptPasswordProtectedData(
+		() =>
+			deriveAesKey(
+				password,
+				parameters.salt,
+				parameters.iterations,
+				parameters.cipher,
+				parameters.prf,
+				['decrypt'],
 			),
-		);
-	} catch {
-		throw wrongPasswordError('Invalid password or encrypted content');
-	}
+		parameters.iv,
+		encryptedData,
+		'Invalid password or encrypted content',
+	);
 }
 
 /**

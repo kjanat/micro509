@@ -11,9 +11,16 @@ import { bytesEqual } from '#micro509/internal/shared/bytes';
 import type { PublicKeyImportInput } from '#micro509/keys/algorithms';
 import { deriveSpkiDer } from '#micro509/keys/derive';
 import type { ImportKeyResult } from '#micro509/keys/import';
+import type { KeyOperationErrorCode } from '#micro509/keys/operation';
 import { importSpkiDer, importSpkiDerOrThrow } from '#micro509/keys/spki';
 import type { DecodeRefusalCode, ErrorResult, Micro509Error } from '#micro509/result/result';
-import { failureResult, rethrowIfInvariant, successResult } from '#micro509/result/result';
+import {
+	failureResult,
+	isResultError,
+	rethrowIfInvariant,
+	successResult,
+	unwrap,
+} from '#micro509/result/result';
 import type { ParsedCertificate } from '#micro509/x509/certificate/model';
 import type { ParsedCertificateSigningRequest } from '#micro509/x509/csr/model';
 import type { ExtensionDecoderMap } from '#micro509/x509/extensions/model';
@@ -69,9 +76,6 @@ export function getSubjectPublicKey<TMap extends ExtensionDecoderMap = Record<ne
 	return importSpkiDer(parsed.subjectPublicKeyInfoDer, algorithm);
 }
 
-/** Outcome of comparing a private key's derived public half to a certificate's SPKI. */
-type CertificatePrivateKeyComparison = 'match' | 'key_mismatch' | 'key_type_mismatch';
-
 /** Extract the AlgorithmIdentifier TLV from a SubjectPublicKeyInfo DER buffer. */
 function subjectPublicKeyInfoAlgorithmDer(subjectPublicKeyInfoDer: Uint8Array): Uint8Array {
 	const algorithm = requireElement(
@@ -79,30 +83,6 @@ function subjectPublicKeyInfoAlgorithmDer(subjectPublicKeyInfoDer: Uint8Array): 
 		'SubjectPublicKeyInfo algorithm',
 	);
 	return subjectPublicKeyInfoDer.slice(algorithm.start - algorithm.headerLength, algorithm.end);
-}
-
-/**
- * Derive the public half of `privateKey`, export it as SPKI DER, and classify
- * how it relates to a certificate's SubjectPublicKeyInfo. Single source of truth
- * for {@linkcode certificateMatchesPrivateKey} and {@linkcode matchCertificatePrivateKey}.
- *
- * Equal SPKI bytes establish an exact encoding match. When they differ, the
- * AlgorithmIdentifier portions decide whether it is a same-algorithm key
- * mismatch or a cross-algorithm (`key_type_mismatch`) one.
- */
-async function compareCertificateToPrivateKey(
-	subjectPublicKeyInfoDer: Uint8Array,
-	privateKey: CryptoKey,
-): Promise<CertificatePrivateKeyComparison> {
-	const derivedSpki = await deriveSpkiDer(privateKey);
-	if (bytesEqual(derivedSpki, subjectPublicKeyInfoDer)) {
-		return 'match';
-	}
-	const sameAlgorithm = bytesEqual(
-		subjectPublicKeyInfoAlgorithmDer(derivedSpki),
-		subjectPublicKeyInfoAlgorithmDer(subjectPublicKeyInfoDer),
-	);
-	return sameAlgorithm ? 'key_mismatch' : 'key_type_mismatch';
 }
 
 /**
@@ -129,10 +109,8 @@ async function compareCertificateToPrivateKey(
  * @returns `true` when the private key's public half matches the certificate's
  * subject public key.
  *
- * @throws {Error} If `certificate` is malformed, or `privateKey` is not an
- * extractable private key of a supported type (propagated from
- * {@linkcode derivePublicKey}). Use {@linkcode matchCertificatePrivateKey} for a
- * typed `Result` instead of thrown errors.
+ * @throws {ResultError} If the certificate cannot be parsed or the key cannot
+ * be compared. See {@linkcode matchCertificatePrivateKey} for the failure codes.
  *
  * @example
  * ```ts
@@ -152,18 +130,19 @@ export async function certificateMatchesPrivateKey<
 	certificate: ParsedCertificate<TMap> | string | Uint8Array,
 	privateKey: CryptoKey,
 ): Promise<boolean> {
-	const parsed = parseCertificateFromSource(certificate);
-	return (
-		(await compareCertificateToPrivateKey(parsed.subjectPublicKeyInfoDer, privateKey)) === 'match'
-	);
+	const result = await matchCertificatePrivateKey(certificate, privateKey);
+	if (!result.ok && (result.code === 'key_mismatch' || result.code === 'key_type_mismatch')) {
+		return false;
+	}
+	unwrap(result);
+	return true;
 }
 
 /** Machine-readable failure reason for {@linkcode matchCertificatePrivateKey}. */
 export type MatchCertificatePrivateKeyErrorCode =
 	| 'malformed_certificate'
-	| 'unsupported_private_key'
-	| 'key_type_mismatch'
-	| 'key_mismatch'
+	| KeyOperationErrorCode
+	| 'unsupported_algorithm'
 	| DecodeRefusalCode;
 
 /** Structured failure payload for {@linkcode matchCertificatePrivateKey}. */
@@ -209,8 +188,10 @@ export type MatchCertificatePrivateKeyResult =
  * - `unsupported` or `limit_exceeded` — `certificate` holds a construct
  *   micro509 does not decode or exceeds a decoding limit (see
  *   {@linkcode ParseCertificateErrorCode}).
- * - `unsupported_private_key` — `privateKey` is not an extractable private key
- *   of a supported type (from {@linkcode derivePublicKey}).
+ * - `key_unsuitable` — the supplied handle is not a private key.
+ * - `key_not_extractable` — exact SPKI comparison needs an exportable private key.
+ * - `unsupported_algorithm` — public key derivation does not support this algorithm.
+ * - `provider_failure` — WebCrypto could not derive or export the public key.
  * - `key_type_mismatch` — the key is a different algorithm than the
  *   certificate's subject public key.
  * - `key_mismatch` — the key is the right algorithm but a different key.
@@ -227,10 +208,8 @@ export type MatchCertificatePrivateKeyResult =
  * ```ts
  * const result = await matchCertificatePrivateKey(certificatePem, privateKey);
  * if (!result.ok) {
- *   // result.code is 'malformed_certificate' | 'unsupported_private_key'
- *   //              | 'key_type_mismatch' | 'key_mismatch'
- *   //              | 'unsupported' | 'limit_exceeded'
- *   throw new Error(`key does not match certificate: ${result.code}`);
+ *   // Check the code before deciding whether to reject the supplied key.
+ *   console.error(result.code, result.message);
  * }
  * ```
  *
@@ -242,45 +221,44 @@ export async function matchCertificatePrivateKey<
 	certificate: ParsedCertificate<TMap> | string | Uint8Array,
 	privateKey: CryptoKey,
 ): Promise<MatchCertificatePrivateKeyResult> {
-	let parsed: ParsedCertificate<TMap>;
 	try {
-		parsed = parseCertificateFromSource(certificate);
-	} catch (error) {
-		rethrowIfInvariant(error);
-		const refusal = decodeRefusalOf(error, DECODE_REFUSAL_CODES);
-		return refusal === undefined
-			? failureResult<MatchCertificatePrivateKeyErrorCode>(
-					'malformed_certificate',
-					error instanceof Error ? error.message : 'Malformed certificate',
-				)
-			: failureResult<MatchCertificatePrivateKeyErrorCode>(refusal.code, refusal.message);
-	}
-	let comparison: CertificatePrivateKeyComparison;
-	try {
-		comparison = await compareCertificateToPrivateKey(parsed.subjectPublicKeyInfoDer, privateKey);
-	} catch (error) {
-		rethrowIfInvariant(error);
-		return failureResult(
-			'unsupported_private_key',
-			error instanceof Error ? error.message : 'Unsupported private key',
+		const parsed = parseCertificateFromSource(certificate);
+		const expected = parsed.subjectPublicKeyInfoDer;
+		const derived = await deriveSpkiDer(privateKey);
+		if (bytesEqual(derived, expected)) return successResult(undefined);
+
+		// A different AlgorithmIdentifier explains a different encoding even
+		// when the underlying RSA modulus and exponent are identical.
+		const sameAlgorithm = bytesEqual(
+			subjectPublicKeyInfoAlgorithmDer(derived),
+			subjectPublicKeyInfoAlgorithmDer(expected),
 		);
-	}
-	switch (comparison) {
-		case 'match':
-			return successResult(undefined);
-		case 'key_mismatch':
-			return failureResult(
-				'key_mismatch',
-				"Private key does not match the certificate's subject public key",
-			);
-		case 'key_type_mismatch':
+		if (!sameAlgorithm) {
 			return failureResult(
 				'key_type_mismatch',
 				"Private key algorithm does not match the certificate's subject public key algorithm",
 			);
-		default: {
-			const _exhaustive: never = comparison;
-			throw new Error(`Unhandled key comparison result: ${String(_exhaustive)}`);
 		}
+		return failureResult(
+			'key_mismatch',
+			"Private key does not match the certificate's subject public key",
+		);
+	} catch (error) {
+		rethrowIfInvariant(error);
+		if (isResultError(error)) {
+			switch (error.code) {
+				case 'key_unsuitable':
+				case 'key_not_extractable':
+				case 'unsupported_algorithm':
+				case 'provider_failure':
+					return failureResult(error.code, error.error.message);
+			}
+		}
+		const refusal = decodeRefusalOf(error, DECODE_REFUSAL_CODES);
+		if (refusal !== undefined) return failureResult(refusal.code, refusal.message);
+		return failureResult(
+			'malformed_certificate',
+			error instanceof Error ? error.message : 'Malformed certificate',
+		);
 	}
 }

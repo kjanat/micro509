@@ -68,14 +68,17 @@ Returned by `deriveArgon2` from `micro509/kdf`.
 
 ### MatchCertificatePrivateKeyErrorCode
 
-| Code                      | Meaning                                                                             |
-| ------------------------- | ----------------------------------------------------------------------------------- |
-| `key_mismatch`            | Right algorithm, different key                                                      |
-| `key_type_mismatch`       | Private key algorithm differs from the SPKI's                                       |
-| `limit_exceeded`          | Certificate exceeds a micro509 decoding limit, see `ParseCertificateErrorCode`      |
-| `malformed_certificate`   | Certificate source failed to parse                                                  |
-| `unsupported`             | Certificate holds a value micro509 does not decode, see `ParseCertificateErrorCode` |
-| `unsupported_private_key` | Key type has no supported SPKI derivation                                           |
+| Code                    | Meaning                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------- |
+| `key_mismatch`          | Right algorithm, different key                                                      |
+| `key_type_mismatch`     | Private key algorithm differs from the SPKI's                                       |
+| `limit_exceeded`        | Certificate exceeds a micro509 decoding limit, see `ParseCertificateErrorCode`      |
+| `malformed_certificate` | Certificate source failed to parse                                                  |
+| `unsupported`           | Certificate holds a value micro509 does not decode, see `ParseCertificateErrorCode` |
+| `key_not_extractable`   | The private key disallows export for SPKI comparison                                |
+| `key_unsuitable`        | The supplied handle is a public or secret key                                       |
+| `unsupported_algorithm` | This private key algorithm has no supported public-key derivation                   |
+| `provider_failure`      | WebCrypto could not derive or export the public key                                 |
 
 ### CreateCertificateErrorCode
 
@@ -352,12 +355,26 @@ cannot settle the status as `good`.
 
 ## micro509/keys
 
+### KeyOperationErrorCode
+
+Shared by the key APIs. Each operation exposes the applicable subset.
+
+| Code                  | Meaning                                                                  |
+| --------------------- | ------------------------------------------------------------------------ |
+| `key_mismatch`        | The comparison or challenge established a mismatch                       |
+| `key_type_mismatch`   | The algorithms or parameters differ                                      |
+| `key_unsuitable`      | The handle has the wrong role, lacks a usage or cannot fit the operation |
+| `key_not_extractable` | The operation needs export permission                                    |
+| `provider_failure`    | WebCrypto could not complete the operation                               |
+
 ### ImportKeyErrorCode
 
-| Code             | Meaning                                                                                  |
-| ---------------- | ---------------------------------------------------------------------------------------- |
-| `limit_exceeded` | The input exceeds `maxInputChars` or a DER decoding limit (OID arc, tag number or depth) |
-| `malformed`      | Invalid `maxInputChars`, or key material fails to parse or match the request             |
+| Code               | Meaning                                                                                  |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| `limit_exceeded`   | The input exceeds `maxInputChars` or a DER decoding limit (OID arc, tag number or depth) |
+| `malformed`        | Invalid `maxInputChars`, or key material fails to parse or match the request             |
+| `backend_rejected` | The provider declined the key import without a clear cause                               |
+| `provider_failure` | WebCrypto could not complete an operation during import                                  |
 
 ### ImportEncryptedKeyErrorCode
 
@@ -367,6 +384,8 @@ cannot settle the status as `good`.
 | `kdf_iterations_exceeded` | PBKDF2 iteration count exceeds `maxKdfIterations` (2,000,000 default)                                                                                   |
 | `limit_exceeded`          | A micro509 limit: an OBJECT IDENTIFIER sub-identifier encoded in more than 64 octets, a tag number of 2^53 or more, or DER nested deeper than 64 levels |
 | `malformed`               | Envelope fails to parse before any decryption, including a PBKDF2 `iterationCount` outside 1 to 4294967295 whatever `maxKdfIterations` allows           |
+| `backend_rejected`        | The provider declined the key import without a clear cause                                                                                              |
+| `provider_failure`        | WebCrypto could not complete an operation during import                                                                                                 |
 
 ### VerifyKeyPairErrorCode
 
@@ -405,13 +424,17 @@ cannot settle the status as `good`.
 
 ### SshErrorCode
 
-| Code              | Meaning                                                                                                                                         |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `invalid_options` | An import policy option has an invalid type or value                                                                                            |
-| `key_mismatch`    | Key types disagree, or the private key does not match the embedded public key                                                                   |
-| `limit_exceeded`  | A micro509 limit: input above 16 KiB (public line) or 32 KiB (private file), a field above its length bound, or an RSA modulus above 16384 bits |
-| `malformed`       | Structurally invalid line, file, `mpint`, padding, check integers or trailing data                                                              |
-| `unsupported`     | Encrypted file, several keys, other key type or curve, RSA below `minRsaModulusBits`, compressed point without `acceptCompressedEcPoints`       |
+| Code                | Meaning                                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_options`   | An import policy option has an invalid type or value                                                                                            |
+| `key_mismatch`      | Key types disagree, or the private key does not match the embedded public key                                                                   |
+| `limit_exceeded`    | A micro509 limit: input above 16 KiB (public line) or 32 KiB (private file), a field above its length bound, or an RSA modulus above 16384 bits |
+| `malformed`         | Structurally invalid line, file, `mpint`, padding, check integers or trailing data                                                              |
+| `unsupported`       | Encrypted file, several keys, other key type or curve, RSA below `minRsaModulusBits`, compressed point without `acceptCompressedEcPoints`       |
+| `backend_rejected`  | The provider declined the key import without a clear cause                                                                                      |
+| `provider_failure`  | WebCrypto could not complete an operation during import                                                                                         |
+| `key_type_mismatch` | The imported handles have incompatible algorithms or parameters                                                                                 |
+| `key_unsuitable`    | The imported key cannot perform the challenge                                                                                                   |
 
 ### SshExportErrorCode
 
@@ -421,6 +444,7 @@ cannot settle the status as `good`.
 | `invalid_key`           | Key has the wrong type for the operation                                               |
 | `not_extractable`       | Key is not extractable                                                                 |
 | `unsupported_algorithm` | Key is not RSA, ECDSA P-256/384/521 or Ed25519                                         |
+| `provider_failure`      | WebCrypto failed during key export, fingerprinting or random number generation         |
 
 ## micro509/pem
 
@@ -456,6 +480,7 @@ cannot settle the status as `good`.
 | `unsupported`               | A certBag certificate's TeletexString name value holds an octet outside the X.690 §8.23.5.2 initial state, which micro509 does not decode                                                                         |
 | `unsupported_mac_algorithm` | The MAC is neither the SHA-256 [RFC 7292][rfc7292] MAC nor a supported PBMAC1 variant                                                                                                                             |
 | `weak_mac_key_length`       | PBMAC1 PBKDF2 `keyLength` is below 20 octets                                                                                                                                                                      |
+| `provider_failure`          | WebCrypto failed during PBES2 key derivation or decryption                                                                                                                                                        |
 
 ### CreatePfxErrorCode
 
@@ -570,16 +595,16 @@ A compact serialization is refused before any signature is checked.
 
 A signing key cannot be resolved for a token.
 
-| Code                    | Meaning                                                                           |
-| ----------------------- | --------------------------------------------------------------------------------- |
-| `aborted`               | The caller cancelled key resolution                                               |
-| `ambiguous_key`         | More than one key matches the token                                               |
-| `jwks_malformed`        | The JWK Set is not a valid document, or its response or key count exceeds a limit |
-| `jwks_unavailable`      | The JWK Set endpoint could not be read, or is in cooldown                         |
-| `key_not_found`         | No key in the set matches the token `kid`                                         |
-| `key_resolution_failed` | The key resolver threw, or returned something that is not a key resolution        |
-| `key_unsuitable`        | The matching key cannot verify the algorithm                                      |
-| `unsupported_algorithm` | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm   |
+| Code                    | Meaning                                                                            |
+| ----------------------- | ---------------------------------------------------------------------------------- |
+| `aborted`               | The caller cancelled key resolution                                                |
+| `ambiguous_key`         | More than one key matches the token                                                |
+| `jwks_malformed`        | The JWK Set is not a valid document, or its response or key count exceeds a limit  |
+| `jwks_unavailable`      | The JWK Set endpoint could not be read, or is in cooldown                          |
+| `key_not_found`         | No key in the set matches the token `kid`                                          |
+| `key_resolution_failed` | Key resolution failed, including an operational failure importing the selected JWK |
+| `key_unsuitable`        | The matching key cannot verify the algorithm                                       |
+| `unsupported_algorithm` | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm    |
 
 ### JwsPolicyErrorCode
 
@@ -628,7 +653,7 @@ Failure codes of `verifyCompactJws`: `JwsParseErrorCode`, `KeyResolutionErrorCod
 | `jwks_malformed`                | The JWK Set is not a valid document, or its response or key count exceeds a limit          |
 | `jwks_unavailable`              | The JWK Set endpoint could not be read, or is in cooldown                                  |
 | `key_not_found`                 | No key in the set matches the token `kid`                                                  |
-| `key_resolution_failed`         | The key resolver threw, or returned something that is not a key resolution                 |
+| `key_resolution_failed`         | Key resolution failed, including an operational failure importing the selected JWK         |
 | `key_unsuitable`                | The matching key cannot verify the algorithm                                               |
 | `unsupported_algorithm`         | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm            |
 | `limit_exceeded`                | A configured size, depth or node bound was exceeded                                        |
@@ -665,7 +690,7 @@ Failure codes of `verifyJwt`: `VerifyJwsErrorCode` and `JwtClaimsErrorCode`.
 | `jwks_malformed`                | The JWK Set is not a valid document, or its response or key count exceeds a limit          |
 | `jwks_unavailable`              | The JWK Set endpoint could not be read, or is in cooldown                                  |
 | `key_not_found`                 | No key in the set matches the token `kid`                                                  |
-| `key_resolution_failed`         | The key resolver threw, or returned something that is not a key resolution                 |
+| `key_resolution_failed`         | Key resolution failed, including an operational failure importing the selected JWK         |
 | `key_unsuitable`                | The matching key cannot verify the algorithm                                               |
 | `unsupported_algorithm`         | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm            |
 | `limit_exceeded`                | A configured size, depth or node bound was exceeded                                        |
@@ -728,7 +753,7 @@ Every code a JOSE API reports: `VerifyJwtErrorCode` and `JweErrorCode`.
 | `jwks_malformed`                | The JWK Set is not a valid document, or its response or key count exceeds a limit          |
 | `jwks_unavailable`              | The JWK Set endpoint could not be read, or is in cooldown                                  |
 | `key_not_found`                 | No key in the set matches the token `kid`                                                  |
-| `key_resolution_failed`         | The key resolver threw, or returned something that is not a key resolution                 |
+| `key_resolution_failed`         | Key resolution failed, including an operational failure importing the selected JWK         |
 | `key_unsuitable`                | The matching key cannot verify the algorithm                                               |
 | `unsupported_algorithm`         | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm            |
 | `limit_exceeded`                | A configured size, depth or node bound was exceeded                                        |

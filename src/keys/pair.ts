@@ -10,16 +10,14 @@ import { signatureOperation } from '#micro509/internal/crypto/signature-operatio
 import { getCrypto, keyHashName } from '#micro509/internal/crypto/webcrypto';
 import { bytesEqual } from '#micro509/internal/shared/bytes';
 import { decryptOaepBytes, encryptOaepBytes } from '#micro509/keys/oaep';
+import type { KeyOperationErrorCode } from '#micro509/keys/operation';
 import type { ErrorResult, Micro509Error } from '#micro509/result/result';
 import { failureResult, rethrowIfInvariant, successResult } from '#micro509/result/result';
 
 /** Distinguish mismatched keys from incompatible parameters or a failed operation. */
 export type VerifyKeyPairErrorCode =
-	| 'decryption_failed'
-	| 'key_mismatch'
-	| 'key_type_mismatch'
-	| 'key_unsuitable'
-	| 'provider_failure';
+	| Exclude<KeyOperationErrorCode, 'key_not_extractable'>
+	| 'decryption_failed';
 
 /** Success means the two keys completed a fresh challenge. */
 export type VerifyKeyPairResult =

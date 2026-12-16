@@ -3,13 +3,13 @@
 import { concatBytes } from '#micro509/internal/asn1/der';
 import { PRIME_EC_CURVES } from '#micro509/internal/crypto/prime-ec';
 import { ED25519 } from '#micro509/internal/crypto/safe-curves';
-import { getCrypto } from '#micro509/internal/crypto/webcrypto';
+import { getCrypto, runProviderOperation } from '#micro509/internal/crypto/webcrypto';
 import { bytesEqual } from '#micro509/internal/shared/bytes';
-import { exportPrivateJwk } from '#micro509/keys/jwk';
 import { verifyKeyPair } from '#micro509/keys/pair';
 import { pemDecodeOrThrow, pemEncode } from '#micro509/pem/pem';
 import { unwrap } from '#micro509/result/result';
 import {
+	exportSshJwk,
 	importPrivateMaterial,
 	importPublicMaterial,
 	jwkBytes,
@@ -29,6 +29,7 @@ import {
 	assertComment,
 	assertExportable,
 	assertImportedComment,
+	decodeSshBytes,
 	MAX_MPINT_BYTES,
 	MAX_STRING_BYTES,
 	resolveImportOptions,
@@ -143,7 +144,7 @@ async function decodePrivateKey(
 	options: ResolvedImportOptions,
 ): Promise<ImportedOpenSshPrivateKey> {
 	const text = textOf(input, MAX_PRIVATE_KEY_FILE_BYTES);
-	const binary = pemDecodeOrThrow(PRIVATE_KEY_LABEL, text);
+	const binary = decodeSshBytes(() => pemDecodeOrThrow(PRIVATE_KEY_LABEL, text));
 	try {
 		return await decodePrivateBinary(binary, options);
 	} finally {
@@ -287,10 +288,13 @@ export async function exportOpenSshPrivateKey(
 	const comment = options.comment === undefined ? '' : options.comment;
 	assertComment(comment);
 	assertExportable(privateKey, 'private');
-	const jwk = await exportPrivateJwk(privateKey);
+	const jwk = await exportSshJwk(privateKey);
 	const material = publicMaterialFromJwk(jwk, privateKey.algorithm.name);
 	const fields = privateFields(material, jwk);
-	const checkInt = getCrypto().getRandomValues(new Uint32Array(1))[0] ?? 0;
+	const checkInt = await runProviderOperation(
+		'WebCrypto could not generate the SSH check integer',
+		() => getCrypto().getRandomValues(new Uint32Array(1))[0] ?? 0,
+	);
 	const unpadded = concatBytes([
 		sshUint32(checkInt),
 		sshUint32(checkInt),

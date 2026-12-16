@@ -109,11 +109,10 @@ export async function importPkcs8DerKey(
 		() => resolveKeyImportInput(parsed, algorithm, 'pkcs8'),
 	);
 	const webCryptoAlgorithm = toImportAlgorithm(importInput);
-	const subtle = getCrypto().subtle;
 	const usages = privateKeyUsages(importInput);
 	const keyData = new Uint8Array(parsed.v1Der);
 	const importPrivateKey = (keyExtractable: boolean): Promise<CryptoKey> =>
-		importBackendStage('pkcs8', () =>
+		importBackendStage('pkcs8', (subtle) =>
 			subtle.importKey('pkcs8', keyData, webCryptoAlgorithm, keyExtractable, usages),
 		);
 	const declared = parsed.declaredPublicKey;

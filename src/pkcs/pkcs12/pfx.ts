@@ -54,7 +54,7 @@ import { extractContextChild, extractContextOctetString } from '#micro509/pkcs/p
 import { createPkcs12MacData, parsePkcs12MacData } from '#micro509/pkcs/pkcs12/mac';
 import type { ParsedPkcs12MacData, Pkcs12MacOptions } from '#micro509/pkcs/pkcs12/mac-data';
 import type { DecodeFailureCode, ErrorResult, Micro509Error } from '#micro509/result/result';
-import { failureResult, rethrowIfInvariant } from '#micro509/result/result';
+import { failureResult, isResultError, rethrowIfInvariant } from '#micro509/result/result';
 import type { ParsedCertificate } from '#micro509/x509/certificate/model';
 
 /** Input for {@linkcode createPfx}. */
@@ -108,6 +108,7 @@ export interface ParsedPfx {
 export type ParsePfxErrorCode =
 	| DecodeFailureCode
 	| 'invalid_password'
+	| 'provider_failure'
 	| 'password_required'
 	| 'kdf_iterations_exceeded'
 	| 'password_not_bmp_string'
@@ -472,6 +473,9 @@ async function extractSafeContents(
 		decrypted = await decryptEncryptedData(source, encryptedData, options.password, budget);
 	} catch (error) {
 		rethrowIfInvariant(error);
+		if (isResultError(error) && error.code === 'provider_failure') {
+			return { error: pfxFailure('provider_failure', error.error.message) };
+		}
 		if (isWrongPasswordError(error)) {
 			return {
 				error: pfxFailure('invalid_password', 'Invalid PFX password or encrypted content'),

@@ -136,21 +136,26 @@ console.log('Fingerprint:', await sshFingerprintSha256(publicKey));
 
 Export requires an extractable key. `exportSshPublicKey` and
 `exportOpenSshPrivateKey` throw a typed `ResultError` for `not_extractable`,
-`unsupported_algorithm`, `invalid_key` or `invalid_comment`. See
+`unsupported_algorithm`, `invalid_key`, `invalid_comment` or `provider_failure`. See
 [handling builder errors](../reference/errors.md) for `isResultError`.
 
 ## Handle import failures
 
-Imports return a result. Branch on `result.error.code` when accepting uploaded
-or pasted key material:
+Branch on `result.error.code` when accepting uploaded or pasted keys.
+`SSH_ERROR_CODES` from `micro509/ssh` is the frozen list of all import
+failures. The throwing variants expose the same codes on `ResultError`.
 
-| Code              | Meaning and response                                                                                             |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `malformed`       | The file or key encoding is invalid. Ask for the complete, original key file.                                    |
-| `unsupported`     | The key type, encryption or container is outside the accepted formats, or an RSA key is below your minimum size. |
-| `key_mismatch`    | A private file's embedded public and private keys disagree. Reject it.                                           |
-| `limit_exceeded`  | The file or key exceeds the size limits below.                                                                   |
-| `invalid_options` | Fix the import options supplied by your application.                                                             |
+| Code                | Meaning and response                                                                                             |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `provider_failure`  | WebCrypto failed during import, pair verification or fingerprinting. Check the provider before retrying.         |
+| `backend_rejected`  | The runtime declined the import without identifying a cause. The key relationship remains unknown.               |
+| `key_unsuitable`    | The key cannot perform the requested operation. Check usages and RSA capacity.                                   |
+| `key_type_mismatch` | The imported handles have incompatible algorithms or parameters.                                                 |
+| `malformed`         | The file or key encoding is invalid. Ask for the complete, original key file.                                    |
+| `unsupported`       | The key type, encryption or container is outside the accepted formats, or an RSA key is below your minimum size. |
+| `key_mismatch`      | A private file's embedded public and private keys disagree. Reject it.                                           |
+| `limit_exceeded`    | The file or key exceeds the size limits below.                                                                   |
+| `invalid_options`   | Fix the import options supplied by your application.                                                             |
 
 The complete result and error types are in the [SSH API reference](../api/ssh.md).
 

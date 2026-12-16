@@ -14,7 +14,6 @@ import type {
 	SshImportOptions,
 	SshResult,
 } from '#micro509/ssh/model';
-import type { SshErrorCode } from '#micro509/ssh/wire';
 import { asSshErrorCode, decodeUtf8, sshFail } from '#micro509/ssh/wire';
 
 export const MAX_MPINT_BYTES = 2049;
@@ -77,21 +76,25 @@ export function textOf(input: string | Uint8Array, maxBytes: number): string {
 	return decodeUtf8(input);
 }
 
+// The PEM and base64 decoders can throw ordinary errors for malformed text.
+// Keep this boundary around decoding only. Provider errors travel separately.
+export function decodeSshBytes(read: () => Uint8Array): Uint8Array {
+	try {
+		return read();
+	} catch (error) {
+		rethrowIfInvariant(error);
+		return sshFail('malformed', 'Invalid SSH key text encoding');
+	}
+}
+
 export async function toSshResult<T>(run: () => Promise<T>): Promise<SshResult<T>> {
 	try {
 		return successResult(await run());
 	} catch (error) {
-		if (isResultError(error)) {
-			const code = asSshErrorCode(error.code);
-			if (code !== undefined) {
-				return failureResult<SshErrorCode>(code, error.error.message);
-			}
-		}
-		rethrowIfInvariant(error);
-		return failureResult<SshErrorCode>(
-			'malformed',
-			error instanceof Error ? error.message : 'Malformed SSH key',
-		);
+		if (!isResultError(error)) throw error;
+		const code = asSshErrorCode(error.code);
+		if (code === undefined) throw error;
+		return failureResult(code, error.error.message);
 	}
 }
 

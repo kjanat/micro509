@@ -66,7 +66,7 @@ it('bounds the original private PEM before scanning, including metadata and whit
 		const options = { maxInputChars: pem.length, extractable: false };
 		expect(unwrap(await importPrivateKeyPem(pem, undefined, options)).extractable).toBe(false);
 		expect((await importPrivateKeyPemOrThrow(pem, undefined, options)).extractable).toBe(false);
-		expect(await importPrivateKeyPem(pem + ' ', undefined, options)).toMatchObject({
+		expect(await importPrivateKeyPem(`${pem} `, undefined, options)).toMatchObject({
 			code: 'limit_exceeded',
 			details: { stage: 'pem', reason: 'input_too_large' },
 		});
@@ -183,10 +183,8 @@ it('imports non-extractable private keys from every supported PEM container on r
 		const deriveError: unknown = await derivePublicKey(nonExtractable).catch(
 			(error: unknown) => error,
 		);
-		expect(deriveError).toHaveProperty(
-			'message',
-			'Cannot derive public key from a non-extractable private key',
-		);
+		expect(isResultError(deriveError)).toBe(true);
+		expect(deriveError).toHaveProperty('code', 'key_not_extractable');
 		expect(unwrap(await importPrivateKeyPem(pem)).extractable).toBe(true);
 		expect(
 			(await importPrivateKeyPemOrThrow(pem, undefined, { extractable: true })).extractable,

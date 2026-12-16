@@ -16,8 +16,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking**. `matchCertificatePrivateKey` replaces `unsupported_private_key`
+  with `key_unsuitable`, `key_not_extractable`, `unsupported_algorithm` and
+  `provider_failure`. `certificateMatchesPrivateKey` returns `false` for the
+  two mismatch codes and throws a typed `ResultError` for other failures.
+  `derivePublicKey` also throws typed errors.
+- **Breaking**. Update exhaustive switches over key and SSH import errors
+  to handle `provider_failure` and `backend_rejected`. SSH pair checks also
+  preserve `key_unsuitable` and `key_type_mismatch`. SSH export and fingerprint
+  operations report `provider_failure` through `ResultError`.
+- Encrypted key and PFX imports distinguish provider failures from password
+  rejection. JOSE reports an inconclusive JWK import as `key_resolution_failed`.
+
 ### Added
 
+- `micro509/keys` exports the shared `KeyOperationErrorCode` type and the
+  frozen `KEY_IMPORT_REASONS` table. `micro509/ssh` exports the frozen
+  `SSH_ERROR_CODES` list.
 - Certificate and CSR builders accept `extensions.critical` for key usage,
   extended key usage, subject alternative names, basic constraints,
   certificate policies, policy mappings and CRL distribution points.

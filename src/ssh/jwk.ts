@@ -2,6 +2,7 @@
 
 import { PRIME_EC_CURVES, primeEcByName } from '#micro509/internal/crypto/prime-ec';
 import { ED25519 } from '#micro509/internal/crypto/safe-curves';
+import { runProviderOperation } from '#micro509/internal/crypto/webcrypto';
 import { base64Decode } from '#micro509/internal/shared/base64';
 import { base64UrlEncode } from '#micro509/internal/shared/base64url';
 import type {
@@ -9,8 +10,13 @@ import type {
 	ImportEd25519KeyInput,
 	ImportRsaKeyInput,
 } from '#micro509/keys/algorithms';
-import { importPrivateJwkOrThrow, importPublicJwkOrThrow } from '#micro509/keys/jwk';
-import { rethrowIfInvariant } from '#micro509/result/result';
+import {
+	exportPrivateJwk,
+	exportPublicJwk,
+	importPrivateJwk,
+	importPublicJwkOrThrow,
+} from '#micro509/keys/jwk';
+import { unwrap } from '#micro509/result/result';
 import type {
 	ResolvedImportOptions,
 	SshPrivateMaterial,
@@ -103,12 +109,13 @@ export async function importPrivateMaterial(
 	envelope: SshPublicMaterial,
 	options: ResolvedImportOptions,
 ): Promise<CryptoKey> {
-	try {
-		return await importPrivateJwkOrThrow(privateJwk(material), importInputFor(envelope, options));
-	} catch (error) {
-		rethrowIfInvariant(error);
-		return sshFail('key_mismatch', 'Private key material is invalid for the embedded public key');
+	const result = await importPrivateJwk(privateJwk(material), importInputFor(envelope, options));
+	// Some providers reject inconsistent EC or Ed25519 halves at import,
+	// before we can sign. An ambiguous refusal is not evidence of a mismatch.
+	if (!result.ok && result.code === 'malformed' && result.details?.reason === 'backend_rejected') {
+		return sshFail('key_mismatch', 'Invalid private material for the embedded public key');
 	}
+	return unwrap(result);
 }
 
 export function jwkBytes(
@@ -138,5 +145,11 @@ export function publicMaterialFromJwk(jwk: JsonWebKey, algorithmName: string): S
 	return exportFail(
 		'unsupported_algorithm',
 		'Only RSA, ECDSA P-256/384/521 and Ed25519 are supported',
+	);
+}
+
+export function exportSshJwk(key: CryptoKey): Promise<JsonWebKey> {
+	return runProviderOperation('WebCrypto could not export the SSH key', () =>
+		key.type === 'private' ? exportPrivateJwk(key) : exportPublicJwk(key),
 	);
 }

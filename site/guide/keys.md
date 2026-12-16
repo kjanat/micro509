@@ -98,14 +98,41 @@ import {
   verifyKeyPair,
 } from 'micro509/keys';
 
-const pair = await generateKeyPair({ kind: 'rsa', scheme: 'oaep' });
-const publicKey = unwrap(await rebindRsaHash(pair.publicKey, 'sha384'));
-const privateKey = unwrap(await rebindRsaHash(pair.privateKey, 'SHA-384'));
-unwrap(await verifyKeyPair(publicKey, privateKey));
+// Simulate an import that used the default SHA-256 binding.
+// The protocol expects SHA-384. For new keys, choose it during generation.
+const original = await generateKeyPair({
+  kind: 'rsa',
+  scheme: 'oaep',
+  hash: 'SHA-256',
+});
+
+const requiredHash = 'SHA-384';
+
+// WebCrypto binds the hash to each key. Both halves must agree.
+const publicResult = await rebindRsaHash(original.publicKey, requiredHash);
+const publicKey = unwrap(publicResult);
+
+const privateResult = await rebindRsaHash(original.privateKey, requiredHash);
+const privateKey = unwrap(privateResult);
+
+// Check the keys together before using them with application data.
+// unwrap throws a ResultError if the check fails.
+const pairCheck = await verifyKeyPair(publicKey, privateKey);
+unwrap(pairCheck);
+
+// The sender encrypts the message with the recipient's public key.
 const message = new TextEncoder().encode('OAEP with SHA-384');
-const ciphertext = unwrap(await encryptRsaOaep(publicKey, message));
-console.log('Ciphertext prefix', Array.from(ciphertext.slice(0, 12)));
-const plaintext = unwrap(await decryptRsaOaep(privateKey, ciphertext));
+const encryption = await encryptRsaOaep(publicKey, message);
+const ciphertext = unwrap(encryption);
+
+// Run this twice. OAEP randomizes the ciphertext even for the same message.
+const preview = ciphertext.slice(0, 12);
+console.log('First 12 ciphertext bytes', Array.from(preview));
+
+// The recipient recovers the original message with the private key.
+const decryption = await decryptRsaOaep(privateKey, ciphertext);
+const plaintext = unwrap(decryption);
+
 console.log(new TextDecoder().decode(plaintext));
 ```
 
@@ -172,25 +199,31 @@ console.log('Bundle refusal:', bundle.details.reason);
 
 ### Handle import diagnostics
 
-Ordinary key import keeps the broad `malformed` and `limit_exceeded` codes and
-adds safe `details.stage`, `details.reason` and, when known, `details.container`.
+Ordinary key import reports invalid input as `malformed` and oversized input
+as `limit_exceeded`. A WebCrypto failure gives `provider_failure`. A native
+`OperationError` during import gives `backend_rejected` because its cause is
+unclear. Neither outcome proves that the supplied key is invalid.
+
+For more context, read `details.stage`, `details.reason` and, when known,
+`details.container`. The frozen `KEY_IMPORT_REASONS` table in `micro509/keys`
+lists the possible reasons for each stage.
 These fields appear on the failed Result and `result.error`, and survive
 `unwrap` and `*OrThrow` via `isResultError(error)` and `error.error.details`.
-Branch on these fields, rather than parsing human-readable messages.
+Use these stable fields to decide how to handle each failure.
 
-| Stage       | Representative reasons                                      | Application response                                                             |
-| ----------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `container` | `unsupported_container`, `multiple_blocks`, `encrypted_key` | Select an explicit container or password-taking API.                             |
-| `pem`       | `invalid_armor`                                             | Check the PEM boundaries and body layout.                                        |
-| `base64`    | `invalid_base64`                                            | Fix a malformed/noncanonical encoded body.                                       |
-| `asn1`      | `invalid_asn1`, `decode_limit`, `public_key_mismatch`       | Reject malformed DER or unsupported input size.                                  |
-| `algorithm` | `unsupported_algorithm`, `algorithm_mismatch`               | Check family/curve and the requested descriptor.                                 |
-| `backend`   | `backend_rejected`                                          | Check runtime algorithm support and key mathematics; no native prose is exposed. |
+| Stage       | Representative reasons                                      | Application response                                                                                         |
+| ----------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `container` | `unsupported_container`, `multiple_blocks`, `encrypted_key` | Select an explicit container or password-taking API.                                                         |
+| `pem`       | `invalid_armor`                                             | Check the PEM boundaries and body layout.                                                                    |
+| `base64`    | `invalid_base64`                                            | Fix a malformed/noncanonical encoded body.                                                                   |
+| `asn1`      | `invalid_asn1`, `decode_limit`, `public_key_mismatch`       | Reject malformed DER or unsupported input size.                                                              |
+| `algorithm` | `unsupported_algorithm`, `algorithm_mismatch`               | Check family/curve and the requested descriptor.                                                             |
+| `backend`   | `backend_rejected`                                          | Check the top-level code. Invalid key data gives `malformed`. An ambiguous refusal gives `backend_rejected`. |
+| `backend`   | `provider_failure`, `unsupported_algorithm`                 | Check provider availability and runtime algorithm support.                                                   |
 
-A backend refusal does not promise that a key is valid on another runtime. An
-ASN.1 limit remains `limit_exceeded`. Encrypted-import password/corruption and KDF
-budget semantics remain those of the separate encrypted APIs; diagnostics do not
-turn them into a password oracle. Genuine programmer errors still throw.
+Encrypted imports preserve `provider_failure` during derivation, decryption
+and key import. A CBC padding failure or unusable decrypted structure gives
+`invalid_password` for both a wrong password and corrupted ciphertext.
 
 For example, map a configuration error to a stable application category:
 
@@ -201,12 +234,18 @@ import { importPrivateKeyPem } from 'micro509/keys';
 
 const result = await importPrivateKeyPem('not PEM');
 if (result.ok) throw new Error('unexpected key');
-const category =
-  result.details?.reason === 'encrypted_key'
-    ? 'password-capable loader required'
-    : result.details?.stage === 'algorithm'
-      ? 'key algorithm configuration error'
-      : 'invalid key file';
+// Only ask for a different file when the input itself was rejected.
+let category = 'invalid key file';
+if (result.code === 'provider_failure' || result.code === 'backend_rejected') {
+  category = 'key import could not be completed';
+} else if (result.code === 'limit_exceeded') {
+  category = 'input exceeds a limit';
+} else if (result.details?.reason === 'encrypted_key') {
+  category = 'password-capable loader required';
+} else if (result.details?.stage === 'algorithm') {
+  category = 'key algorithm configuration error';
+}
+
 console.log(category, result.code, result.details?.reason);
 ```
 
@@ -336,11 +375,15 @@ matches it, failing with a `'malformed'` result on a mismatch.
 
 ### Derive a public key from a private key
 
-The `import*` functions for private keys hand back a bare `CryptoKey` with only
-`sign` usage — there is no matching public handle. `derivePublicKey` bridges
-that gap, so a private key loaded from disk can go straight to
-`exportSpkiPem`/`exportSpkiDer` (e.g. to rebuild a self-signed certificate or
-distribute the public key). It supports RSA, ECDSA, and Ed25519.
+A private-key import returns one `CryptoKey`. For an extractable RSA,
+ECDSA or Ed25519 key, `derivePublicKey` creates the corresponding public
+handle. It has `verify` usage for signing keys and `encrypt` for RSA-OAEP.
+
+Derivation throws a typed `ResultError` if the handle has the wrong role
+(`key_unsuitable`), disallows export (`key_not_extractable`), uses an
+unsupported algorithm (`unsupported_algorithm`) or WebCrypto fails
+(`provider_failure`). To check a non-extractable private key, supply the
+public key separately and [verify the pair](#check-a-key-pair).
 
 <LiveCode>
 
@@ -358,21 +401,19 @@ const keys = await generateKeyPair({
   curve: 'P-256',
 });
 
-// Start from a private key that carries no public handle.
-const privateKey = unwrap(
-  await importPkcs8Pem(await keys.exportPkcs8Pem(), {
-    kind: 'ecdsa',
-    curve: 'P-256',
-  }),
-);
+// Simulate loading a private key from disk. Only the private handle is returned.
+const pem = await keys.exportPkcs8Pem();
+const imported = await importPkcs8Pem(pem);
+const privateKey = unwrap(imported);
 
+// Derive the public key and compare its encoding with the original.
 const publicKey = await derivePublicKey(privateKey);
-const spki = await exportSpkiPem(publicKey);
+const derivedSpki = await exportSpkiPem(publicKey);
+const originalSpki = await keys.exportSpkiPem();
 
-console.log(`\
-derived: ${JSON.stringify(publicKey.algorithm)} (${publicKey.usages.join(', ')})
-spki:    …${(await exportBinaryBase64(publicKey)).slice(-44)}
-matches: ${spki === (await keys.exportSpkiPem())}`);
+const base64 = await exportBinaryBase64(publicKey);
+console.log('Public key suffix', base64.slice(-44));
+console.log('SPKI matches', derivedSpki === originalSpki);
 ```
 
 </LiveCode>

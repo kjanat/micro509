@@ -1,13 +1,17 @@
 /** Derive the public half of an extractable private key using its JWK components. @module */
 
-import { RSA_ALGORITHMS } from '#micro509/internal/crypto/rsa';
-import { getCrypto } from '#micro509/internal/crypto/webcrypto';
-
+import { ED25519_NAME } from '#micro509/internal/crypto/curve-parameters';
+import { isRsaAlgorithm, RSA_ALGORITHMS } from '#micro509/internal/crypto/rsa';
+import { getCrypto, runProviderOperation } from '#micro509/internal/crypto/webcrypto';
 import { exportSpkiDer } from '#micro509/keys/spki';
+import { throwMicro509Error } from '#micro509/result/result';
 
 /** Project a private key to the provider's canonical public SPKI encoding. */
 export async function deriveSpkiDer(privateKey: CryptoKey): Promise<Uint8Array> {
-	return exportSpkiDer(await derivePublicKey(privateKey));
+	const publicKey = await derivePublicKey(privateKey);
+	return runProviderOperation('WebCrypto could not export the derived SPKI', () =>
+		exportSpkiDer(publicKey),
+	);
 }
 
 /**
@@ -30,8 +34,9 @@ export async function deriveSpkiDer(privateKey: CryptoKey): Promise<Uint8Array> 
  * @param privateKey - An extractable private `CryptoKey`
  * @returns Extractable public `CryptoKey` with `verify` (RSA-OAEP: `encrypt`) usage
  *
- * @throws {Error} If the key is not a private key, is non-extractable, or uses
- * an unsupported key type
+ * @throws {ResultError} With `key_unsuitable` for the wrong key role,
+ * `key_not_extractable` for a protected key, `unsupported_algorithm` for an
+ * unsupported key type or `provider_failure` if WebCrypto cannot derive the key.
  *
  * @example
  * ```ts
@@ -44,17 +49,26 @@ export async function deriveSpkiDer(privateKey: CryptoKey): Promise<Uint8Array> 
  */
 export async function derivePublicKey(privateKey: CryptoKey): Promise<CryptoKey> {
 	if (privateKey.type !== 'private') {
-		throw new Error('derivePublicKey requires a private CryptoKey');
+		throwMicro509Error('key_unsuitable', 'derivePublicKey requires a private CryptoKey');
 	}
 	if (!privateKey.extractable) {
-		throw new Error('Cannot derive public key from a non-extractable private key');
+		throwMicro509Error(
+			'key_not_extractable',
+			'Cannot derive public key from a non-extractable private key',
+		);
 	}
-	const subtle = getCrypto().subtle;
-	const usage: KeyUsage = privateKey.algorithm.name === RSA_ALGORITHMS.oaep ? 'encrypt' : 'verify';
-	const privateJwk = await subtle.exportKey('jwk', privateKey);
-	return subtle.importKey('jwk', toPublicJwk(privateJwk, usage), privateKey.algorithm, true, [
-		usage,
-	]);
+
+	const { name } = privateKey.algorithm;
+	if (name !== 'ECDSA' && name !== ED25519_NAME && !isRsaAlgorithm(name)) {
+		throwMicro509Error('unsupported_algorithm', 'Cannot derive a public key for this algorithm');
+	}
+	const usage = name === RSA_ALGORITHMS.oaep ? 'encrypt' : 'verify';
+	return await runProviderOperation('WebCrypto could not derive the public key', async () => {
+		const { subtle } = getCrypto();
+		const privateJwk = await subtle.exportKey('jwk', privateKey);
+		const publicJwk = toPublicJwk(privateJwk, usage);
+		return subtle.importKey('jwk', publicJwk, privateKey.algorithm, true, [usage]);
+	});
 }
 
 /** Project a private JWK onto its public-only members, discarding private key material. */
