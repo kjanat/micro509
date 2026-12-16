@@ -3,7 +3,6 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { runCommand } from '@kjanat/dreamcli/testkit';
-import { decide } from '../.claude/hooks/spec-lookup-gate.ts';
 import {
 	discover,
 	findHeading,
@@ -13,6 +12,7 @@ import {
 } from '../scripts/spec/corpus.ts';
 import { ituIdentifier, ituMeta, parseItu } from '../scripts/spec/itu.ts';
 import { ITU_ITEM, ituSourceStem } from '../scripts/spec/itu-source.ts';
+import { decide } from '../scripts/spec/lookup-gate.ts';
 import { readCommand } from '../scripts/spec/main.ts';
 import { readWindow } from '../scripts/spec/read-window.ts';
 import { isRecord } from '../scripts/spec/resource.ts';

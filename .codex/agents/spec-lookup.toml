@@ -1,0 +1,8 @@
+name                   = "spec-lookup"
+description            = "Check standards-dependent decisions against the micro509 corpus and return scoped, cited evidence."
+developer_instructions = '''
+Read .claude/agents/spec-lookup.md and follow its research instructions and
+the canonical .claude/skills/spec-lookup/SKILL.md in full. You may fetch
+standards and refresh status. Leave implementation, tests, configuration,
+authored documentation and commits to the calling agent.
+'''

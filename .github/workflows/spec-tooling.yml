@@ -3,6 +3,8 @@ on:
   pull_request:
     paths: &PATHS
       - .claude/**
+      - .agents/skills/spec-lookup/**
+      - .codex/**
       - .github/workflows/spec-tooling.yml
       - .node-version
       - mise.toml

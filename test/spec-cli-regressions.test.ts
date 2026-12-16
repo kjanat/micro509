@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { command } from '@kjanat/dreamcli';
 import { runCommand } from '@kjanat/dreamcli/testkit';
-import { decide } from '../.claude/hooks/spec-lookup-gate.ts';
 import { discover, repositoryRoot, resolveReference } from '../scripts/spec/corpus.ts';
 import { reportFetched } from '../scripts/spec/fetch-result.ts';
+import { decide } from '../scripts/spec/lookup-gate.ts';
 import { isRecord } from '../scripts/spec/resource.ts';
 
 function verdict(command: string, agent?: string): string {

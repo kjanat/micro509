@@ -6,7 +6,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "bun '/home/kjanat/projects/ts-x509/.codex/hooks/spec-lookup-gate.ts'",
+						"command": "bun \"$(git rev-parse --show-toplevel)/scripts/spec/lookup-gate.ts\"",
 						"timeout": 5,
 						"statusMessage": "spec-lookup gate"
 					}

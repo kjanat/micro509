@@ -22,6 +22,15 @@ PRERELEASE. NO DOWNSTREAM USERS.
 - Before resolving a reviewer's comment, reply in the same thread with the
   change and how you verified it. If you cannot reply, leave the thread open.
 
+## Verify standards decisions
+
+Delegate standards questions to the `spec-lookup` subagent before making or
+reviewing a standards-dependent decision. Include the artifact, operation and
+profile. Read the [research procedure](.claude/skills/spec-lookup/SKILL.md).
+Check the returned evidence against the implementation and add regression
+coverage for corrections. Report missing evidence explicitly. This applies
+even when the local hook is unavailable.
+
 ## Write documentation for the reader
 
 - Give each example one question to answer. Use descriptive names, separate

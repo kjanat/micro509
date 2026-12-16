@@ -163,8 +163,16 @@ edit authored project policy.
 
 ## Agent gate
 
-The hook delegates supported reads, outlines, excerpt search and census to the
-`spec-lookup` subagent, including the Microsoft corpus. It recognizes supported
+Codex and Claude run the same [gate](../scripts/spec/lookup-gate.ts). In a
+trusted project, Codex locates it from the Git checkout root. Claude uses
+`CLAUDE_PROJECT_DIR`. The gate resolves tool arguments from the requested
+working directory, including when a session starts in a subdirectory.
+
+The gate blocks direct reads, outlines, excerpt search and census of the
+standards corpus, including Microsoft specifications. Delegate the question
+to the `spec-lookup` subagent. Its [Codex definition](../.codex/agents/spec-lookup.toml)
+and [Claude definition](../.claude/agents/spec-lookup.md) use the same research
+procedure. The gate recognizes supported
 wrapped invocations and global flags; the agent exemption comes from the hook
 payload, never a shell comment. The former `# spec-intent: ...` escape is gone.
 Metadata, status, fetching and scoped source-code searches remain available.

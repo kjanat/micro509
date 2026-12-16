@@ -2,8 +2,16 @@
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
-import type { Script, Segment, SplitCommand } from '../../scripts/spec/command.ts';
-import { commandIndex, commandName, launcherOperand, optionWidth, PREFIXES, splitCommand, tokenize } from '../../scripts/spec/command.ts';
+import type { Script, Segment, SplitCommand } from './command.ts';
+import {
+	commandIndex,
+	commandName,
+	launcherOperand,
+	optionWidth,
+	PREFIXES,
+	splitCommand,
+	tokenize,
+} from './command.ts';
 
 export type { Script, Segment, SplitCommand };
 export { tokenize };
@@ -26,7 +34,20 @@ const CORPUS = ['rfc', 'itu', 'w3c', 'ms'] as const;
 const SPEC_RE = /docs\/(rfc|itu|w3c|ms)(\/|$|[^A-Za-z0-9_.-])/;
 const GLOB_META = /[*?[]/;
 const PROSE_CONSUMERS: ReadonlySet<string> = new Set(['git', 'gh', 'glab']);
-const METADATA: ReadonlySet<string> = new Set(/* dprint-ignore */ ['ls', 'find', 'stat', 'wc', 'file', 'basename', 'dirname', 'realpath', 'test', '[']);
+const METADATA: ReadonlySet<string> = new Set(
+	/* dprint-ignore */ [
+		'ls',
+		'find',
+		'stat',
+		'wc',
+		'file',
+		'basename',
+		'dirname',
+		'realpath',
+		'test',
+		'[',
+	],
+);
 const FIND_ACTIONS: ReadonlySet<string> = new Set(['-exec', '-execdir', '-ok', '-okdir']);
 const FANOUT: ReadonlySet<string> = new Set(['xargs', 'parallel']);
 const GLOB_FLAGS: ReadonlySet<string> = new Set(['-g', '--glob', '--iglob']);
@@ -35,13 +56,22 @@ const GREPS: ReadonlySet<string> = new Set(['grep', 'egrep', 'fgrep']);
 const PATTERN_FLAGS = /^(?:--regexp|--file)(?:=|$)|^-[A-Za-z]*[ef]/;
 const PATTERN_VALUE_FOLLOWS = /^(?:--regexp|--file|-[A-Za-z]*[ef])$/;
 const READER_COMMANDS: ReadonlySet<string> = new Set(['read', 'search', 'headings', 'census']);
-const SPEC_RUNNERS: ReadonlySet<string> = new Set(['bun', 'node', 'deno', 'tsx', 'ts-node', 'run', 'runner', 'runner-run']);
+const SPEC_RUNNERS: ReadonlySet<string> = new Set([
+	'bun',
+	'node',
+	'deno',
+	'tsx',
+	'ts-node',
+	'run',
+	'runner',
+	'runner-run',
+]);
 
 export const EXCLUDE_GLOB = '!**/docs/{rfc,itu,w3c,ms}/**';
 
 export const DENY_MESSAGE = `STOP. Delegate authoritative spec reads (docs/rfc, docs/itu, docs/w3c, docs/ms) to the spec-lookup agent.
 
-  Agent(subagent_type: "spec-lookup", prompt: "<your exact spec question>")
+  Ask the spec-lookup subagent a specific question and include the artifact and operation.
 
 The canonical procedure is .claude/skills/spec-lookup/SKILL.md. Metadata-only maintenance (such as bun spec list or bun spec status) is allowed; shell comments do not grant an exemption. Scope source searches outside the corpus, or explicitly exclude every corpus directory. See docs/SPEC-TOOLING.md for the gate's boundaries.`;
 
@@ -312,7 +342,11 @@ function runnerName(executable: string): string {
 	return path.basename(executable).replace(/^(bun|node|tsx|ts-node)@.+$/, '$1');
 }
 
-function packageExecutable(words: readonly string[], start: number, runner: string): number | undefined {
+function packageExecutable(
+	words: readonly string[],
+	start: number,
+	runner: string,
+): number | undefined {
 	const operand = launcherOperand(words, start + 1, runner);
 	if (runner === 'npx' || runner === 'bunx') return operand;
 	const name = words[operand];
@@ -395,7 +429,10 @@ function isGitMaintenance(segment: Segment): boolean {
 	const values = ['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env'];
 	while (index < words.length && (words[index] ?? '').startsWith('-')) {
 		const word = words[index] ?? '';
-		if (word === '--') { index += 1; break; }
+		if (word === '--') {
+			index += 1;
+			break;
+		}
 		index += optionWidth(word, values);
 	}
 	const name = words[index];
@@ -519,7 +556,10 @@ async function readStdin(): Promise<string> {
 if (import.meta.main) {
 	const payload = parsePayload(await readStdin());
 	if (payload !== undefined) {
-		const output = render(decide(payload, process.env['CLAUDE_PROJECT_DIR'] ?? payload.cwd));
+		// The hook may run below the checkout root. The payload's cwd is where the
+		// tool resolves its operands, while the corpus belongs to this checkout.
+		const root = path.resolve(import.meta.dir, '../..');
+		const output = render(decide(payload, root));
 		if (output !== undefined) process.stdout.write(`${output}\n`);
 	}
 }
