@@ -19,6 +19,8 @@ PRERELEASE. NO DOWNSTREAM USERS.
   behavior. Continue independent work while the decision is pending.
 - Fix an approved issue at its source, migrate affected callers and examples,
   and test the public entry points. Avoid workarounds that hide the defect.
+- Before resolving a reviewer's comment, reply in the same thread with the
+  change and how you verified it. If you cannot reply, leave the thread open.
 
 ## Write documentation for the reader
 
@@ -26,9 +28,11 @@ PRERELEASE. NO DOWNSTREAM USERS.
   steps with blank lines and show the result that answers the question.
   Explain why a step matters or what a field means. Skip narration of obvious
   syntax, console formatting, build mechanics and editorial decisions.
-- Use generated keys and public fixtures to show the format or behavior being
-  taught. Keep real credentials out of examples. Include a warning only when
-  you can name the risk, its consequence and what the reader should do.
+- Examples may include complete, working credentials. Show example private
+  keys, passwords and tokens in full when readers need them to inspect a
+  format, run the code or compare results.
+- Tie warnings to a specific risk, its consequence and the action a reader
+  can take.
 - Mark stable LiveCode output with `data-output="deterministic"`. Never add
   random inputs, fingerprints or byte fragments just to vary the output.
   Show actual parsed fields when explaining a format.
