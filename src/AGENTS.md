@@ -10,11 +10,11 @@ Keep private models, readers and workflows inside their domain directories.
 | ------------------ | --------------------------------------- | ----------------------------------------------------- |
 | Package root       | `index.ts`                              | selected root exports                                 |
 | Domain entrypoints | `x509.ts`, `verify.ts`, `revocation.ts` | public re-exports                                     |
-| Key APIs           | `keys/`                                 | import/export, generation, encryption options         |
-| Crypto primitives  | `crypto/`                               | detached sign/verify, ECDSA signature encoding        |
+| Key APIs           | `keys/`                                 | key I/O, pair checks, RSA rebinding and OAEP          |
+| Crypto primitives  | `crypto/`                               | sign/verify, SHA-2 names, ECDSA signature encoding    |
 | PEM boundary       | `pem/`                                  | encode/decode, block classification, RFC 1421 headers |
 | PKCS workflows     | `pkcs/`                                 | PFX and PKCS#7 data lifecycles                        |
-| SSH keys           | `ssh/`                                  | OpenSSH public lines, `openssh-key-v1`, fingerprints  |
+| SSH keys           | `ssh/`                                  | OpenSSH lines, private files, `SSH_ERROR_CODES`       |
 | JOSE               | `jose/`                                 | compact JWE, JWS/JWT, local and opt-in remote JWKS    |
 | Result model       | `result/`                               | shared typed `Result` and error constructors          |
 | Internal spine     | `internal/`                             | ASN.1, crypto, password processing and shared helpers |
@@ -48,6 +48,26 @@ Compact JWS and JWT support RS256/384/512, ES256/384 and native ML-DSA-44/65/87.
 - Split dense lifecycle functions into local normalization, parsing, and
   validation helpers before introducing another cross-domain utility module.
 
+## Key operations and errors
+
+- `keys/pair.ts` checks a fresh challenge without exporting keys. To check a
+  non-extractable private key against a certificate, call `getSubjectPublicKey`
+  with matching parameters, then `verifyKeyPair`. `wrapKeyPair` adds export
+  helpers after verification. It performs no check itself.
+- `x509/key-match.ts` owns exact SPKI comparison. `matchCertificatePrivateKey`
+  uses `keys/derive.ts` and needs an extractable private key. The boolean
+  helper returns false for a mismatch and throws on operational failures.
+- `keys/rsa-hash.ts` rebinds extractable RSA keys across SHA-2 digests while
+  preserving the scheme and usages. Use `normalizeSha2Digest` from `micro509/crypto`.
+  `keys/oaep.ts` shares decryption failure handling with pair verification.
+- Use `KeyOperationErrorCode` in `keys/operation.ts` for shared failures.
+  `keys/import.ts` owns `KEY_IMPORT_REASONS` and native import classification.
+  Preserve `provider_failure` and ambiguous `backend_rejected` through nested
+  formats. `jose/jwk-import.ts` maps inconclusive imports to `key_resolution_failed`.
+- `ssh/wire.ts` defines `SSH_ERROR_CODES`. Keep file decoding errors separate
+  from provider failures. SSH import returns typed results and checks pairs
+  via `verifyKeyPair`. Export and fingerprint errors throw `ResultError`.
+
 ## Verification and evidence
 
 - `verify/workflow.ts` composes path validation, service identity and revocation.
@@ -61,22 +81,27 @@ Compact JWS and JWT support RS256/384/512, ES256/384 and native ML-DSA-44/65/87.
 
 ## X.509 codecs
 
-- `x509/extensions.ts` reads the Extension envelope. Each consumer owns its
-  criticality, duplicate handling and error mapping.
-- New certificate extensions get an `ExtensionDefinition` in
-  `x509/extensions/registry.ts` (decode/encode/assertProfile/applyParsed +
-  accumulator field), not ad-hoc decoding at call sites.
-- `assertProfile` is required. It receives the decoded value and the extension's
-  criticality, and delegates payload rules to the encoder that owns them. It runs
-  only in builders, over a `customExtensions` entry carrying a known OID, so a raw
-  value meets the same bar as the typed input. Parsing stays tolerant and never
-  calls it.
-- An extension whose criticality RFC 5280 fixes calls `assertExtensionCriticality`
-  from its `assertProfile`, and its `defaultCritical` must agree; a test in
-  `test/internals.test.ts` runs every definition's hook at its own default.
+- `x509/extensions.ts` reads the Extension envelope. Parsing stays tolerant
+  and never runs issuance profiles.
+- Add a built-in extension to `x509/extensions/registry.ts` and its field
+  to `EXTENSION_CRITICALITY` in `x509/extensions/criticality.ts`. Choose
+  required, forbidden or configurable. Only configurable typed fields
+  allow `extensions.critical` overrides. Mark a raw-only field `customOnly`.
+- `defineExtensionDefinition` derives `defaultCritical` and wraps the required
+  payload profile with `assertExtensionCriticality`. The builder applies the
+  same policy to known OIDs supplied through `customExtensions`.
+- `x509/extensions/build.ts` shares ordering and encoding between certificates
+  and CSR requests. Keep context checks in `x509/extensions/profiles.ts`,
+  including critical SAN for an empty certificate subject and critical basic
+  constraints for certificate-signing CAs. Only issuance adds key identifiers
+  and default basic constraints.
+- `x509/certificate/issue.ts` copies the issuer certificate's subject DER
+  unless a name is explicit. Preserve the existing required-issuer interface.
 - Compare OIDs canonically. `validateOid` returns the canonical spelling, and
   `getExtendedKeyUsageOid` / `getAuthorityInfoAccessMethodOid` resolve to it, so a
   redundant-leading-zero alias cannot dodge a rule keyed on OID equality.
+- `x509/names/tags.ts` owns `GENERAL_NAME_TAGS`. Use `tagNumber` for the
+  context number and `wireTag` for the full DER identifier octet.
 - `x509/names/general.ts` is the only GeneralName decoder; certificate and CRL
   parsing both consume it so the two layers cannot drift on an alternative.
 - `x509/names/profile.ts` owns GeneralName content profiles: the

@@ -34,6 +34,13 @@ site/
 - Keep claims aligned with `docs/PKIX-SCOPE.md` and test-backed behavior.
 - The import-map setup is pre-release-specific; update it with package publishing strategy changes.
 - Preserve sidebar/nav grouping by user task: guide, API, reference.
+- `guide/keys.md` covers challenge verification and RSA rebinding.
+  `guide/certificates.md` covers exact SPKI comparison and checking protected
+  keys. Keep the SSH, JOSE and PKCS guides aligned with `reference/errors.md`.
+- Keep runnable examples in short, commented steps. Show the key role and
+  explain why an operation is necessary before unwrapping its result.
+- Record ML-DSA support per operation in `reference/runtimes.md`. Check
+  Workers with and without `webcrypto_modern_algorithms` via `smoke:workerd`.
 
 ## ANTI-PATTERNS
 

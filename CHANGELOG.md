@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to handle `provider_failure` and `backend_rejected`. SSH pair checks also
   preserve `key_unsuitable` and `key_type_mismatch`. SSH export and fingerprint
   operations report `provider_failure` through `ResultError`.
+- **Breaking**. Handle `provider_failure` from RSA-OAEP encryption and
+  decryption. Both `OrThrow` helpers throw a typed `ResultError`.
+  Only oversized plaintext gives `message_too_long`. An OAEP ciphertext
+  rejection stays opaque (`decryption_failed`).
+- The ML-DSA guide and smoke tests now exercise public JWK serialization on
+  Cloudflare Workers with `webcrypto_modern_algorithms` enabled.
 - Encrypted key and PFX imports distinguish provider failures from password
   rejection. JOSE reports an inconclusive JWK import as `key_resolution_failed`.
 

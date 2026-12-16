@@ -27,6 +27,10 @@ test/
 
 | Task                       | File                                                       | Notes                                                                                                          |
 | -------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Key operations             | `keys.test.ts`, `key-provider.test.ts`                     | pair challenges, RSA rebinding and provider loss                                                               |
+| Key import                 | `key-import-diagnostics.test.ts`                           | PEM containers, import stages and safe failure details                                                         |
+| Builder policies           | `certificate.test.ts`, `csr.test.ts`                       | issuer DER and shared extension encoding                                                                       |
+| Extension registry         | `extension-registry.test.ts`                               | criticality defaults and overrides                                                                             |
 | Shared helpers             | `helpers/`                                                 | common DER helpers and synthetic builders                                                                      |
 | Chain validation coverage  | `verify.test.ts`                                           | largest spec-like suite                                                                                        |
 | CRL coverage               | `crl.test.ts`, `revocation.test.ts`                        | direct CRL semantics and orchestration                                                                         |
@@ -73,7 +77,11 @@ test/
 
 ## ANTI-PATTERNS
 
-- No mocks.
+- No mocks. Exercise native rejections with real WebCrypto operations.
+  For an unavailable runtime, `key-provider.test.ts` temporarily removes the
+  WebCrypto global in serial tests and restores its descriptor in `finally`.
+  Never replace provider methods. Test rare DOMException classifications
+  directly at the error boundary.
 - No `await expect()`.
 - Do not overfit to OpenSSL text output.
 - Do not hide expected failure reasons behind generic booleans when a typed code exists.

@@ -125,7 +125,7 @@ const message = new TextEncoder().encode('OAEP with SHA-384');
 const encryption = await encryptRsaOaep(publicKey, message);
 const ciphertext = unwrap(encryption);
 
-// Run this twice. OAEP randomizes the ciphertext even for the same message.
+// Show a short preview here. The recipient needs the entire ciphertext.
 const preview = ciphertext.slice(0, 12);
 console.log('First 12 ciphertext bytes', Array.from(preview));
 
@@ -685,10 +685,15 @@ Imports default to SHA-256. SHA-1 requires explicit import options, including fo
 JWKs with `alg: 'RSA-OAEP'`. Key generation and RSA signature imports accept SHA-2
 hashes only.
 
-An optional `label` is bound to the ciphertext: decryption fails unless the
-exact same label is presented. Decryption failures are deliberately opaque
-(`decryption_failed`) — OAEP does not reveal whether the key, label, or
-ciphertext was wrong.
+If the sender uses a `label`, the recipient must supply the same bytes.
+A wrong key, a different label and corrupted ciphertext all give
+`decryption_failed`. WebCrypto can also report an internal failure as
+the same `OperationError`, so this result cannot tell you the cause.
+
+Both operations report `provider_failure` for a distinguishable WebCrypto
+fault. Encryption checks the plaintext length before calling WebCrypto.
+Only a message that exceeds the key's capacity gives `message_too_long`.
+The `OrThrow` variants carry these codes on a `ResultError`.
 
 <LiveCode>
 
@@ -702,28 +707,26 @@ const keys = await generateKeyPair({
   modulusLength: 2048,
 });
 
-const label = new TextEncoder().encode('context-v1');
-const ciphertext = unwrap(
-  await encryptRsaOaep(
-    keys.publicKey,
-    new TextEncoder().encode('session key'),
-    { label },
-  ),
-);
+// The sender binds the ciphertext to a particular protocol context.
+const encoder = new TextEncoder();
+const label = encoder.encode('context-v1');
+const message = encoder.encode('session key');
 
-const plaintext = unwrap(
-  await decryptRsaOaep(keys.privateKey, ciphertext, {
-    label,
-  }),
-);
+const encryption = await encryptRsaOaep(keys.publicKey, message, { label });
+const ciphertext = unwrap(encryption);
+console.log('First four ciphertext bytes', Array.from(ciphertext.slice(0, 4)));
 
-// Wrong label: opaque failure, never a partial plaintext
-const wrongLabel = await decryptRsaOaep(keys.privateKey, ciphertext);
+// The recipient supplies the same label to recover the message.
+const decryption = await decryptRsaOaep(keys.privateKey, ciphertext, { label });
+const plaintext = unwrap(decryption);
+console.log('Recovered message', new TextDecoder().decode(plaintext));
 
-console.log(`\
-ciphertext:  ${ciphertext.length} bytes, starts ${[...ciphertext.slice(0, 4)].join(' ')}
-roundtrip:   ${new TextDecoder().decode(plaintext)}
-wrong label: ok=${wrongLabel.ok} (${wrongLabel.ok ? '' : wrongLabel.code})`);
+// Omitting the label makes decryption fail. Inspect the expected failure
+// directly so the example can print its code without throwing.
+const missingLabel = await decryptRsaOaep(keys.privateKey, ciphertext);
+if (!missingLabel.ok) {
+  console.log('Missing label', missingLabel.code);
+}
 ```
 
 </LiveCode>

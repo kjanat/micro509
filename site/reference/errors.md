@@ -412,13 +412,15 @@ Shared by the key APIs. Each operation exposes the applicable subset.
 | ------------------ | ------------------------------------------------------ |
 | `invalid_key`      | Key is not an RSA-OAEP public key with `encrypt` usage |
 | `message_too_long` | Plaintext exceeds the OAEP capacity of the key         |
+| `provider_failure` | WebCrypto failed after key and message length checks   |
 
 ### DecryptRsaOaepErrorCode
 
 | Code                | Meaning                                                        |
 | ------------------- | -------------------------------------------------------------- |
-| `decryption_failed` | Deliberately opaque: wrong key, wrong label, or bad ciphertext |
+| `decryption_failed` | WebCrypto reported an opaque OAEP rejection (`OperationError`) |
 | `invalid_key`       | Key is not an RSA-OAEP private key with `decrypt` usage        |
+| `provider_failure`  | WebCrypto reported a distinct operational failure              |
 
 ## micro509/ssh
 
@@ -593,7 +595,9 @@ A compact serialization is refused before any signature is checked.
 
 ### KeyResolutionErrorCode
 
-A signing key cannot be resolved for a token.
+A signing key cannot be resolved for a token. For ML-DSA, check
+[runtime support and the Workers compatibility flag](./runtimes.md#ml-dsa-in-jose).
+A provider can support signature verification while lacking AKP key import.
 
 | Code                    | Meaning                                                                            |
 | ----------------------- | ---------------------------------------------------------------------------------- |
@@ -604,7 +608,7 @@ A signing key cannot be resolved for a token.
 | `key_not_found`         | No key in the set matches the token `kid`                                          |
 | `key_resolution_failed` | Key resolution failed, including an operational failure importing the selected JWK |
 | `key_unsuitable`        | The matching key cannot verify the algorithm                                       |
-| `unsupported_algorithm` | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm    |
+| `unsupported_algorithm` | A WebCrypto operation is unavailable or the resolver rejects the algorithm         |
 
 ### JwsPolicyErrorCode
 
@@ -655,7 +659,7 @@ Failure codes of `verifyCompactJws`: `JwsParseErrorCode`, `KeyResolutionErrorCod
 | `key_not_found`                 | No key in the set matches the token `kid`                                                  |
 | `key_resolution_failed`         | Key resolution failed, including an operational failure importing the selected JWK         |
 | `key_unsuitable`                | The matching key cannot verify the algorithm                                               |
-| `unsupported_algorithm`         | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm            |
+| `unsupported_algorithm`         | A WebCrypto operation is unavailable or the resolver rejects the algorithm                 |
 | `limit_exceeded`                | A configured size, depth or node bound was exceeded                                        |
 | `malformed_token`               | The token is not three dot-separated segments                                              |
 | `token_too_large`               | The token exceeds `maxTokenLength`                                                         |
@@ -692,7 +696,7 @@ Failure codes of `verifyJwt`: `VerifyJwsErrorCode` and `JwtClaimsErrorCode`.
 | `key_not_found`                 | No key in the set matches the token `kid`                                                  |
 | `key_resolution_failed`         | Key resolution failed, including an operational failure importing the selected JWK         |
 | `key_unsuitable`                | The matching key cannot verify the algorithm                                               |
-| `unsupported_algorithm`         | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm            |
+| `unsupported_algorithm`         | A WebCrypto operation is unavailable or the resolver rejects the algorithm                 |
 | `limit_exceeded`                | A configured size, depth or node bound was exceeded                                        |
 | `malformed_token`               | The token is not three dot-separated segments                                              |
 | `missing_claim`                 | A required claim is absent                                                                 |
@@ -755,7 +759,7 @@ Every code a JOSE API reports: `VerifyJwtErrorCode` and `JweErrorCode`.
 | `key_not_found`                 | No key in the set matches the token `kid`                                                  |
 | `key_resolution_failed`         | Key resolution failed, including an operational failure importing the selected JWK         |
 | `key_unsuitable`                | The matching key cannot verify the algorithm                                               |
-| `unsupported_algorithm`         | WebCrypto lacks the ML-DSA operation or a custom resolver rejects the algorithm            |
+| `unsupported_algorithm`         | A WebCrypto operation is unavailable or the resolver rejects the algorithm                 |
 | `limit_exceeded`                | A configured size, depth or node bound was exceeded                                        |
 | `malformed_token`               | The token is not three dot-separated segments                                              |
 | `missing_claim`                 | A required claim is absent                                                                 |

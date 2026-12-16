@@ -9,7 +9,7 @@ import {
 import { signatureOperation } from '#micro509/internal/crypto/signature-operation';
 import { getCrypto, keyHashName } from '#micro509/internal/crypto/webcrypto';
 import { bytesEqual } from '#micro509/internal/shared/bytes';
-import { decryptOaepBytes, encryptOaepBytes } from '#micro509/keys/oaep';
+import { decryptOaepBytes, encryptOaepBytes, oaepDecryptionFailure } from '#micro509/keys/oaep';
 import type { KeyOperationErrorCode } from '#micro509/keys/operation';
 import type { ErrorResult, Micro509Error } from '#micro509/result/result';
 import { failureResult, rethrowIfInvariant, successResult } from '#micro509/result/result';
@@ -104,12 +104,7 @@ export async function checkOaepResponse(
 	try {
 		return challengeResult(bytesEqual(challenge, new Uint8Array(await response)));
 	} catch (error) {
-		return error instanceof DOMException && error.name === 'OperationError'
-			? failureResult(
-					'decryption_failed',
-					'OAEP decryption failed with a wrong key or a provider error',
-				)
-			: providerFailure(error);
+		return oaepDecryptionFailure(error);
 	}
 }
 

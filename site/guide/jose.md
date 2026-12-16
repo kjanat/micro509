@@ -460,6 +460,7 @@ Signing input errors throw coded `ResultError`s as documented above.
 ## Use ML-DSA
 
 Use a runtime with [native ML-DSA support](../reference/runtimes.md#ml-dsa-in-jose).
+On Cloudflare Workers, enable `webcrypto_modern_algorithms`.
 Generate or import the signing key with WebCrypto and pass its private
 `CryptoKey` to `signCompactJws` or `signJwt`. Each algorithm uses pure ML-DSA
 with an empty context over the original JWS signing input
@@ -481,8 +482,8 @@ The resolver imports a non-extractable key with only the `verify` usage.
 ```ts
 import {
   createJwksKeyResolver,
+  parseJwks,
   signCompactJws,
-  validateJwks,
   verifyCompactJws,
 } from 'micro509/jose';
 
@@ -492,14 +493,23 @@ const keys = await crypto.subtle.generateKey(algorithm, false, [
   'verify',
 ]);
 if (!('privateKey' in keys)) throw new Error('Expected a key pair');
+
+// Publish only the public key. Serialization drops optional fields that
+// WebCrypto providers such as workerd may leave set to undefined.
 const publicJwk = await crypto.subtle.exportKey('jwk', keys.publicKey);
-const set = validateJwks({ keys: [publicJwk] });
-if (!set.ok) throw new Error(set.code);
+const publishedKeys = JSON.stringify({ keys: [publicJwk] });
+
+// The sender signs the order with the private key.
 const token = await signCompactJws({
   algorithm,
   privateKey: keys.privateKey,
   payload: new TextEncoder().encode('Order 42'),
 });
+
+// The recipient reads the published JWKS and verifies the signature.
+const set = parseJwks(publishedKeys);
+if (!set.ok) throw new Error(set.code);
+
 const result = await verifyCompactJws(token, {
   algorithms: [algorithm],
   key: createJwksKeyResolver(set.value),

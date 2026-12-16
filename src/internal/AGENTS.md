@@ -7,7 +7,7 @@ The modules here serve multiple domains.
 | ----------- | ------------------------------------------------------------------------------------ |
 | `asn1/`     | DER and BER, OID resolution, AlgorithmIdentifier and SPKI structure, decode refusals |
 | `crypto/`   | Primitive metadata, WebCrypto, arithmetic and operations with supplied keys          |
-| `password/` | PBES2, PBKDF2 parameters and iteration accounting shared by encrypted keys and PFX   |
+| `password/` | PBES2, PBKDF2 limits and shared AES-CBC decryption for encrypted keys and PFX        |
 | `shared/`   | Byte comparison, base64, IP, IDNA, mailbox and URI host utilities                    |
 
 ## CONVENTIONS
@@ -44,10 +44,16 @@ The modules here serve multiple domains.
   the DER and the BER reader. A high-tag-number element keeps its leading
   octet in `tag` and its number in `tagNumber`, so compare `tagNumber` when the
   class allows numbers from 31 up.
-- Keep primitive facts in `crypto/`. Use `digests.ts` for digest, HMAC and
-  fixed-hash signature identifiers and sizes, `prime-ec.ts` for NIST curves,
-  `safe-curves.ts` for RFC 8410 curves, `rsa.ts` for RSA key properties,
-  `ml-dsa.ts` for parameter sets and `aes-cbc.ts` for cipher profiles.
+- `password/decrypt.ts` shares AES-CBC decryption for PBES2 and traditional
+  PEM. Only an opaque CBC rejection can indicate a bad password or corrupt
+  data. Preserve distinguishable provider faults through key and PFX import.
+- `crypto/digest-names.ts` owns WebCrypto digest names, sizes and SHA-2
+  normalization. `crypto/digests.ts` adds digest, HMAC and signature identifiers.
+- `crypto/curve-parameters.ts` owns ECDSA widths and hash defaults.
+  `prime-ec.ts` adds NIST curve parameters and `safe-curves.ts` covers RFC 8410.
+- `crypto/signature-operation.ts` selects WebCrypto parameters without ASN.1
+  identifiers or certificate policy. `rsa.ts` owns modulus and padding limits,
+  `ml-dsa.ts` the ML-DSA parameter sets and `aes-cbc.ts` the cipher profiles.
   Protocol owners select their allowed combinations and enforce wire rules.
   Share RSA JWK algorithm bindings in `src/jose/jwa.ts` while keeping
   JWS and JWE admission in `src/jose/`.

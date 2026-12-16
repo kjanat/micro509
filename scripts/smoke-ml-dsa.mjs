@@ -201,8 +201,13 @@ export async function runMlDsaSmoke(micro509, joseApi, examples) {
 	}
 	const reports = [];
 	/** @param {JsonWebKey} entry */
-	const resolver = (entry) =>
-		joseApi.createJwksKeyResolver(micro509.unwrap(joseApi.validateJwks({ keys: [entry] })));
+	const resolver = (entry) => {
+		// Some providers include unused JWK members with undefined values.
+		// Serialize the public key as a JWKS publisher would.
+		const document = JSON.stringify({ keys: [entry] });
+		const set = micro509.unwrap(joseApi.parseJwks(document));
+		return joseApi.createJwksKeyResolver(set);
+	};
 	for (const example of examples) {
 		const { algorithm } = example;
 		const { jwk, jws } = parseExample(example);

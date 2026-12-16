@@ -78,8 +78,8 @@ micro509/
 │   ├── verify/        # chain validation + policy + identity checks
 │   ├── revocation/    # CRL/OCSP lifecycles
 │   ├── kdf/           # Argon2 inputs, dispatch and portable implementation
-│   ├── keys/          # key import/export and generation
-│   ├── crypto/        # detached sign/verify + ECDSA signature encoding
+│   ├── keys/          # key import/export, generation, pair checks and RSA digest rebinding
+│   ├── crypto/        # detached sign/verify, SHA-2 names and ECDSA signature encoding
 │   ├── der/           # public DER encode/decode surface (micro509/der)
 │   ├── pem/           # PEM encode/decode boundary
 │   ├── pkcs/          # PKCS-7 and PKCS#12 workflows

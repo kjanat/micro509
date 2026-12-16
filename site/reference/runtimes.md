@@ -10,7 +10,7 @@ micro509 is ESM-only, side-effect-free, and uses only WebCrypto APIs.
 | Bun                | supported | Bun 1.3+                                                         |
 | Deno               | supported | Requires WebCrypto and web text/base64 globals                   |
 | Browser            | supported | Modern browsers only                                             |
-| Cloudflare Workers | supported | Full WebCrypto available                                         |
+| Cloudflare Workers | supported | ML-DSA requires the [modern algorithms flag](#ml-dsa-in-jose)    |
 | Edge runtimes      | supported | Any runtime with WebCrypto + TextEncoder/TextDecoder + atob/btoa |
 
 [`micro509/kdf`](../guide/key-derivation.md) supports Argon2d, Argon2i, and Argon2id versions
@@ -23,16 +23,28 @@ WebCrypto. Signing and verification need `subtle.sign` or `subtle.verify` for
 the selected parameter set. Local and remote JWKS resolution also need
 `subtle.importKey('jwk', …)` for AKP. Support can vary by runtime and version.
 
+The [WebCrypto Modern Algorithms draft](https://wicg.github.io/webcrypto-modern-algos/#ml-dsa)
+specifies the operations. [Chrome's digital signatures guide](https://developer.chrome.com/docs/modern-web-guidance/guides/security/digital-signatures)
+covers key formats and signing. On [Cloudflare Workers](https://developers.cloudflare.com/changelog/post/2026-09-28-webcrypto-modern-algorithms/),
+add the following flag to your existing `compatibility_flags` in `wrangler.toml`.
+
+```toml
+compatibility_flags = ["webcrypto_modern_algorithms"]
+```
+
 The shared smoke tests verify the published RFC 9964 signatures through a
 public JWKS and load the published example private keys for signing. They
 check generation and export separately. The results below apply to all three
 parameter sets.
 
-| Runtime                                              | Public AKP import and JWS verification                         | Private AKP import and signing      | Generation and public JWK export       |
-| ---------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------- | -------------------------------------- |
-| Node.js 26.15.0, Bun 1.4.5, Deno 2.9.6, Chromium 159 | Passed                                                         | Passed                              | Passed                                 |
-| Node.js 22.24.0, workerd 2026-12-03                  | Import and `verifyCompactJws` returned `unsupported_algorithm` | Import unavailable, signing skipped | Generation unavailable, export skipped |
+| Runtime                                               | Public AKP import and JWS verification                         | Private AKP import and signing      | Generation and public JWK export       |
+| ----------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------- | -------------------------------------- |
+| Node.js 24.22.3 and 26.15.0, Bun 1.4.5                | Passed                                                         | Passed                              | Passed                                 |
+| Deno 2.9.6 and 2.9.9, Chromium 156 and 159            | Passed                                                         | Passed                              | Passed                                 |
+| workerd 2026-12-08 with `webcrypto_modern_algorithms` | Passed                                                         | Passed                              | Passed                                 |
+| Node.js 22.24.0, workerd 2026-12-08 without the flag  | Import and `verifyCompactJws` returned `unsupported_algorithm` | Import unavailable, signing skipped | Generation unavailable, export skipped |
 
+Both workerd runs use compatibility date `2026-06-29`.
 A public import refusal prevents the JWKS path from reaching native verification.
 Parsing and key selection still work. micro509 never retries with a different algorithm.
 

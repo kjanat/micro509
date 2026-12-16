@@ -25,6 +25,22 @@ export interface PrivateKeyPemImportOptions {
 	readonly extractable?: boolean;
 }
 
+// Resolve the label once so diagnostics and the selected decoder agree.
+function privateKeyContainer(label: string): 'pkcs8' | 'pkcs1' | 'sec1' {
+	switch (label) {
+		case 'PRIVATE KEY':
+			return 'pkcs8';
+		case 'RSA PRIVATE KEY':
+			return 'pkcs1';
+		case 'EC PRIVATE KEY':
+			return 'sec1';
+		case 'ENCRYPTED PRIVATE KEY':
+			return throwImportFailure('pkcs8', 'container', 'encrypted_key');
+		default:
+			throwImportFailure(undefined, 'container', 'unsupported_container');
+	}
+}
+
 /**
  * Imports exactly one unencrypted private-key PEM block by its label: PKCS#8 `PRIVATE KEY`,
  * PKCS#1 `RSA PRIVATE KEY`, or SEC1 `EC PRIVATE KEY`. Bundles (including a certificate plus key)
@@ -56,48 +72,34 @@ export async function importPrivateKeyPemOrThrow(
 	if (blocks.length > 1) throwImportFailure(undefined, 'container', 'multiple_blocks');
 	const block = blocks[0];
 	if (block === undefined) throwImportFailure(undefined, 'container', 'unsupported_container');
-	if (block.label === 'ENCRYPTED PRIVATE KEY')
-		throwImportFailure('pkcs8', 'container', 'encrypted_key');
-	const supported =
-		block.label === 'PRIVATE KEY' ||
-		block.label === 'RSA PRIVATE KEY' ||
-		block.label === 'EC PRIVATE KEY';
-	if (!supported) throwImportFailure(undefined, 'container', 'unsupported_container');
-	const container =
-		block.label === 'RSA PRIVATE KEY'
-			? 'pkcs1'
-			: block.label === 'EC PRIVATE KEY'
-				? 'sec1'
-				: 'pkcs8';
+	const container = privateKeyContainer(block.label);
 	const legacy = importStage(container, 'pem', 'invalid_armor', () =>
 		parseTraditionalPemOrThrow(block.pem),
 	);
 	if (legacy.headers.size > 0) throwImportFailure(container, 'container', 'encrypted_key');
-	switch (block.label) {
-		case 'PRIVATE KEY':
+	switch (container) {
+		case 'pkcs8':
 			return await importPkcs8DerKey(
-				importPemBytes('pkcs8', 'PRIVATE KEY', block.pem),
+				importPemBytes(container, block.label, block.pem),
 				algorithm,
 				extractable,
 			);
-		case 'RSA PRIVATE KEY':
+		case 'pkcs1':
 			if (algorithm !== undefined && algorithm.kind !== 'rsa')
-				throwImportFailure('pkcs1', 'algorithm', 'algorithm_mismatch');
+				throwImportFailure(container, 'algorithm', 'algorithm_mismatch');
 			return await importPkcs1DerKey(
-				importPemBytes('pkcs1', 'RSA PRIVATE KEY', block.pem),
+				importPemBytes(container, block.label, block.pem),
 				algorithm ?? { kind: 'rsa' },
 				extractable,
 			);
-		case 'EC PRIVATE KEY':
+		case 'sec1':
 			if (algorithm !== undefined && algorithm.kind !== 'ecdsa')
-				throwImportFailure('sec1', 'algorithm', 'algorithm_mismatch');
+				throwImportFailure(container, 'algorithm', 'algorithm_mismatch');
 			return await importSec1DerKey(
-				importPemBytes('sec1', 'EC PRIVATE KEY', block.pem),
+				importPemBytes(container, block.label, block.pem),
 				algorithm,
 				extractable,
 			);
-		default:
-			throwImportFailure(undefined, 'container', 'unsupported_container');
 	}
 }
 

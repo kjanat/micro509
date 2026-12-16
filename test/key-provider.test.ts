@@ -7,8 +7,15 @@ import {
 	readSequenceChildren,
 	sequence,
 } from '#micro509/internal/asn1/der';
+import { decryptPasswordProtectedData } from '#micro509/internal/password/decrypt';
 import { importJwkEntry, parseJwks, selectJwk } from '#micro509/jose';
+import { jwkImportFailure } from '#micro509/jose/jwk-import';
 import {
+	decryptRsaOaep,
+	decryptRsaOaepOrThrow,
+	derivePublicKey,
+	encryptRsaOaep,
+	encryptRsaOaepOrThrow,
 	exportEncryptedPkcs8Pem,
 	exportEncryptedSec1Pem,
 	exportSec1Pem,
@@ -21,6 +28,8 @@ import {
 	KEY_IMPORT_REASONS,
 	verifyKeyPair,
 } from '#micro509/keys';
+import { importBackendStage, importResult } from '#micro509/keys/import';
+import { throwMicro509Error } from '#micro509/result/result';
 import {
 	exportOpenSshPrivateKey,
 	exportSshPublicKey,
@@ -47,93 +56,57 @@ it('protects the shared diagnostic collections from mutation by consumers', () =
 	expect(new Set(SSH_ERROR_CODES).size).toBe(SSH_ERROR_CODES.length);
 });
 
-// Exercise the real key formats and operations up to the failing WebCrypto
-// call. Only serial tests may inject a fault into the shared provider.
-async function withProviderFault(
-	operation: keyof SubtleCrypto,
-	run: () => Promise<void>,
-	options: { name?: string; skipCalls?: number } = {},
-): Promise<void> {
-	const subtle = crypto.subtle;
-	const original = subtle[operation];
-	const descriptor = Object.getOwnPropertyDescriptor(subtle, operation);
-	let remaining = options.skipCalls ?? 0;
-	Object.defineProperty(subtle, operation, {
-		configurable: true,
-		value(...args: unknown[]) {
-			if (remaining-- > 0) return Reflect.apply(original, subtle, args);
-			return Promise.reject(
-				new DOMException('private-provider-marker', options.name ?? 'UnknownError'),
-			);
-		},
-	});
+// Exercise the runtime's actual missing-WebCrypto path. No replacement
+// provider or implementation is installed. Restore the original global even
+// on assertion failure and only use this in serial tests.
+async function withoutWebCrypto(run: () => Promise<void>): Promise<void> {
+	const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+	if (!descriptor || !Reflect.deleteProperty(globalThis, 'crypto')) {
+		throw new Error('Cannot exercise this runtime without WebCrypto');
+	}
 	try {
 		await run();
 	} finally {
-		if (descriptor) Object.defineProperty(subtle, operation, descriptor);
-		else Reflect.deleteProperty(subtle, operation);
+		Object.defineProperty(globalThis, 'crypto', descriptor);
 	}
 }
 
 function expectProviderFailure(result: unknown): void {
 	expect(result).toMatchObject({ ok: false, code: 'provider_failure' });
-	expect(JSON.stringify(result)).not.toContain('private-provider-marker');
 }
 
-it.serial(
-	'keeps SSH provider failures distinct from invalid files and mismatched keys',
-	async () => {
-		const pair = await generateKeyPair({ kind: 'ed25519' });
-		const pem = await exportOpenSshPrivateKey(pair.privateKey);
-		const line = await exportSshPublicKey(pair.publicKey);
-		expect((await importOpenSshPrivateKey(pem)).ok).toBe(true);
+it.serial('reports provider loss during an SSH import and when reading public keys', async () => {
+	const pair = await generateKeyPair({ kind: 'ed25519' });
+	const pem = await exportOpenSshPrivateKey(pair.privateKey);
+	const line = await exportSshPublicKey(pair.publicKey);
+	expect((await importOpenSshPrivateKey(pem)).ok).toBe(true);
 
-		for (const operation of ['importKey', 'digest'] as const) {
-			await withProviderFault(operation, async () => {
-				expectProviderFailure(await importSshPublicKey(line));
-				expectProviderFailure(await importOpenSshPrivateKey(pem));
-			});
-		}
+	// Begin the public import with WebCrypto available. Importing the
+	// private half requires a second provider call after the first await.
+	const pending = importOpenSshPrivateKey(pem);
+	await withoutWebCrypto(async () => {
+		expectProviderFailure(await pending);
+		expectProviderFailure(await importSshPublicKey(line));
+		expectProviderFailure(await importOpenSshPrivateKey(pem));
+		await expectRejectedErrorCode(importOpenSshPrivateKeyOrThrow(pem), 'provider_failure');
+		expectProviderFailure(await verifyKeyPair(pair.publicKey, pair.privateKey));
+	});
+});
 
-		// OpenSSH imports the public key first. Fail only the private import.
-		await withProviderFault(
-			'importKey',
-			async () => {
-				expectProviderFailure(await importOpenSshPrivateKey(pem));
-			},
-			{ skipCalls: 1 },
-		);
-		await withProviderFault(
-			'importKey',
-			async () => {
-				expect(await importOpenSshPrivateKey(pem)).toMatchObject({ code: 'backend_rejected' });
-			},
-			{ skipCalls: 1, name: 'OperationError' },
-		);
-
-		for (const operation of ['sign', 'verify'] as const) {
-			await withProviderFault(operation, async () => {
-				expectProviderFailure(await verifyKeyPair(pair.publicKey, pair.privateKey));
-				expectProviderFailure(await importOpenSshPrivateKey(pem));
-				await expectRejectedErrorCode(importOpenSshPrivateKeyOrThrow(pem), 'provider_failure');
-			});
-		}
-	},
-);
-
-it.serial(
-	'reports provider failures from SSH fingerprinting and export as ResultErrors',
-	async () => {
-		const pair = await generateKeyPair({ kind: 'ed25519' });
-		await withProviderFault('digest', async () => {
-			await expectRejectedErrorCode(sshFingerprintSha256(pair.publicKey), 'provider_failure');
-		});
-		await withProviderFault('exportKey', async () => {
-			await expectRejectedErrorCode(exportSshPublicKey(pair.publicKey), 'provider_failure');
-			await expectRejectedErrorCode(exportOpenSshPrivateKey(pair.privateKey), 'provider_failure');
-		});
-	},
-);
+it.serial('reports an unavailable provider during SSH fingerprinting and export', async () => {
+	const pair = await generateKeyPair({ kind: 'ed25519' });
+	// Start the JWK export while it can succeed, then lose the provider
+	// before hashing the public blob or generating the check integers.
+	const fingerprint = sshFingerprintSha256(pair.publicKey);
+	const privateFile = exportOpenSshPrivateKey(pair.privateKey);
+	await withoutWebCrypto(async () => {
+		await Promise.all([
+			expectRejectedErrorCode(fingerprint, 'provider_failure'),
+			expectRejectedErrorCode(privateFile, 'provider_failure'),
+			expectRejectedErrorCode(exportSshPublicKey(pair.publicKey), 'provider_failure'),
+		]);
+	});
+});
 
 it.serial('neither SPKI comparison API reports a mismatch when derivation fails', async () => {
 	const { certificate, keyPair } = await createSelfSignedCertificate({
@@ -142,22 +115,9 @@ it.serial('neither SPKI comparison API reports a mismatch when derivation fails'
 	const parsed = parseCertificateDerOrThrow(certificate.der);
 	const key = keyPair.privateKey;
 	expect(await certificateMatchesPrivateKey(parsed, key)).toBe(true);
-
-	// Derivation exports a private JWK, imports the public half and exports its SPKI.
-	for (const operation of ['exportKey', 'importKey'] as const) {
-		await withProviderFault(operation, async () => {
-			expectProviderFailure(await matchCertificatePrivateKey(parsed, key));
-			await expectRejectedErrorCode(certificateMatchesPrivateKey(parsed, key), 'provider_failure');
-		});
-	}
-	await withProviderFault(
-		'exportKey',
-		async () => {
-			expectProviderFailure(await matchCertificatePrivateKey(parsed, key));
-		},
-		{ skipCalls: 1 },
-	);
-	await withProviderFault('importKey', async () => {
+	await withoutWebCrypto(async () => {
+		expectProviderFailure(await matchCertificatePrivateKey(parsed, key));
+		await expectRejectedErrorCode(certificateMatchesPrivateKey(parsed, key), 'provider_failure');
 		expectProviderFailure(await getSubjectPublicKey(parsed));
 	});
 });
@@ -172,40 +132,14 @@ it.serial(
 		const entry = unwrap(selectJwk(jwks, { algorithm: 'ES256' }));
 		expect((await importJwkEntry(entry, 'ES256')).ok).toBe(true);
 
-		await withProviderFault('importKey', async () => {
-			const result = await importPrivateKeyPem(pem);
-			expectProviderFailure(result);
-			expect(result).toMatchObject({
+		await withoutWebCrypto(async () => {
+			expect(await importPrivateKeyPem(pem)).toMatchObject({
+				code: 'provider_failure',
 				details: { container: 'sec1', stage: 'backend', reason: 'provider_failure' },
 			});
+			expectProviderFailure(await importPublicJwk(jwk));
 			expect(await importJwkEntry(entry, 'ES256')).toMatchObject({ code: 'key_resolution_failed' });
 		});
-		await withProviderFault(
-			'importKey',
-			async () => {
-				expect(await importPublicJwk(jwk)).toMatchObject({
-					code: 'backend_rejected',
-					details: { stage: 'backend', reason: 'backend_rejected' },
-				});
-			},
-			{ name: 'OperationError' },
-		);
-		await withProviderFault(
-			'importKey',
-			async () => {
-				expect(await importJwkEntry(entry, 'ES256')).toMatchObject({ code: 'key_unsuitable' });
-			},
-			{ name: 'DataError' },
-		);
-		await withProviderFault(
-			'importKey',
-			async () => {
-				expect(await importJwkEntry(entry, 'ES256')).toMatchObject({
-					code: 'unsupported_algorithm',
-				});
-			},
-			{ name: 'NotSupportedError' },
-		);
 	},
 );
 
@@ -226,37 +160,127 @@ it.serial(
 			implicitPrimitiveContext(1, bits),
 		]);
 		expect((await importPkcs8Der(der)).ok).toBe(true);
-		await withProviderFault('exportKey', async () => {
-			const result = await importPkcs8Der(der);
-			expectProviderFailure(result);
-			expect(result).toMatchObject({
+
+		// The first import is already in flight. Public-key derivation needs
+		// the provider again once the private handle is available.
+		const pending = importPkcs8Der(der);
+		await withoutWebCrypto(async () => {
+			expect(await pending).toMatchObject({
+				code: 'provider_failure',
 				details: { container: 'pkcs8', stage: 'backend', reason: 'provider_failure' },
 			});
 		});
 	},
 );
 
-it.serial('keeps decryption provider faults separate from wrong passwords', async () => {
+it.serial('keeps an unavailable provider separate from wrong passwords', async () => {
 	const { privateKey } = await generateKeyPair({ kind: 'ecdsa', curve: 'P-256' });
 	const encryption = { password: 'fixture', iterations: 2 };
 	const pkcs8 = await exportEncryptedPkcs8Pem(privateKey, encryption);
 	const sec1 = await exportEncryptedSec1Pem(privateKey, encryption);
 	const pfx = unwrap(await createPfx({ privateKeys: [{ privateKey }], encryption }));
+	await withoutWebCrypto(async () => {
+		expectProviderFailure(await importEncryptedPkcs8Pem(pkcs8, encryption.password));
+		expectProviderFailure(await importEncryptedSec1Pem(sec1, encryption.password));
+		expectProviderFailure(await parsePfxDer(pfx.der, encryption));
+	});
+});
 
-	for (const operation of ['importKey', 'decrypt'] as const) {
-		await withProviderFault(operation, async () => {
-			expectProviderFailure(await importEncryptedPkcs8Pem(pkcs8, encryption.password));
-			expectProviderFailure(await importEncryptedSec1Pem(sec1, encryption.password));
-			expectProviderFailure(await parsePfxDer(pfx.der, encryption));
-		});
-	}
-
-	// After successful password processing, the final PKCS#8 import can still fail.
-	await withProviderFault(
-		'importKey',
-		async () => {
-			expectProviderFailure(await importEncryptedPkcs8Pem(pkcs8, encryption.password));
-		},
-		{ skipCalls: 1 },
+it('preserves native AES-CBC access failures after key derivation', async () => {
+	// Decrypting with an encrypt-only key yields a real InvalidAccessError.
+	const decrypt = decryptPasswordProtectedData(
+		() => crypto.subtle.importKey('raw', new Uint8Array(16), 'AES-CBC', false, ['encrypt']),
+		new Uint8Array(16),
+		new Uint8Array(16),
+		'Invalid password',
 	);
+	await expectRejectedErrorCode(decrypt, 'provider_failure');
+});
+
+it('preserves an ambiguous native refusal during JOSE resolution', async () => {
+	// Unwrapping an invalid AES-KW block gives a native OperationError.
+	const wrappingKey = await crypto.subtle.generateKey({ name: 'AES-KW', length: 128 }, false, [
+		'unwrapKey',
+	]);
+	const rejected = await importResult(() =>
+		importBackendStage(undefined, (subtle) =>
+			subtle.unwrapKey('raw', new Uint8Array(24), wrappingKey, 'AES-KW', 'AES-CBC', false, [
+				'encrypt',
+			]),
+		),
+	);
+	expect(rejected).toMatchObject({
+		code: 'backend_rejected',
+		details: { stage: 'backend', reason: 'backend_rejected' },
+	});
+	if (rejected.ok) throw new Error('Expected the invalid wrapped key to be rejected');
+	expect(jwkImportFailure(rejected.error, 'ES256')).toMatchObject({
+		code: 'key_resolution_failed',
+	});
+});
+
+it('distinguishes an unavailable algorithm from a malformed JWK during JOSE resolution', async () => {
+	const unsupported = await importResult(() =>
+		importBackendStage(undefined, (subtle) =>
+			subtle.importKey('raw', new Uint8Array(16), 'unsupported-algorithm', false, ['encrypt']),
+		),
+	);
+	expect(unsupported).toMatchObject({
+		code: 'provider_failure',
+		details: { stage: 'backend', reason: 'unsupported_algorithm' },
+	});
+	if (unsupported.ok) throw new Error('Unexpected support for an unknown algorithm');
+	expect(jwkImportFailure(unsupported.error, 'ES256')).toMatchObject({
+		code: 'unsupported_algorithm',
+		details: { alg: 'ES256' },
+	});
+
+	const invalid = await importPublicJwk({ kty: 'EC', crv: 'P-256', x: 'AA', y: 'AA' });
+	if (invalid.ok) throw new Error('Expected invalid EC coordinates to be rejected');
+	expect(jwkImportFailure(invalid.error, 'ES256', 'bad-key')).toMatchObject({
+		code: 'key_unsuitable',
+		details: { kid: 'bad-key' },
+	});
+});
+
+it('propagates unrelated ResultErrors and refuses misattributed import diagnostics', async () => {
+	const pair = await generateKeyPair({ kind: 'ed25519' });
+	await expectRejectedErrorCode(
+		importResult(() => derivePublicKey(pair.publicKey)),
+		'key_unsuitable',
+	);
+	const invalid = importResult(() =>
+		throwMicro509Error('malformed', 'Unrelated error', {
+			stage: 'asn1',
+			reason: 'backend_rejected',
+		}),
+	);
+	await expectRejectedErrorCode(invalid, 'malformed');
+});
+
+it.serial('keeps provider loss separate from OAEP size and ciphertext rejections', async () => {
+	const { publicKey, privateKey } = await generateKeyPair({
+		kind: 'rsa',
+		scheme: 'oaep',
+		modulusLength: 2048,
+		hash: 'SHA-384',
+	});
+	const message = Uint8Array.of(42);
+	const ciphertext = unwrap(await encryptRsaOaep(publicKey, message));
+	expect(unwrap(await decryptRsaOaep(privateKey, ciphertext))).toEqual(message);
+
+	await withoutWebCrypto(async () => {
+		expectProviderFailure(await encryptRsaOaep(publicKey, message));
+		await expectRejectedErrorCode(encryptRsaOaepOrThrow(publicKey, message), 'provider_failure');
+		expectProviderFailure(await decryptRsaOaep(privateKey, ciphertext));
+		await expectRejectedErrorCode(
+			decryptRsaOaepOrThrow(privateKey, ciphertext),
+			'provider_failure',
+		);
+
+		// A 2048-bit key with SHA-384 holds 158 bytes. Refuse an oversized
+		// message before asking the unavailable provider to encrypt it.
+		const oversized = new Uint8Array(159);
+		await expectRejectedErrorCode(encryptRsaOaepOrThrow(publicKey, oversized), 'message_too_long');
+	});
 });
