@@ -15,11 +15,13 @@ import {
 	sha2SignatureByOid,
 } from '#micro509/internal/crypto/digests';
 import { primeEcByName, primeEcByOid } from '#micro509/internal/crypto/prime-ec';
+import { rsaOaepCapacity, rsaPssMaxSaltLength } from '#micro509/internal/crypto/rsa';
 import { rsaPssParametersForHash } from '#micro509/internal/crypto/rsa-pss';
 import {
 	getVerifySignatureConfigResult,
 	resolveSignatureVerifiers,
 } from '#micro509/internal/crypto/sig-verify';
+import { signatureOperation } from '#micro509/internal/crypto/signature-operation';
 import { keyHashName } from '#micro509/internal/crypto/webcrypto';
 import { encodePbes2AlgorithmIdentifier } from '#micro509/internal/password/pbes2';
 import { JWS_ALGORITHMS } from '#micro509/jose';
@@ -28,6 +30,27 @@ import { exportEncryptedPkcs8Der, exportEncryptedSec1Pem, generateKeyPair } from
 import { callUntyped, expectRejectedWith } from '#test/helpers/assertions';
 
 describe('primitive metadata and protocol boundaries', () => {
+	it.each([
+		['missing ECDSA curve', { name: 'ECDSA' }],
+		['unknown ECDSA curve', { name: 'ECDSA', namedCurve: 'P-123' }],
+		['key agreement algorithm', { name: 'X25519' }],
+	] as const)('rejects a %s before selecting signature parameters', (_label, algorithm) => {
+		expect(signatureOperation(algorithm).kind).toBe('unsupported');
+	});
+
+	it('uses the encoded bit length for PSS and the modulus byte length for OAEP', () => {
+		const rsa = { modulusLength: 1025, hash: { name: 'SHA-384' } };
+		expect(rsaPssMaxSaltLength({ ...rsa, name: 'RSA-PSS' }, 'SHA-384')).toBe(78);
+		expect(rsaOaepCapacity({ ...rsa, name: 'RSA-OAEP' })).toBe(31);
+	});
+
+	it('does not assume capacity for an OAEP key missing modulus or hash metadata', () => {
+		const withoutModulus = { name: 'RSA-OAEP', hash: { name: 'SHA-256' } };
+		const withoutHash = { name: 'RSA-OAEP', modulusLength: 2048 };
+		expect(rsaOaepCapacity(withoutModulus)).toBeLessThanOrEqual(0);
+		expect(rsaOaepCapacity(withoutHash)).toBeLessThanOrEqual(0);
+	});
+
 	it('keeps certificate signing and OID registries out of WebCrypto key operations', async () => {
 		const entrypoints = ['keys/pair', 'keys/rsa-hash', 'internal/crypto/digest-names'].map(
 			(file) => new URL(`../src/${file}.ts`, import.meta.url).pathname,

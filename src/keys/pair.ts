@@ -3,6 +3,7 @@
 import {
 	RSA_ALGORITHMS,
 	rsaOaepCapacity,
+	rsaPkcs1DigestFits,
 	rsaPssMaxSaltLength,
 } from '#micro509/internal/crypto/rsa';
 import { signatureOperation } from '#micro509/internal/crypto/signature-operation';
@@ -49,14 +50,7 @@ export async function verifyKeyPair(
 		return failureResult('key_unsuitable', 'Expected a public key followed by a private key');
 	}
 	const algorithm = privateKey.algorithm;
-	const publicAlgorithm = publicKey.algorithm;
-	if (
-		publicAlgorithm.name !== algorithm.name ||
-		keyHashName(publicAlgorithm) !== keyHashName(algorithm) ||
-		('namedCurve' in algorithm &&
-			'namedCurve' in publicAlgorithm &&
-			algorithm.namedCurve !== publicAlgorithm.namedCurve)
-	) {
+	if (!compatibleAlgorithms(publicKey.algorithm, algorithm)) {
 		return failureResult('key_type_mismatch', 'The keys use different algorithms or parameters');
 	}
 
@@ -71,7 +65,7 @@ export async function verifyKeyPair(
 	try {
 		const crypto = getCrypto();
 		if (oaep) {
-			const size = Math.min(32, rsaOaepCapacity(publicAlgorithm));
+			const size = Math.min(32, rsaOaepCapacity(publicKey.algorithm));
 			if (size <= 0) return failureResult('key_unsuitable', 'RSA-OAEP cannot fit a challenge');
 			const challenge = crypto.getRandomValues(new Uint8Array(size));
 			const ciphertext = await encryptOaepBytes(publicKey, challenge.buffer);
@@ -80,6 +74,9 @@ export async function verifyKeyPair(
 
 		const operation = signatureOperation(algorithm);
 		if (operation.kind === 'unsupported') return failureResult('key_unsuitable', operation.message);
+		if (operation.kind === 'pkcs1-v1_5' && !rsaPkcs1DigestFits(algorithm, operation.hash)) {
+			return failureResult('key_unsuitable', 'RSA PKCS#1 v1.5 cannot fit the encoded digest');
+		}
 		let params = operation.params;
 		if (operation.kind === 'pss') {
 			const max = rsaPssMaxSaltLength(algorithm, operation.hash);
@@ -92,6 +89,13 @@ export async function verifyKeyPair(
 	} catch (error) {
 		return providerFailure(error);
 	}
+}
+
+function compatibleAlgorithms(left: KeyAlgorithm, right: KeyAlgorithm): boolean {
+	if (left.name !== right.name || keyHashName(left) !== keyHashName(right)) return false;
+	const leftCurve = 'namedCurve' in left ? left.namedCurve : undefined;
+	const rightCurve = 'namedCurve' in right ? right.namedCurve : undefined;
+	return leftCurve === rightCurve;
 }
 
 /** Only the decryption step can reject a fresh ciphertext for a wrong key. */

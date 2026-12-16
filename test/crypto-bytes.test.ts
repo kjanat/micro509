@@ -9,6 +9,7 @@ import {
 } from '#micro509/crypto';
 import { hexToBytes, toHex } from '#micro509/der';
 import { base64UrlEncode } from '#micro509/jose';
+import { generateKeyPair, rebindRsaHash, verifyKeyPair } from '#micro509/keys';
 import { unwrap } from '#micro509/result';
 import { expectBuildErrorCode } from '#test/helpers/assertions';
 
@@ -137,6 +138,7 @@ it.serial('reports missing WebCrypto without exposing provider messages or bytes
 	const message = utf8.encode('body-marker');
 	const key = unwrap(await importHmacSha256Key(secret));
 	const tag = unwrap(await signHmacSha256(key, message));
+	const { publicKey, privateKey } = await generateKeyPair({ kind: 'rsa', hash: 'SHA-256' });
 	// Restore the real provider before yielding to the event loop, even if an assertion fails.
 	function withoutCrypto() {
 		const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
@@ -148,6 +150,8 @@ it.serial('reports missing WebCrypto without exposing provider messages or bytes
 				importHmacSha256Key(secret),
 				signHmacSha256(key, message),
 				verifyHmacSha256(key, message, tag),
+				verifyKeyPair(publicKey, privateKey),
+				rebindRsaHash(privateKey, 'SHA-384'),
 			];
 		} finally {
 			Object.defineProperty(globalThis, 'crypto', descriptor);

@@ -50,6 +50,8 @@ be extractable. A successful result has `ok: true` and `value: undefined`.
 - ECDSA, Ed25519, RSA-PSS and PKCS#1 v1.5 sign and verify a fresh 32-byte
   challenge. PSS caps the salt at the largest size the modulus permits.
   Certificate signing still requires its explicit, digest-sized PSS profile.
+  If the modulus cannot fit even the encoded digest and minimum padding,
+  PSS and PKCS#1 v1.5 checks return `key_unsuitable`.
 - RSA-OAEP encrypts and decrypts up to 32 random bytes. A 1024-bit key with
   SHA-384 fits 30 bytes. SHA-512 leaves no room with that modulus.
 - The schemes, curves and bound hashes must agree. OAEP needs encrypt and

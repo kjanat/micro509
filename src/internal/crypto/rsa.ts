@@ -24,6 +24,14 @@ export function rsaOaepCapacity(algorithm: KeyAlgorithm): number {
 		: 0;
 }
 
+/**
+ * RFC 8017 §9.2 requires 11 octets of padding and framing in addition to
+ * DigestInfo. Its prefix is 19 octets for SHA-256, SHA-384 and SHA-512.
+ */
+export function rsaPkcs1DigestFits(algorithm: KeyAlgorithm, hash: Sha2DigestName): boolean {
+	return Math.ceil(modulusBits(algorithm) / 8) >= 11 + 19 + DIGEST_BYTES[hash];
+}
+
 /** RFC 8017 §§8.1.1, 9.1.1 use emBits = modBits − 1 and emLen ≥ hLen + sLen + 2. */
 export function rsaPssMaxSaltLength(algorithm: KeyAlgorithm, hash: Sha2DigestName): number {
 	return Math.ceil((modulusBits(algorithm) - 1) / 8) - DIGEST_BYTES[hash] - 2;

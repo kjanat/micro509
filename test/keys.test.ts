@@ -213,6 +213,21 @@ describe('key pair verification', () => {
 		expect(await verifyKeyPair(publicKey, privateKey)).toMatchObject(expected);
 	});
 
+	// Deliberately undersized keys exercise the encoding limits, not generation defaults.
+	it.each([
+		['RSASSA-PKCS1-v1_5', 'SHA-256', { ok: true }],
+		['RSASSA-PKCS1-v1_5', 'SHA-384', { ok: false, code: 'key_unsuitable' }],
+		['RSASSA-PKCS1-v1_5', 'SHA-512', { ok: false, code: 'key_unsuitable' }],
+		['RSA-PSS', 'SHA-512', { ok: false, code: 'key_unsuitable' }],
+	] as const)('checks 512-bit %s capacity with %s', async (name, hash, expected) => {
+		const { publicKey, privateKey } = await crypto.subtle.generateKey(
+			{ name, modulusLength: 512, hash, publicExponent: Uint8Array.of(1, 0, 1) },
+			false,
+			['sign', 'verify'],
+		);
+		expect(await verifyKeyPair(publicKey, privateKey)).toMatchObject(expected);
+	});
+
 	it('checks 1024-bit RSA-PSS/SHA-512 when a digest-sized salt cannot fit', async () => {
 		const { publicKey, privateKey } = await crypto.subtle.generateKey(
 			{
