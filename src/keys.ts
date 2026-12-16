@@ -83,6 +83,8 @@ export {
 	encryptRsaOaep,
 	encryptRsaOaepOrThrow,
 } from '#micro509/keys/oaep';
+export type { VerifyKeyPairErrorCode, VerifyKeyPairResult } from '#micro509/keys/pair';
+export { verifyKeyPair } from '#micro509/keys/pair';
 export type {
 	ImportEncryptedKeyErrorCode,
 	ImportEncryptedKeyFailure,
@@ -136,6 +138,8 @@ export {
 	importEncryptedSec1Pem,
 	importEncryptedSec1PemOrThrow,
 } from '#micro509/keys/private/traditional-pem';
+export type { RebindRsaHashErrorCode, RebindRsaHashResult } from '#micro509/keys/rsa-hash';
+export { normalizeRsaHash, rebindRsaHash } from '#micro509/keys/rsa-hash';
 export { exportSpkiDer, importSpkiDer, importSpkiDerOrThrow } from '#micro509/keys/spki';
 export {
 	exportSpkiPem,

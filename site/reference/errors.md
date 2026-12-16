@@ -365,6 +365,24 @@ cannot settle the status as `good`.
 | `limit_exceeded`          | A micro509 limit: an OBJECT IDENTIFIER sub-identifier encoded in more than 64 octets, a tag number of 2^53 or more, or DER nested deeper than 64 levels |
 | `malformed`               | Envelope fails to parse before any decryption, including a PBKDF2 `iterationCount` outside 1 to 4294967295 whatever `maxKdfIterations` allows           |
 
+### VerifyKeyPairErrorCode
+
+| Code                | Meaning                                         |
+| ------------------- | ----------------------------------------------- |
+| `key_mismatch`      | The keys failed the challenge                   |
+| `key_type_mismatch` | The algorithms, curves or bound digests differ  |
+| `key_unsuitable`    | The key roles or usages do not permit the check |
+| `provider_failure`  | WebCrypto could not perform the check           |
+
+### RebindRsaHashErrorCode
+
+| Code                  | Meaning                                                       |
+| --------------------- | ------------------------------------------------------------- |
+| `key_not_extractable` | The requested change requires exporting a non-extractable key |
+| `key_unsuitable`      | Expected an RSA-PSS or RSASSA-PKCS1-v1_5 key                  |
+| `provider_failure`    | WebCrypto could not export or reimport the key                |
+| `unsupported_hash`    | The requested digest is outside SHA-256, SHA-384 and SHA-512  |
+
 ### EncryptRsaOaepErrorCode
 
 | Code               | Meaning                                                |

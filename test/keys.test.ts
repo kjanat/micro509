@@ -62,7 +62,13 @@ import {
 import { md5 } from '#micro509/internal/crypto/hash';
 import { encodePbes2AlgorithmIdentifier, encryptPbes2 } from '#micro509/internal/password/pbes2';
 import { base64Encode } from '#micro509/internal/shared/base64';
-import { importPrivateKeyPemOrThrow, wrapKeyPair } from '#micro509/keys';
+import {
+	importPrivateKeyPemOrThrow,
+	normalizeRsaHash,
+	rebindRsaHash,
+	verifyKeyPair,
+	wrapKeyPair,
+} from '#micro509/keys';
 import { hexToBytes } from '#test/helpers/der';
 import * as legacyOaep from './fixtures/rsa-oaep-sha1.mjs';
 
@@ -156,6 +162,116 @@ async function encryptTraditionalRsaFixture(der: Uint8Array, password: string): 
 		'-----END RSA PRIVATE KEY-----',
 	].join('\n');
 }
+
+describe('key pair verification', () => {
+	it.each(['ecdsa', 'ed25519'] as const)(
+		'checks a non-extractable %s private key against matching and unrelated public keys',
+		async (kind) => {
+			const first = await generateKeyPair({ kind });
+			const second = await generateKeyPair({ kind });
+			const privateKey = await importPrivateKeyPemOrThrow(await first.exportPkcs8Pem(), undefined, {
+				extractable: false,
+			});
+			expect(privateKey.extractable).toBe(false);
+			expect(unwrap(await verifyKeyPair(first.publicKey, privateKey))).toBe(true);
+			expect(await verifyKeyPair(second.publicKey, privateKey)).toMatchObject({
+				ok: false,
+				code: 'key_mismatch',
+			});
+		},
+	);
+
+	it('rejects reversed keys', async () => {
+		const pair = await generateKeyPair();
+		expect(await verifyKeyPair(pair.privateKey, pair.publicKey)).toMatchObject({
+			code: 'key_unsuitable',
+		});
+	});
+
+	it.each([
+		['algorithm', { kind: 'ed25519' }],
+		['curve', { kind: 'ecdsa', curve: 'P-384' }],
+	] as const)(
+		'reports an incompatible %s before attempting verification',
+		async (_label, algorithm) => {
+			const { privateKey } = await generateKeyPair({ kind: 'ecdsa', curve: 'P-256' });
+			const { publicKey } = await generateKeyPair(algorithm);
+			expect(await verifyKeyPair(publicKey, privateKey)).toMatchObject({
+				code: 'key_type_mismatch',
+			});
+		},
+	);
+
+	it('checks RSA-OAEP pairs by encryption', async () => {
+		const first = await generateKeyPair({ kind: 'rsa', scheme: 'oaep' });
+		const second = await generateKeyPair({ kind: 'rsa', scheme: 'oaep' });
+		expect(unwrap(await verifyKeyPair(first.publicKey, first.privateKey))).toBe(true);
+		expect(await verifyKeyPair(first.publicKey, second.privateKey)).toMatchObject({
+			code: 'key_mismatch',
+		});
+	});
+});
+
+describe('RSA signing digests', () => {
+	it.each([
+		['sha256', 'SHA-256'],
+		['  Sha-384 ', 'SHA-384'],
+		['SHA_512', 'SHA-512'],
+		['sha 512', 'SHA-512'],
+	] as const)('normalizes "%s" to %s', (input, expected) => {
+		expect(normalizeRsaHash(input)).toBe(expected);
+	});
+
+	it.each(['', 'sha1', 'MD5', 'SHA--256', 'sha-256x', 'SHA-224', 'sha3-256'])(
+		'rejects unsupported digest "%s"',
+		(name) => {
+			expect(normalizeRsaHash(name)).toBeUndefined();
+		},
+	);
+
+	it.each(['pkcs1-v1_5', 'pss'] as const)(
+		'rebinds RSA %s to SHA-384 without changing key material or usages',
+		async (scheme) => {
+			const keys = await generateKeyPair({ kind: 'rsa', scheme, hash: 'SHA-256' });
+			const privateKey = unwrap(await rebindRsaHash(keys.privateKey, 'sha384'));
+			const publicKey = unwrap(await rebindRsaHash(keys.publicKey, 'SHA-384'));
+			expect(privateKey.algorithm).toMatchObject({
+				name: keys.privateKey.algorithm.name,
+				hash: { name: 'SHA-384' },
+			});
+			expect(publicKey.algorithm).toMatchObject({
+				name: keys.publicKey.algorithm.name,
+				hash: { name: 'SHA-384' },
+			});
+			expect(privateKey.usages).toEqual(keys.privateKey.usages);
+			expect(publicKey.usages).toEqual(keys.publicKey.usages);
+			expect(await exportSpkiDer(publicKey)).toEqual(await keys.exportSpkiDer());
+			expect(await exportPkcs8Der(privateKey)).toEqual(await keys.exportPkcs8Der());
+			expect(unwrap(await verifyKeyPair(publicKey, privateKey))).toBe(true);
+			expect(await verifyKeyPair(keys.publicKey, privateKey)).toMatchObject({
+				code: 'key_type_mismatch',
+			});
+		},
+	);
+
+	it('refuses to rebind an RSA-OAEP key for signing', async () => {
+		const { privateKey } = await generateKeyPair({ kind: 'rsa', scheme: 'oaep' });
+		expect(await rebindRsaHash(privateKey, 'sha384')).toMatchObject({ code: 'key_unsuitable' });
+	});
+
+	it('only requires extraction for a digest change', async () => {
+		const keys = await generateKeyPair({ kind: 'rsa' });
+		const privateKey = await importPrivateKeyPemOrThrow(await keys.exportPkcs8Pem(), undefined, {
+			extractable: false,
+		});
+		expect(unwrap(await rebindRsaHash(privateKey, 'sha256'))).toBe(privateKey);
+		expect(unwrap(await verifyKeyPair(keys.publicKey, privateKey))).toBe(true);
+		expect(await rebindRsaHash(privateKey, 'sha512')).toMatchObject({
+			code: 'key_not_extractable',
+		});
+		expect(await rebindRsaHash(privateKey, 'sha1')).toMatchObject({ code: 'unsupported_hash' });
+	});
+});
 
 describe('keys', () => {
 	it('wraps imported keys with all six export helpers', async () => {
