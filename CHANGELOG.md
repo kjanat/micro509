@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `micro509/keys` exports `wrapKeyPair(publicKey, privateKey)` so you can use
+  an existing WebCrypto key pair with `createSelfSignedCertificate`. Both
+  keys retain their original extractability.
 - The npm package exports the OID registration tree as `micro509/oids.json`.
 - `micro509/oids` exports the frozen `OIDS` registry, its property names
   (`OidName`) and its dotted-decimal values (`KnownOid`).
