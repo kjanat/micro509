@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -64,6 +65,34 @@ const version = (base, channel, tag, label = tag ?? channel) => ({
 	base,
 	releasedAt: tag ? '2026-10-01T00:00:00Z' : null,
 	releaseUrl: null,
+});
+
+test('publish CLI requires an output and explicit permission to replace an archive', async () => {
+	const root = await mkdtemp(path.join(os.tmpdir(), 'docs-publish-test-'));
+	try {
+		const input = await fixture(root, 'input', { 'index.html': 'new' }, [
+			version('/v1.2.3/', 'archive', 'v1.2.3'),
+		]);
+		const output = path.join(root, 'tree');
+		const target = path.join(output, 'v1.2.3', 'index.html');
+		await mkdir(path.dirname(target), { recursive: true });
+		await writeFile(target, 'old');
+		const script = path.join(import.meta.dirname, 'docs-publish.mjs');
+		const args = [script, '--channel', 'archive', '--version', 'v1.2.3', '--input', input];
+		const missing = spawnSync(process.execPath, args, { encoding: 'utf8' });
+		assert.equal(missing.status, 1);
+		assert.match(missing.stderr, /--output/);
+		args.push('--output', output);
+		const refused = spawnSync(process.execPath, args, { encoding: 'utf8' });
+		assert.equal(refused.status, 1);
+		assert.match(refused.stderr, /already exists/);
+		assert.equal(await readFile(target, 'utf8'), 'old');
+		const repaired = spawnSync(process.execPath, [...args, '--repair'], { encoding: 'utf8' });
+		assert.equal(repaired.status, 0, repaired.stderr);
+		assert.equal(await readFile(target, 'utf8'), 'new');
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
 });
 
 test('next replaces only next, retaining root and archive bytes and merging catalog', async () => {

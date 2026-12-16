@@ -13,7 +13,8 @@ import {
 } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { flag, isMainModule, readFlags } from '@kjanat/dreamcli';
 import * as tar from 'tar';
 import { isStableTag, selectReleases } from '../packages/vitepress-versioned-docs/src/releases.mjs';
 import { assembleDocs } from './docs-publish.mjs';
@@ -35,54 +36,25 @@ const SOURCE_PATHS = [
 
 /** @typedef {{ channel: 'next' | 'bootstrap', output: string } | { channel: 'release' | 'repair', output: string, version: string, repair?: true }} BuildOptions */
 /** @typedef {{ channel: import('../packages/vitepress-versioned-docs/src/releases.mjs').PublishedChannel, version?: string, sourceRoot?: string, output: string, publishTree: string, repair?: boolean }} TargetOptions */
-/** @typedef {{ channel?: string, output?: string, version?: string, repair?: boolean }} RawOptions */
 
-/** @param {string[]} args @returns {BuildOptions} */
-export function parseArgs(args) {
-	return validateArgs(collectArgs(args));
-}
-
-/** @param {string[]} args @returns {RawOptions} */
-function collectArgs(args) {
-	/** @type {RawOptions} */
-	const options = {};
-	for (let index = 0; index < args.length; index += 1) {
-		const arg = args[index];
-		if (arg === undefined) throw new Error('missing argument');
-		if (['--channel', '--output', '--version'].includes(arg)) {
-			const value = args[++index];
-			if (value === undefined || value.startsWith('--'))
-				throw new Error(`missing value for ${arg}`);
-			if (arg === '--channel') options.channel = value;
-			else if (arg === '--output') options.output = value;
-			else options.version = value;
-		} else if (arg === '--repair') options.repair = true;
-		else throw new Error(`unknown argument: ${arg}`);
-	}
-	return options;
-}
-
-/** @param {RawOptions} options @returns {BuildOptions} */
-function validateArgs(options) {
-	const channel = options.channel;
-	if (
-		channel !== 'next' &&
-		channel !== 'release' &&
-		channel !== 'bootstrap' &&
-		channel !== 'repair'
-	)
-		throw new Error('channel must be next, release, bootstrap, or repair');
-	const output = options.output;
-	if (output === undefined) throw new Error('--output is required');
+/** @param {string[]} [argv] @returns {Promise<BuildOptions>} */
+export async function parseArgs(argv) {
+	const { channel, output, version, repair } = await readFlags(
+		{
+			channel: flag.enum(['next', 'release', 'bootstrap', 'repair']).required(),
+			output: flag.string().required(),
+			version: flag.string(),
+			repair: flag.boolean(),
+		},
+		{ argv, help: 'off' },
+	);
+	if (repair && channel !== 'repair')
+		throw new Error('--repair is only valid with --channel repair');
 	if (channel === 'next' || channel === 'bootstrap') {
-		if (options.version !== undefined) throw new Error(`--version is not valid for ${channel}`);
-		if (options.repair) throw new Error('--repair is only valid with --channel repair');
+		if (version !== undefined) throw new Error(`--version is not valid for ${channel}`);
 		return { channel, output };
 	}
-	const version = options.version;
 	if (!isStableTag(version)) throw new Error(`a stable --version is required for ${channel}`);
-	if (channel === 'release' && options.repair)
-		throw new Error('--repair is only valid with --channel repair');
 	return channel === 'repair'
 		? { channel, output, version, repair: true }
 		: { channel, output, version };
@@ -275,12 +247,10 @@ async function run(options) {
 	}
 }
 
-if (
-	process.argv[1] !== undefined &&
-	import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (isMainModule(import.meta)) {
 	try {
-		await run(parseArgs(process.argv.slice(2)));
+		const options = await parseArgs();
+		await run(options);
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : String(error));
 		process.exitCode = 1;
