@@ -29,10 +29,15 @@ The frozen `EXTENSION_CRITICALITY` registry from `micro509/x509` describes
 each field's policy. For example, `EXTENSION_CRITICALITY.keyUsage` has
 `kind: 'configurable'` and `default: true`.
 
-| Typed fields                                                                          | Default      |
-| ------------------------------------------------------------------------------------- | ------------ |
-| `basicConstraints`, `keyUsage`, `policyMappings`                                      | Critical     |
-| `extendedKeyUsage`, `subjectAltNames`, `certificatePolicies`, `crlDistributionPoints` | Non-critical |
+| Field                   | Critical |
+| ----------------------- | -------- |
+| `basicConstraints`      | Yes      |
+| `keyUsage`              | Yes      |
+| `policyMappings`        | Yes      |
+| `extendedKeyUsage`      | No       |
+| `subjectAltNames`       | No       |
+| `certificatePolicies`   | No       |
+| `crlDistributionPoints` | No       |
 
 Overrides affect only extensions the builder emits. A certificate with an
 empty subject requires a nonempty SAN. The builder marks it critical and
@@ -51,10 +56,12 @@ are certificate-only and supplied through this raw path.
 `KNOWN_EXTENDED_KEY_USAGES` for named purposes. Use
 `encodeAlternativeNames(names)` for a DER GeneralNames sequence.
 
-| Lookup from `micro509/x509`      | Input                                          | Result  |
-| -------------------------------- | ---------------------------------------------- | ------- |
-| `generalNameTypeByTagNumber(2)`  | ASN.1 context number (`GeneralNameTagNumber`)  | `'dns'` |
-| `generalNameTypeByWireTag(0x82)` | Complete DER identifier (`GeneralNameWireTag`) | `'dns'` |
+For a DNS name, these two lookups in `micro509/x509` both return `'dns'`.
+
+- `generalNameTypeByTagNumber(2)` takes the ASN.1 context number
+  (`GeneralNameTagNumber`).
+- `generalNameTypeByWireTag(0x82)` takes the complete DER identifier
+  (`GeneralNameWireTag`).
 
 For the reverse direction, `GENERAL_NAME_TAGS.dns` gives
 `{ tagNumber: 2, wireTag: 0x82 }`. The collection and its entries are frozen.

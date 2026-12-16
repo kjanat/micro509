@@ -11,13 +11,28 @@ for differences from `jose` and [compact JWE](./jose-jwe.md) for encrypted state
 
 ## Map key operations
 
-| jose operation              | Existing micro509 operation                                                                                                                                |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `generateKeyPair('RS256')`  | [`generateKeyPair({ kind: 'rsa', scheme: 'pkcs1-v1_5', hash: 'SHA-256' })`](../api/fn/generateKeyPair)                                                     |
-| `exportJWK(key)`            | [`exportPublicJwk(publicKey)`](../api/fn/exportPublicJwk), [`exportPrivateJwk(privateKey)`](../api/fn/exportPrivateJwk), or the pair's convenience methods |
-| `importPKCS8(pem, 'RS256')` | [`importPkcs8Pem(pem, descriptor)`](../api/fn/importPkcs8Pem); [`importPrivateKeyPem`](../api/fn/importPrivateKeyPem) also dispatches PKCS#1/SEC1 labels   |
-| `importSPKI(pem, 'RS256')`  | [`importSpkiPem(pem, descriptor)`](../api/fn/importSpkiPem)                                                                                                |
-| Private/public PEM export   | [`exportPkcs8Pem`](../api/fn/exportPkcs8Pem), [`exportPkcs1Pem`](../api/fn/exportPkcs1Pem), [`exportSpkiPem`](../api/fn/exportSpkiPem)                     |
+| jose              | micro509                         |
+| ----------------- | -------------------------------- |
+| `generateKeyPair` | [Generate][generate]             |
+| `exportJWK`       | [Public][pub] or [private][priv] |
+| `importPKCS8`     | [PKCS#8][pkcs8]                  |
+| `importSPKI`      | [SPKI][spki]                     |
+
+[generate]: ../api/fn/generateKeyPair
+[pub]: ../api/fn/exportPublicJwk
+[priv]: ../api/fn/exportPrivateJwk
+[pkcs8]: ../api/fn/importPkcs8Pem
+[spki]: ../api/fn/importSpkiPem
+
+To replace `generateKeyPair('RS256')`, pass the RSA descriptor from the
+[signing example](#generate-export-import-and-sign-functionally) to
+`generateKeyPair`. Use the same descriptor with `importPkcs8Pem` and
+`importSpkiPem`. For PKCS#1, PKCS#8 or SEC1 input, [`importPrivateKeyPem`](../api/fn/importPrivateKeyPem)
+chooses the decoder from the PEM label.
+
+Export JWKs with `exportPublicJwk` and `exportPrivateJwk` or the pair's
+methods. For PEM, use [`exportPkcs8Pem`](../api/fn/exportPkcs8Pem),
+[`exportPkcs1Pem`](../api/fn/exportPkcs1Pem) or [`exportSpkiPem`](../api/fn/exportSpkiPem).
 
 RS256 means RSA, PKCS#1 v1.5 **signature** padding and SHA-256. JOSE requires at
 least 2048-bit RSA here. `rsaEncryption` PEM does not bind the scheme/hash;

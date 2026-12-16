@@ -26,15 +26,17 @@ database cache, see [application-owned JWKS caches](./jose-cache.md).
 
 ## Choose your verification inputs
 
-Supply these values from your application's configuration:
+Configure the expected issuer, audience and token type for each application.
+Choose the allowed signature algorithms and the issuer's trusted verification
+key, local JWKS or JWKS URL.
 
-| Input              | Example                                        | Purpose                                                     |
-| ------------------ | ---------------------------------------------- | ----------------------------------------------------------- |
-| Allowed algorithms | `['RS256']`                                    | Restricts the accepted signature algorithm.                 |
-| Issuer             | `https://issuer.example`                       | Identifies the issuer you expect.                           |
-| Audience           | `api://orders`                                 | Identifies the application the token is intended for.       |
-| Token type         | `'JWT'` or `'at+jwt'`                          | Selects the token profile accepted by this application.     |
-| Key source         | Public key, local JWKS, or configured JWKS URL | Supplies the key trusted to verify that issuer's signature. |
+| Input          | Example               |
+| -------------- | --------------------- |
+| Algorithm list | `['RS256']`           |
+| Issuer         | `https://id.test`     |
+| Audience       | `api://orders`        |
+| Token type     | `'JWT'` or `'at+jwt'` |
+| Key source     | Local JWKS            |
 
 The token's `alg`, `iss` and key-location headers do not choose these settings.
 Use the token profile specified by your issuer. Distinct token uses may need
@@ -159,13 +161,17 @@ For an HTTP API, obtain the token from the request's `Authorization: Bearer …`
 header. Your issuer and audience come from configuration. Reuse the resolver
 across requests so its key cache and refresh cooldown can work.
 
-| Situation                                 | Resolver behavior                                                                 |
-| ----------------------------------------- | --------------------------------------------------------------------------------- |
-| First verification                        | Fetches the JWKS when verification reaches key resolution.                        |
-| Another request within freshness lifetime | Uses the cached set.                                                              |
-| Unknown `kid`                             | Attempts a refresh if the cooldown permits it. Otherwise returns `key_not_found`. |
-| Expired cached set                        | Requires a refresh. If it cannot fetch a fresh set, returns `jwks_unavailable`.   |
-| Key rotation                              | A refresh replaces the set. Publish a new key with a new `kid`.                   |
+| Event         | Resolver action    |
+| ------------- | ------------------ |
+| First lookup  | Fetch keys         |
+| Fresh cache   | Reuse keys         |
+| Unknown `kid` | Refresh if allowed |
+| Expired cache | Require fresh keys |
+| Rotation      | Replace on refresh |
+
+During cooldown, an unknown `kid` returns `key_not_found`. If an expired
+set cannot be refreshed, the resolver returns `jwks_unavailable`. Publish
+each new key with a fresh `kid`.
 
 The default fetch deadline is 5 seconds, response limit is 64 KiB, key limit is
 32, and refresh cooldown is 30 seconds. The cooldown suppresses new fetches,
@@ -209,13 +215,17 @@ pretty-printing increase the response size.
 At publication time, measure the exact response with
 `new TextEncoder().encode(text).byteLength`. Choose a fixed budget with room
 for rotation. For the compact example, 70,000 bytes would cover the overlap.
-Apply that budget to the API you use.
 
-| Input                  | Setting                                                           |
-| ---------------------- | ----------------------------------------------------------------- |
-| Original text or bytes | `parseJwks(text, { maxBytes: 70_000 })`                           |
-| Already parsed object  | `validateJwks(value, { maxBytes: 70_000 })` measures compact JSON |
-| Issuer endpoint        | `createRemoteJwksKeyResolver({ url, maxResponseBytes: 70_000 })`  |
+Use `{ maxBytes: 70_000 }` with either local API. The remote resolver
+takes `{ url, maxResponseBytes: 70_000 }`.
+
+| API                       | Bytes counted  |
+| ------------------------- | -------------- |
+| `parseJwks`               | Original input |
+| `validateJwks`            | Compact JSON   |
+| [Remote resolver][remote] | HTTP body      |
+
+[remote]: ../api/fn/createRemoteJwksKeyResolver
 
 The local APIs return `limit_exceeded` above the byte limit. A remote resolver
 returns `jwks_malformed` with the configured cap in `details.maxResponseBytes`
@@ -251,19 +261,21 @@ import against a fresh set needs no fetch and leaves the refresh cooldown in pla
 
 ## Handle rejected tokens
 
-When `verifyJwt` returns `ok: false`, branch on `result.code`. A token
-rejection and a key source failure need different responses.
+When `verifyJwt` returns `ok: false`, branch on `result.code`. Reject a token
+that fails its checks. If the key source or provider fails, the token
+remains unverified.
 
-| Codes                                                           | Application response                                                                                      |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `expired`, `not_yet_valid`, `issued_in_future`, `token_too_old` | Reject the token under the configured time policy.                                                        |
-| `issuer_mismatch`, `audience_mismatch`, `token_type_mismatch`   | Reject a token for a different issuer, application or token profile.                                      |
-| `invalid_signature`, malformed-token codes                      | Reject the token.                                                                                         |
-| `key_not_found`, `key_unsuitable`, `ambiguous_key`              | Check the issuer's key publication and your key-selection configuration.                                  |
-| `key_resolution_failed`                                         | The resolver failed or WebCrypto could not complete the selected key import. Check provider availability. |
-| `unsupported_algorithm`                                         | Check the runtime's native support for the requested operation.                                           |
-| `jwks_unavailable`, `jwks_malformed`, `aborted`                 | Handle the key-source failure or cancellation. Verification has not succeeded.                            |
-| `invalid_options`                                               | Fix your application's verification settings.                                                             |
+| Failure               | Response       |
+| --------------------- | -------------- |
+| Timing[^timing]       | Reject token   |
+| Profile[^profile]     | Reject token   |
+| Token data[^token]    | Reject token   |
+| Selection[^selection] | Check `kid`    |
+| Resolver[^resolver]   | Check provider |
+| Algorithm[^algorithm] | Check support  |
+| Key set[^jwks]        | Check source   |
+| Cancellation[^cancel] | Stop waiting   |
+| Settings[^options]    | Fix options    |
 
 Parsing limits, algorithm admission and the `typ` policy apply first. A wrong
 ML-DSA or ECDSA signature length then yields `invalid_signature` before key
@@ -271,7 +283,7 @@ resolution, even for a missing or unsuitable key. This avoids a remote fetch
 and preserves the refresh cooldown. RSA signature length depends on the
 modulus, so RSA key resolution and suitability checks still come first.
 
-Use [JOSE error codes](../reference/errors.md#joseerrorcode) for the complete list.
+See [JWT verification errors](../reference/errors.md#verifyjwterrorcode) for the full list.
 Signing and resolver construction throw a `ResultError` for invalid configuration.
 
 ## Adjust claims policy
@@ -279,14 +291,23 @@ Signing and resolver construction throw a `ResultError` for invalid configuratio
 `exp` is required by default. Present `exp`, `nbf` and `iat` values must be JSON
 numbers. Expiry is reached when the verification time is at or after `exp`.
 
-| Option in `claims`      | Default and use                                                                              |
-| ----------------------- | -------------------------------------------------------------------------------------------- |
-| `issuer`, `audience`    | Required. Accept a configured string or list of strings.                                     |
-| `requiredClaims`        | `['exp']`. Add claims your token profile requires. Supplying a list replaces this default.   |
-| `clockToleranceSeconds` | `0`. Accepts 0–600 seconds for time checks.                                                  |
-| `maxAgeSeconds`         | Omitted. When supplied, also requires `iat`.                                                 |
-| `futureIssuedAt`        | `'reject'`. Use `'allow'` only when your token profile permits it.                           |
-| `now`                   | Current time. Supply a function returning a valid `Date` for a controlled verification time. |
+| Claim option         | Default      |
+| -------------------- | ------------ |
+| `issuer`, `audience` | Required     |
+| `requiredClaims`     | `['exp']`    |
+| `maxAgeSeconds`      | Unset        |
+| `futureIssuedAt`     | `'reject'`   |
+| `now`                | System clock |
+
+Supply a string or list of strings for each issuer and audience check.
+A custom `requiredClaims` list replaces the default. Include `exp` to keep
+requiring an expiry.
+
+`clockToleranceSeconds` defaults to 0 and accepts 0 to 600 seconds.
+Setting `maxAgeSeconds` also
+requires `iat`. Use `futureIssuedAt: 'allow'` only if your profile permits
+future issue times. For a fixed clock, pass a function returning a valid
+`Date` as `now`.
 
 The API also exposes `{ unchecked: true }` for issuer, audience and token-type
 policies when an application deliberately delegates those checks. The examples
@@ -419,13 +440,17 @@ non-empty `algorithms` list. Adding library support does not expand an existing
 `['RS256']` policy. RSA keys are bound to their hash at generation/import; an
 RS256 key cannot be reused for RS384 by changing only the token option.
 
-| Algorithm | Key                     | Hash    | Signature encoding   |
-| --------- | ----------------------- | ------- | -------------------- |
-| RS256     | RSA, at least 2048 bits | SHA-256 | RSA signature octets |
-| RS384     | RSA, at least 2048 bits | SHA-384 | RSA signature octets |
-| RS512     | RSA, at least 2048 bits | SHA-512 | RSA signature octets |
-| ES256     | ECDSA P-256             | SHA-256 | 64-byte raw R \|\| S |
-| ES384     | ECDSA P-384             | SHA-384 | 96-byte raw R \|\| S |
+| `alg` | Key   | Hash    |
+| ----- | ----- | ------- |
+| RS256 | RSA   | SHA-256 |
+| RS384 | RSA   | SHA-384 |
+| RS512 | RSA   | SHA-512 |
+| ES256 | P-256 | SHA-256 |
+| ES384 | P-384 | SHA-384 |
+
+RSA keys must be at least 2048 bits. JWS stores the RSA signature
+bytes directly. ECDSA signatures contain raw `R || S`, 64 bytes for ES256 and
+96 bytes for ES384.
 
 These profiles follow [RFC 7518 §§3.3–3.4](https://www.rfc-editor.org/rfc/rfc7518.html#section-3.3).
 ECDSA JWS signatures never use ASN.1 DER or the generic verifier's encoding retry.
@@ -478,11 +503,13 @@ Generate or import the signing key with WebCrypto and pass its private
 with an empty context over the original JWS signing input
 ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964.html)).
 
-| Algorithm | Public key bytes | Signature bytes |
-| --------- | ---------------: | --------------: |
-| ML-DSA-44 |             1312 |            2420 |
-| ML-DSA-65 |             1952 |            3309 |
-| ML-DSA-87 |             2592 |            4627 |
+Both sizes are in bytes.
+
+| Variant   | Public key | Signature |
+| --------- | ---------: | --------: |
+| ML-DSA-44 |       1312 |      2420 |
+| ML-DSA-65 |       1952 |      3309 |
+| ML-DSA-87 |       2592 |      4627 |
 
 Check the [JWKS byte budget](#size-a-jwks-for-rotation) before rotation.
 Publish only the public JWK. It needs `kty: 'AKP'`, the exact `alg` and a
@@ -551,3 +578,31 @@ limits. Configure these bounds through [`JoseLimits`](../api/jose.md).
 Continue with the [JOSE API reference](../api/jose.md),
 [public-key import](./keys.md#import-and-export), or
 [certificate-chain verification](./verification.md) for X.509 trust validation.
+
+[^timing]: `expired`, `not_yet_valid`, `issued_in_future` and `token_too_old`
+    indicate a failure of the configured [time checks](#adjust-claims-policy).
+
+[^profile]: `issuer_mismatch`, `audience_mismatch` and `token_type_mismatch`
+    mean the token does not match your application's [expected profile](#choose-your-verification-inputs).
+
+[^token]: Reject `invalid_signature` and parsing failures such as
+    `malformed_token`, `invalid_encoding` and `invalid_json`.
+
+[^selection]: For `key_not_found`, `key_unsuitable` or `ambiguous_key`, check
+    the issuer's published keys, their identifiers and your selection policy.
+
+[^resolver]: `key_resolution_failed` can come from the resolver or from
+    WebCrypto failing to import the selected key. Check both.
+
+[^algorithm]: For `unsupported_algorithm`, check the resolver's supported
+    algorithms and the [runtime's native support](../reference/runtimes.md).
+    A token outside your allowlist instead gives `algorithm_not_allowed`.
+
+[^jwks]: For `jwks_unavailable`, check the endpoint and refresh cooldown.
+    For `jwks_malformed`, check the document and its [size limits](#size-a-jwks-for-rotation).
+
+[^cancel]: `aborted` means the caller cancelled key resolution. The token
+    remains unverified.
+
+[^options]: `invalid_options` means the application supplied unusable settings,
+    such as an empty algorithm list.

@@ -8,64 +8,116 @@ outline: [2, 3]
 This guide covers the algorithm, JWE, key-import and JWKS APIs that micro509
 0.18.0 added. Check the version you install against the
 [capability matrix](../reference/algorithms.md). The reusable independent corpus
-is generated with jose 5.10.0; the repository also retains its jose 6 interop
-suite. Keep an independent implementation in development dependencies during a
-migration, rather than replacing both fixture signer and verifier together.
+uses jose 5.10.0. The repository also tests interoperability with jose 6.
+Keep an independent signer or verifier in your development dependencies so
+that a shared mistake cannot pass both sides of a round trip.
 
 ## Check the cryptographic profile first
 
-| Operation                                     | Implemented profile                                                                                              |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Compact signed JWS/JWT, local and remote JWKS | RS256, RS384, RS512, ES256 (P-256), ES384 (P-384), [ML-DSA-44/65/87](./jose.md#use-ml-dsa) with native WebCrypto |
-| Compact encrypted JWE                         | RSA-OAEP-512 plus A256GCM, one recipient, all headers protected                                                  |
-| Outside this implementation                   | PS256, ES512, EdDSA, unsecured JWT acceptance, JSON JWS/JWE serialization, compression and critical extensions   |
+| Format   | Algorithms                              |
+| -------- | --------------------------------------- |
+| JWS, JWT | RS256, RS384, RS512                     |
+| JWS, JWT | ES256, ES384                            |
+| JWS, JWT | [ML-DSA-44/65/87](./jose.md#use-ml-dsa) |
+| JWE      | RSA-OAEP-512 with A256GCM               |
 
-RSA signing keys require the matching SHA-256/384/512 hash and at least 2048 bits;
-ECDSA keys require the exact curve and fixed-width raw signatures. JWE requires
-an RSA-OAEP/SHA-512 key and explicit `alg` **and** `enc` allowlists. The generic key
-and signature APIs support primitives beyond these JOSE profiles. Preserve your
-accepted-token contract explicitly; turning acceptance tests into rejection tests
-does not demonstrate equivalent behavior.
+Use compact serialization. For JWS and JWT, both local and remote JWKS work.
+RSA signing keys need at least 2048 bits and the [matching hash](./jose.md#choose-an-algorithm-and-matching-key).
+ES256 uses P-256 and ES384 uses P-384. Both use fixed-width raw signatures.
+ML-DSA requires native WebCrypto support.
+
+JWE supports one recipient with all headers protected. Use an RSA-OAEP key
+bound to SHA-512 and specify both `alg` and `enc` allowlists.
+
+Check your existing acceptance tests before migrating. These JOSE APIs
+exclude PS256, ES512, EdDSA, unsecured JWTs, JSON serialization, compression
+and critical extensions. The general-purpose key and signature APIs cover
+additional algorithms.
 
 ## Map operations, then choose policy
 
-| jose operation                                              | micro509 operation                                                       | Migration consequence                                                                                                                                                     |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `new SignJWT(...).sign(key)`                                | `signJwt({ privateKey, algorithm, header, claims })`                     | Functional input; set NumericDates explicitly. Default `typ` is `JWT`.                                                                                                    |
-| `jwtVerify(token, key, options)`                            | `verifyJwt(token, options)`                                              | Expected failures are Results; algorithm, type, issuer/audience and key source are explicit.                                                                              |
-| `decodeProtectedHeader` / `decodeJwt`                       | `parseCompactJws` / `decodeJwtUnverified`                                | Parse the complete bounded serialization; returned fields remain unauthenticated.                                                                                         |
-| `generateKeyPair`, `exportJWK`, `importPKCS8`, `importSPKI` | Existing [key/signing helpers](./jose-integration.md#map-key-operations) | Descriptors select RSA scheme/hash. Helpers take their own typed arguments.                                                                                               |
-| Private PEM format dispatch                                 | `importPrivateKeyPem`                                                    | One unencrypted PKCS#1/PKCS#8/SEC1 block; bundles/encrypted input are explicit failures. [Import diagnostics](./keys.md#handle-import-diagnostics) preserve stage/reason. |
-| `createLocalJWKSet`                                         | `parseJwks(raw)` then `createJwksKeyResolver`                            | Preserve original text/bytes and reuse the resolver for that trusted snapshot.                                                                                            |
-| Already parsed JWK object                                   | `validateJwks(unknown)`                                                  | Owns a bounded JSON-data snapshot; cannot recover duplicate members or invalid original UTF-8.                                                                            |
-| `createRemoteJWKSet`                                        | `createRemoteJwksKeyResolver`                                            | Opt-in HTTP lifecycle; use [application-owned cache composition](./jose-cache.md) only when you already own it.                                                           |
-| `CompactEncrypt` / `compactDecrypt`                         | `encryptCompactJwe` / `decryptCompactJwe`                                | Both return Results. See the [executable JWE recipe](./jose-jwe.md) for exact key/policy options.                                                                         |
-| `base64url.encode` / `decode`                               | `base64UrlEncode` / `base64UrlDecode`                                    | Byte conversion only; decoding returns `undefined` for noncanonical/invalid input.                                                                                        |
+| Task               | Migration notes                                         |
+| ------------------ | ------------------------------------------------------- |
+| Sign or verify     | [JWTs](#sign-and-verify)                                |
+| Read a header      | [Parsing](#read-a-token)                                |
+| Import or export   | [Key formats](./jose-integration.md#map-key-operations) |
+| Select a key       | [JWKS](#resolve-keys)                                   |
+| Encrypt or decrypt | [JWE](#encrypt-and-decrypt)                             |
+| Convert bytes      | [Base64url](#convert-bytes)                             |
 
-The public base64url decoder rejects padding, whitespace, invalid characters,
-impossible lengths and nonzero trailing bits. Empty input yields empty bytes.
-Encode/decode text explicitly with `TextEncoder`/`TextDecoder`; a successful byte
-conversion does not verify a token. [Run the codec example](./jose.md#encode-and-decode-base64url).
+### Sign and verify
 
-| Policy              | jose `jwtVerify`                         | micro509 `verifyJwt`                                                         |
-| ------------------- | ---------------------------------------- | ---------------------------------------------------------------------------- |
-| Expiration required | Not by default                           | Default `requiredClaims: ['exp']`; an explicit list replaces it.             |
-| Future `iat`        | Checked when `maxTokenAge` is configured | Rejected by default; `futureIssuedAt: 'allow'` is an explicit policy choice. |
-| Maximum age         | `maxTokenAge`, seconds/duration text     | `maxAgeSeconds`, positive seconds, requiring `iat`.                          |
-| Clock               | `currentDate: Date`                      | `claims.now: () => Date`                                                     |
-| Clock tolerance     | Seconds/duration text                    | `clockToleranceSeconds`, 0–600 seconds, default 0; applies to exp/nbf/iat.   |
-| Issuer/audience     | Optional checks                          | Explicit expectations or explicit `{ unchecked: true }`.                     |
-| Token type          | Optional `typ`                           | Explicit `tokenType`, including an explicit unchecked option.                |
+Replace `new SignJWT(...).sign(key)` with
+`signJwt({ privateKey, algorithm, header, claims })`. Set NumericDates
+explicitly. The default `typ` is `JWT`.
 
-Future-iat rejection is the library's default application policy, not a universal
-claim that every future timestamp is invalid. Choose the intended policy rather
-than silently inheriting another library's defaults.
+Replace `jwtVerify(token, key, options)` with `verifyJwt(token, options)`.
+Supply the algorithms, key source, token type, issuer and audience. Branch on
+[`result.ok`](./jose.md#handle-rejected-tokens) for verification failures.
+
+### Read a token
+
+Use `parseCompactJws` for `decodeProtectedHeader` and `decodeJwtUnverified`
+for `decodeJwt`. Each parses the complete token within configured size limits.
+Treat the fields as unauthenticated until verification succeeds.
+
+### Resolve keys
+
+For `generateKeyPair`, `exportJWK`, `importPKCS8` and `importSPKI`, see
+[key operations](./jose-integration.md#map-key-operations). The descriptor
+selects the RSA scheme and hash. `importPrivateKeyPem` accepts one
+unencrypted PKCS#1, PKCS#8 or SEC1 block. Bundles and encrypted inputs
+fail with [import diagnostics](./keys.md#handle-import-diagnostics).
+
+- For `createLocalJWKSet`, pass the original bytes or text to `parseJwks`.
+  Reuse `createJwksKeyResolver` for that trusted snapshot.
+- For an already parsed object, `validateJwks` takes a bounded snapshot.
+  Parsing has already lost any duplicate members or invalid UTF-8.
+- For `createRemoteJWKSet`, use `createRemoteJwksKeyResolver`. If your
+  application already manages HTTP refreshes, [reuse its cache](./jose-cache.md).
+
+### Encrypt and decrypt
+
+Replace `CompactEncrypt` and `compactDecrypt` with `encryptCompactJwe` and
+`decryptCompactJwe`. Both return Results. See the [JWE example](./jose-jwe.md)
+for key and policy options.
+
+### Convert bytes
+
+Replace `base64url.encode` and `base64url.decode` with `base64UrlEncode`
+and `base64UrlDecode`. The decoder returns `undefined` for padding, whitespace,
+invalid characters, impossible lengths or nonzero trailing bits. Empty input
+yields empty bytes. Use `TextEncoder` and `TextDecoder` for text. Decoding
+does not verify a token. [Run the codec example](./jose.md#encode-and-decode-base64url).
+
+### Compare verification policies
+
+| Claim | jose      | micro509        |
+| ----- | --------- | --------------- |
+| `exp` | Optional  | Required        |
+| `iat` | Age check | No future dates |
+| `iss` | Optional  | Explicit        |
+| `aud` | Optional  | Explicit        |
+| `typ` | Optional  | Explicit        |
+
+`jwtVerify` checks future `iat` values when you set `maxTokenAge`.
+`verifyJwt` rejects future issue times by default. In micro509 an
+explicit `requiredClaims` list replaces `['exp']`. Use `futureIssuedAt: 'allow'`
+if the token profile accepts future issue times. Set `tokenType` for the
+`typ` header. Where another layer checks issuer, audience or type, each
+policy accepts `{ unchecked: true }`.
+
+- Replace `maxTokenAge` with `maxAgeSeconds`. Convert duration strings to
+  positive seconds. A maximum age requires `iat`.
+- Replace `currentDate: date` with `claims.now: () => date`.
+- Convert clock tolerance to seconds. `clockToleranceSeconds` accepts 0 to
+  600 and defaults to 0 for `exp`, `nbf` and `iat`.
 
 ## Run the migration check here
 
-This LiveCode block verifies actual independently signed corpus tokens with a
-fixed clock. The displayed jose verdicts come from the corpus's expected results;
-[the consumer test](https://github.com/kjanat/micro509/blob/master/test/jose-migration-fixtures.test.ts)
+This example verifies independently signed tokens at a fixed time. It compares
+the result with the expected jose verdict for each token.
+[The consumer test](https://github.com/kjanat/micro509/blob/master/test/jose-migration-fixtures.test.ts)
 executes **both libraries**, including the reverse micro509-to-jose direction.
 The browser example itself needs only micro509 and the public fixture JSON.
 

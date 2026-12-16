@@ -6,15 +6,22 @@
 `verifyCertificateChain` builds a path to a trust anchor and validates it using
 the inputs below.
 
-| Input             | What to supply                                                                                                                              |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `leaf`            | The certificate you want to verify.                                                                                                         |
-| `intermediates`   | Available issuer certificates for path building. Missing issuers are not fetched automatically.                                             |
-| `roots`           | CA certificates your application trusts. micro509 does not load a system trust store. Advanced callers can also supply bare `trustAnchors`. |
-| `purpose`         | The intended use, such as `serverAuth`. Omit it to leave out this application-purpose check.                                                |
-| `serviceIdentity` | The DNS, IP, URI, or SRV identity you expect. Omit it to leave out identity matching.                                                       |
-| `at`              | The validation time. Defaults to the current time.                                                                                          |
-| `revocation`      | CRL/OCSP evidence and policy. Omit this option to skip revocation checking. Supplying it, even as `{}`, enables the check.                  |
+| Input             | Supply                |
+| ----------------- | --------------------- |
+| `leaf`            | Certificate to verify |
+| `intermediates`   | Issuer certificates   |
+| `roots`           | Trusted CAs           |
+| `purpose`         | Intended use          |
+| `serviceIdentity` | Expected identity     |
+| `at`              | Validation time       |
+| `revocation`      | Evidence and policy   |
+
+Supply the issuers and roots yourself. The verifier neither fetches missing
+issuers nor loads a system trust store. You can also supply bare `trustAnchors`.
+
+Time defaults to now. Set `purpose` for a use such as `serverAuth` and
+`serviceIdentity` for a DNS, IP, URI or SRV identity. Omitting either skips
+that check. Supplying `revocation`, even as `{}`, enables CRL and OCSP checks.
 
 A successful result contains the validated chain and parsed leaf. It reflects
 the purpose, identity, time, and revocation options you supplied. For certificates
@@ -415,15 +422,17 @@ inherits along the path, as [RFC 5280 §6.1.4 (e)][rfc5280-section-6.1.4] and
 [RFC 3279 §2.3.2][rfc3279-section-2.3.2] describe for DSA. It is absent when
 the path leaves none, and the verifier then refuses the signature.
 
-These APIs accept `signatureVerifiers`:
+Pass `signatureVerifiers` to the operation that checks the signature.
 
-| Signatures             | APIs                                                                                                                                              |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Certification path     | `verifyCertificateChain`, `buildCandidatePath`, `validateCandidatePath`, `validateFor*` profiles                                                  |
-| CRL                    | `verifyCertificateRevocationListSignature`, `validateCertificateRevocationList`, `checkCertificateRevocationAgainstCrl`                           |
-| OCSP response          | `verifyOcspResponseSignature`, `validateOcspResponse`                                                                                             |
-| Revocation for a chain | `checkChainRevocation`, `checkCertificateRevocation`, and the `revocation` option of `verifyCertificateChain`, which reuses the chain's verifiers |
-| CSR, CMS, detached     | `verifyCertificateSigningRequest`, `verifyPkcs7SignedData`, `verifySignature`                                                                     |
+- **Paths** use `verifyCertificateChain`, `buildCandidatePath`,
+  `validateCandidatePath` or a `validateFor*` profile.
+- **CRLs** use `verifyCertificateRevocationListSignature`,
+  `validateCertificateRevocationList` or `checkCertificateRevocationAgainstCrl`.
+- **OCSP** uses `verifyOcspResponseSignature` or `validateOcspResponse`.
+- **Revocation** uses `checkChainRevocation` or `checkCertificateRevocation`.
+  The `revocation` option of `verifyCertificateChain` reuses the chain's verifiers.
+- **CSRs, CMS and detached signatures** use `verifyCertificateSigningRequest`,
+  `verifyPkcs7SignedData` and `verifySignature` respectively.
 
 ## Advanced validation policy
 
@@ -456,43 +465,59 @@ in `switch` statements over codes. Renaming or removing a code is a
 breaking change and only happens in a major release.
 :::
 
-Every failure mode in the `VerifyErrorCode` type (the runtime list is exported
-as `VERIFY_ERROR_CODES`; this table is checked against it by a repo test).
-Every other error-code union in the library is tabled in the
-[error-code reference](../reference/errors.md), under the same enforcement:
+`VERIFY_ERROR_CODES` lists the values of `VerifyErrorCode` at runtime.
+See the [error reference](../reference/errors.md) for other operations.
 
-| Code                                         | Meaning                                        |
-| -------------------------------------------- | ---------------------------------------------- |
-| `no_trusted_root`                            | No trust anchor matched the chain              |
-| `issuer_not_found`                           | Could not find issuer for a certificate        |
-| `signature_invalid`                          | Cryptographic signature check failed           |
-| `certificate_expired`                        | Certificate outside validity window            |
-| `ca_required`                                | Non-CA certificate used as issuer              |
-| `key_cert_sign_required`                     | Issuer missing `keyCertSign` key usage         |
-| `path_length_exceeded`                       | Chain exceeds `pathLenConstraint`              |
-| `path_building_limit_exceeded`               | Path building exceeded bounded work limits     |
-| `authority_key_identifier_mismatch`          | AKI/SKI cross-check failed                     |
-| `extended_key_usage_invalid`                 | EKU doesn't match requested purpose            |
-| `subject_alt_name_mismatch`                  | SAN doesn't match service identity             |
-| `common_name_fallback_suppressed`            | CN match suppressed by presented identifiers   |
-| `self_signed_leaf_not_allowed`               | Self-signed leaf without explicit opt-in       |
-| `unrecognized_critical_extension`            | Unknown critical extension                     |
-| `no_rev_avail_conflict`                      | noRevAvail with cA or a revocation pointer     |
-| `display_text_oversized`                     | Notice text over 200 chars, opt-in rejection   |
-| `intermediate_eku_constraint`                | Intermediate has restrictive EKU               |
-| `explicit_policy_required`                   | Policy required but not satisfied              |
-| `initial_policy_set_not_satisfied`           | Initial policy set not met                     |
-| `unsupported_initial_name_constraints`       | Initial name constraints use unsupported forms |
-| `unsupported_name_constraints`               | Unsupported name constraint form               |
-| `name_constraints_violated`                  | Name constraints check failed                  |
-| `unsupported_signature_algorithm_parameters` | Unknown signature algorithm                    |
-| `ec_domain_parameters_missing`               | EC public key without a named curve            |
-| `certificate_revoked`                        | Revocation evidence confirms revocation        |
-| `public_key_distrusted`                      | Certificate or anchor public key is distrusted |
-| `revocation_indeterminate`                   | Revocation unknown under hard-fail policy      |
-| `malformed`                                  | Certificate input does not decode              |
-| `unsupported`                                | Certificate input micro509 does not decode     |
-| `limit_exceeded`                             | Certificate input exceeds a decoding limit     |
+### Input and decoding
+
+- `malformed` — Certificate input does not decode.
+- `unsupported` — The certificate uses an unsupported encoding.
+- `limit_exceeded` — Certificate input exceeds a decoding limit.
+
+### Trust and path building
+
+- `no_trusted_root` — No trust anchor matched the chain.
+- `issuer_not_found` — Could not find issuer for a certificate.
+- `certificate_expired` — Certificate outside validity window.
+- `path_building_limit_exceeded` — Path building exceeded bounded work limits.
+- `self_signed_leaf_not_allowed` — Self-signed leaf without explicit opt-in.
+- `public_key_distrusted` — Certificate or anchor public key is distrusted.
+
+### Signatures and issuers
+
+- `signature_invalid` — Cryptographic signature check failed.
+- `ca_required` — Non-CA certificate used as issuer.
+- `key_cert_sign_required` — Issuer missing `keyCertSign` key usage.
+- `path_length_exceeded` — Chain exceeds `pathLenConstraint`.
+- `authority_key_identifier_mismatch` — AKI/SKI cross-check failed.
+- `unsupported_signature_algorithm_parameters` — Unsupported signature algorithm or parameters.
+- `ec_domain_parameters_missing` — EC public key without a named curve.
+
+### Service identity and key usage
+
+- `extended_key_usage_invalid` — EKU doesn't match requested purpose.
+- `subject_alt_name_mismatch` — SAN doesn't match service identity.
+- `common_name_fallback_suppressed` — CN match suppressed by presented identifiers.
+- `intermediate_eku_constraint` — Intermediate has restrictive EKU.
+
+### Extensions and policies
+
+- `unrecognized_critical_extension` — Unknown critical extension.
+- `no_rev_avail_conflict` — noRevAvail with cA or a revocation pointer.
+- `display_text_oversized` — The policy rejects notice text over 200 characters.
+- `explicit_policy_required` — Policy required but not satisfied.
+- `initial_policy_set_not_satisfied` — Initial policy set not met.
+
+### Name constraints
+
+- `unsupported_initial_name_constraints` — Initial name constraints use unsupported forms.
+- `unsupported_name_constraints` — Unsupported name constraint form.
+- `name_constraints_violated` — Name constraints check failed.
+
+### Revocation
+
+- `certificate_revoked` — Revocation evidence confirms revocation.
+- `revocation_indeterminate` — Revocation unknown under hard-fail policy.
 
 ## CSR verification
 

@@ -98,7 +98,7 @@ console.log(openSsh);
 
 The imported private key has `sign` usage and its public key has `verify` usage.
 Both are extractable. Use the [Keys guide](./keys.md#import-and-export) for
-PKCS#8, SPKI and JWK conversions, or [encrypted PKCS#8](./keys.md#encrypted-pkcs8)
+PKCS#8, SPKI and JWK conversions, or [encrypted PKCS#8](./keys.md#encrypted-pkcs-8)
 to produce a password-protected private-key container.
 
 OpenSSH private exports include random check integers. Two exported files can
@@ -139,17 +139,22 @@ Branch on `result.error.code` when accepting uploaded or pasted keys.
 `SSH_ERROR_CODES` from `micro509/ssh` is the frozen list of all import
 failures. The throwing variants expose the same codes on `ResultError`.
 
-| Code                | Meaning and response                                                                                             |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `provider_failure`  | WebCrypto failed during import, pair verification or fingerprinting. Check the provider before retrying.         |
-| `backend_rejected`  | The runtime declined the import without identifying a cause. The key relationship remains unknown.               |
-| `key_unsuitable`    | The key cannot perform the requested operation. Check usages and RSA capacity.                                   |
-| `key_type_mismatch` | The imported handles have incompatible algorithms or parameters.                                                 |
-| `malformed`         | The file or key encoding is invalid. Ask for the complete, original key file.                                    |
-| `unsupported`       | The key type, encryption or container is outside the accepted formats, or an RSA key is below your minimum size. |
-| `key_mismatch`      | A private file's embedded public and private keys disagree. Reject it.                                           |
-| `limit_exceeded`    | The file or key exceeds the size limits below.                                                                   |
-| `invalid_options`   | Fix the import options supplied by your application.                                                             |
+| Code                | Check               |
+| ------------------- | ------------------- |
+| `provider_failure`  | WebCrypto           |
+| `backend_rejected`  | Import details      |
+| `key_unsuitable`    | Usages and capacity |
+| `key_type_mismatch` | Key algorithms      |
+| `malformed`         | File encoding       |
+| `unsupported`       | Format and key size |
+| `key_mismatch`      | Key pair            |
+| `limit_exceeded`    | Input size          |
+| `invalid_options`   | Import settings     |
+
+A provider failure can occur during import, pair verification or
+fingerprinting. A rejected import without a clear cause leaves the key
+relationship unknown. Only `key_mismatch` establishes that the embedded
+public and private keys disagree.
 
 The complete result and error types are in the [SSH API reference](../api/ssh.md).
 
@@ -164,15 +169,20 @@ Encrypted OpenSSH files, SSH certificates, `authorized_keys` options, `sk-*`
 keys and DSA are unsupported. This module converts key material. SSH connections
 and protocol authentication belong to an SSH client.
 
-| Import option              | Default               | When to change it                                                                    |
-| -------------------------- | --------------------- | ------------------------------------------------------------------------------------ |
-| `minRsaModulusBits`        | `2048`                | Your application's RSA key-size policy differs.                                      |
-| `acceptCompressedEcPoints` | `false`               | You need to read compressed ECDSA points permitted by RFC 5656.                      |
-| `rsa.scheme` / `rsa.hash`  | PKCS#1 v1.5 / SHA-256 | The imported RSA `CryptoKey` will be used with a different signature scheme or hash. |
+| Setting              | Default     |
+| -------------------- | ----------- |
+| Minimum RSA size     | 2048 bits   |
+| Compressed EC points | Rejected    |
+| RSA scheme           | PKCS#1 v1.5 |
+| RSA hash             | SHA-256     |
+
+Use `minRsaModulusBits` to set a different minimum. To read compressed
+ECDSA points permitted by RFC 5656, set `acceptCompressedEcPoints` to
+`true`. Select the signature scheme and digest with `rsa.scheme` and
+`rsa.hash`.
 
 The `ssh-rsa` label describes a key encoding. It does not select SHA-1 signatures.
-RSA-SHA2 signature algorithms also use that encoding. The `rsa` import options
-select the WebCrypto signature parameters.
+RSA-SHA2 signature algorithms also use that encoding.
 
 Public lines are limited to 16 KiB, private files to 32 KiB, and RSA moduli to
 16384 bits. Comments allow at most 8192 UTF-8 bytes and must be well-formed

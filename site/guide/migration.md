@@ -131,18 +131,20 @@ CRL maximum age does, in `validateCertificateRevocationList`,
 
 ### Expect `malformed` for input that does not decode
 
-Input that does not decode now fails with `malformed`:
+These operations now return `malformed` when input fails to decode.
+Check for the old codes below if you branch on errors.
 
-| API                                                                             | Previous code                              |
-| ------------------------------------------------------------------------------- | ------------------------------------------ |
-| `buildCandidatePath`, `verifyCertificateChain`                                  | `issuer_not_found`                         |
-| `validateCandidatePath`, `verifyCertificateSigningRequest`                      | `signature_invalid`                        |
-| `checkExtendedKeyUsage`                                                         | `leaf_eku_missing`                         |
-| `verifyCertificateRevocationListSignature`, `validateCertificateRevocationList` | `signature_invalid`                        |
-| `checkCertificateRevocationAgainstCrl`                                          | `non_applicable`                           |
-| `checkCertificateRevocation`                                                    | `revocation_status_indeterminate`          |
-| `verifyOcspResponseSignature`, `validateOcspResponse`                           | `signature_invalid`, or `request_mismatch` |
-| `matchServiceIdentity`, the `serviceIdentity` check of `verifyCertificateChain` | `subject_alt_name_mismatch`                |
+- `issuer_not_found` in `buildCandidatePath` and `verifyCertificateChain`.
+- `signature_invalid` in `validateCandidatePath`,
+  `verifyCertificateSigningRequest`, `verifyCertificateRevocationListSignature`
+  and `validateCertificateRevocationList`.
+- `signature_invalid` or `request_mismatch` in `verifyOcspResponseSignature`
+  and `validateOcspResponse`.
+- `leaf_eku_missing` in `checkExtendedKeyUsage`.
+- `non_applicable` in `checkCertificateRevocationAgainstCrl`.
+- `revocation_status_indeterminate` in `checkCertificateRevocation`.
+- `subject_alt_name_mismatch` in `matchServiceIdentity` and the
+  `serviceIdentity` check in `verifyCertificateChain`.
 
 ### Expect a revoked CA under a bare trust anchor to be checked
 
@@ -313,16 +315,8 @@ validated path.
 ### Set an age policy for CRLs without `nextUpdate`
 
 A received complete CRL without `nextUpdate` now fails with `stale_crl` unless
-you supply a maximum age for its `thisUpdate`. Choose the age according to
-your revocation policy, using the option for the API you call:
-
-| API                                                                         | Option                           |
-| --------------------------------------------------------------------------- | -------------------------------- |
-| `validateCertificateRevocationList`, `checkCertificateRevocationAgainstCrl` | `maxAgeMs`                       |
-| `checkCertificateRevocation`                                                | `crlMaxAgeMs`                    |
-| `checkChainRevocation`                                                      | `policy.crlMaxAgeMs`             |
-| `verifyCertificateChain`                                                    | `revocation.policy.crlMaxAgeMs`  |
-| `validateOcspResponse` when checking a delegated responder's CRL            | `responderRevocationCrlMaxAgeMs` |
+you supply a maximum age for its `thisUpdate`. Choose the [age option for the API you call](./revocation.md#limit-crl-age)
+according to your revocation policy.
 
 For example, `24 * 60 * 60 * 1000` bounds the age to one day. An expired
 `nextUpdate` still fails even when an age bound is supplied. Delta CRLs must

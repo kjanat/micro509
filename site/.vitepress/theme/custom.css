@@ -31,3 +31,10 @@
 .VPSocialLink[aria-label='JSR']:focus-visible svg {
 	filter: none;
 }
+
+@media (max-width: 639px) {
+	.vp-doc th,
+	.vp-doc td {
+		padding: 6px 8px;
+	}
+}

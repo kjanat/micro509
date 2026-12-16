@@ -232,23 +232,31 @@ memory or too many passes returns `limit_exceeded` before derivation starts.
 Limits apply per call. Four simultaneous 64 MiB derivations can use about
 256 MiB for Argon2 alone. Set a separate concurrency limit for your application.
 
-| Result code          | What to do                                                                                                         |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `invalid_parameters` | Check input types, integer ranges and parameter relationships. Memory must be at least eight times the lane count. |
-| `limit_exceeded`     | Reject the record or explicitly approve a higher resource budget.                                                  |
-| `unsupported`        | Check the runtime, variant and version, or choose a backend that implements them.                                  |
-| `derivation_failed`  | Report a derivation failure. Backend exception text is omitted from the result.                                    |
+| Failure              | Check               |
+| -------------------- | ------------------- |
+| `invalid_parameters` | Types and ranges    |
+| `limit_exceeded`     | Resource budget     |
+| `unsupported`        | Variant and version |
+| `derivation_failed`  | Backend             |
+
+Memory in KiB must be at least eight times the lane count. Reject requests
+above budget unless you explicitly approve a higher limit. For unsupported
+parameters, check which backend implements the requested version and
+variant. Derivation failures omit the backend's exception text.
 
 ## Open an existing format
 
 Use the password preprocessing and KDF parameters recorded by the file format.
 Changing either derives a different key.
 
-| Format                  | Inputs to prepare                                                                                                                                                                                            |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Bitwarden / Vaultwarden | Apply the format's account-identifier normalization and SHA-256 salt preprocessing. Convert its memory setting from MiB to KiB.                                                                              |
-| KDBX                    | Supply the precomputed composite key as `password`, the recorded salt and Argon2 version, and convert its memory value from bytes to KiB. Both recorded versions are supported.                              |
-| PKCS#8 / PFX            | Use the existing [encrypted-key](./keys.md#encrypted-pkcs8) and [PKCS](./pkcs.md) APIs for their container-specific KDFs and encryption. `deriveArgon2` does not add an Argon2 encoding to those containers. |
+- **Bitwarden and Vaultwarden** require account-identifier normalization
+  and SHA-256 salt preprocessing. Convert memory from MiB to KiB.
+- **KDBX** uses the precomputed composite key as `password`. Supply the
+  recorded salt and Argon2 version. Convert memory from bytes to KiB.
+  Both recorded versions are supported.
+- **PKCS#8 and PFX** use their own KDF and encryption formats. Use the
+  [encrypted-key](./keys.md#encrypted-pkcs-8) and [PKCS](./pkcs.md) APIs.
+  `deriveArgon2` does not add an Argon2 encoding to these containers.
 
 For format vectors and preprocessing examples, see the
 [Argon2 implementation notes](https://github.com/kjanat/micro509/blob/master/docs/ARGON2.md).

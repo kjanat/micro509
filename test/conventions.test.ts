@@ -135,12 +135,12 @@ describe('repo conventions (AGENTS.md / CONTRIBUTING.md)', () => {
 		expect(offenders).toEqual([]);
 	});
 
-	it('site error-code table matches VERIFY_ERROR_CODES exactly', async () => {
+	it('verification guide documents every VERIFY_ERROR_CODES value exactly once', async () => {
 		const guide = await Bun.file(`${projectRoot}/site/guide/verification.md`).text();
 		const section = guide.split('## Error codes\n')[1]?.split('\n## ')[0];
 		expect(section).toBeDefined();
-		// Read only error-code rows, not input tables elsewhere in the guide.
-		const documented = [...(section ?? '').matchAll(/^\| `([a-z0-9_]+)`/gm)].map((m) => m[1]);
+		// Each entry starts with its code. Descriptions can mention other codes.
+		const documented = [...(section ?? '').matchAll(/^- `([a-z0-9_]+)` — .+/gm)].map((m) => m[1]);
 		expect([...documented].sort()).toEqual([...VERIFY_ERROR_CODES].sort());
 	});
 });

@@ -18,10 +18,13 @@ to each worker. JSON serialization loses the key material.
 
 ## Keep two cache layers
 
-| Layer                    | Contents and lifetime                                                                                                 |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| Application shared cache | Original JWKS text/bytes plus authoritative expiry; your existing service refreshes it from a configured source.      |
-| Process/worker isolate   | Validated set, resolver and its imported CryptoKeys for the current source snapshot. Reused within this isolate only. |
+| Cache      | Contents              |
+| ---------- | --------------------- |
+| Shared     | JWKS bytes and expiry |
+| Per worker | Resolver and keys     |
+
+Your existing service refreshes the shared entry from its configured source.
+Each worker validates the current snapshot and keeps its imported keys locally.
 
 The local resolver shares pending imports and reuses successful imports until
 you replace it. A failed import can be retried on the next matching request.

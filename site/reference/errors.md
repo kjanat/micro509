@@ -191,8 +191,8 @@ an alternate that the policy would exclude. No partial results are returned. See
 
 ### VerifyErrorCode
 
-Meanings are tabled in the [verification guide](../guide/verification.md#error-codes);
-both tables are enforced against `VERIFY_ERROR_CODES` by tests.
+The [verification guide](../guide/verification.md#error-codes) groups these
+codes by the check that failed.
 
 `authority_key_identifier_mismatch`, `ca_required`, `certificate_expired`,
 `certificate_revoked`, `common_name_fallback_suppressed`,
