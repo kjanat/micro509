@@ -24,7 +24,7 @@
         "deno": "catalog:deno",
         "importmapify": "catalog:deno",
         "jose": "^6.2.17",
-        "playwright": "^1.65.1",
+        "playwright": "1.66.0",
         "publint": "catalog:build",
         "runner-run": "catalog:",
         "tombi": "catalog:",
