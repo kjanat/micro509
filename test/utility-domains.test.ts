@@ -59,9 +59,9 @@ describe('utility domains', () => {
 			expect(plainPem).toBe(originalPem);
 		});
 
-		it('excludes internal helpers from the domain surface', () => {
+		it('exposes wrapKeyPair and keeps getCrypto internal', () => {
 			expect('getCrypto' in keys).toBe(false);
-			expect('wrapKeyPair' in keys).toBe(false);
+			expect(keys.wrapKeyPair).toBeFunction();
 		});
 	});
 
