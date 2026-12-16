@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { Out } from 'dreamcli';
-import { arg, CLIError, cli, command, isMainModule } from 'dreamcli';
+import type { Out } from '@kjanat/dreamcli';
+import { arg, CLIError, cli, command, isMainModule } from '@kjanat/dreamcli';
 import { repositoryRoot } from './spec/corpus.ts';
 import { reportFetched } from './spec/fetch-result.ts';
 import { ITU_ITEM } from './spec/itu-source.ts';

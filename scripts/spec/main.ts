@@ -1,4 +1,4 @@
-import { arg, CLIError, cli, command, flag, isMainModule } from 'dreamcli';
+import { arg, CLIError, cli, command, flag, isMainModule } from '@kjanat/dreamcli';
 import { fetchCommand } from '../fetch-spec.bun.ts';
 import { discover, findHeading, loadDocument, resolveReference, sectionLines } from './corpus.ts';
 import { readWindow } from './read-window.ts';

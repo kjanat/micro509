@@ -1,6 +1,6 @@
 import path from 'node:path';
-import type { Out } from 'dreamcli';
-import { CLIError } from 'dreamcli';
+import type { Out } from '@kjanat/dreamcli';
+import { CLIError } from '@kjanat/dreamcli';
 import { discover, repositoryRoot } from './corpus.ts';
 import type { SourceDiagnostic } from './source-quality.ts';
 

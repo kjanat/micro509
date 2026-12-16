@@ -1,4 +1,4 @@
-import type { Out } from 'dreamcli';
+import type { Out } from '@kjanat/dreamcli';
 import { rfcRelations } from './corpus.ts';
 import type { readWindow } from './read-window.ts';
 import type { SearchHit, SearchResult } from './search.ts';

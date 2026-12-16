@@ -1,6 +1,6 @@
 import path from 'node:path';
-import type { Out } from 'dreamcli';
-import { arg, CLIError, command, flag } from 'dreamcli';
+import type { Out } from '@kjanat/dreamcli';
+import { arg, CLIError, command, flag } from '@kjanat/dreamcli';
 import { censusLines } from './census-data.ts';
 import { discover, enclosingHeading, loadDocument, repositoryRoot } from './corpus.ts';
 import type { ResourceOptions, ResourceProvenance } from './resource.ts';
