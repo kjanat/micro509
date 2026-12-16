@@ -1,33 +1,22 @@
 # Independent JWT migration fixtures
 
-The corpus is [site/assets/fixtures/jose-migration.json](../../site/assets/fixtures/jose-migration.json).
-The runnable consumer recipe is [test/jose-migration-fixtures.test.ts](../../test/jose-migration-fixtures.test.ts).
+Run the same 21 cases through micro509 and `jose` 6, then use `jose` to
+verify a token signed by micro509. The [fixtures](../../site/assets/fixtures/jose-migration.json)
+include the public keys, expected results and a fixed clock of
+`1900000000` seconds since the Unix epoch.
 
-It contains 21 synthetic cases, public verification keys, expected verdicts and
-claims, a fixed verification clock (`1900000000` seconds), generation provenance
-and a token signed by micro509 for verification with `jose`. A second
-key signs the wrong-key case so it tests signature verification independently
-of issuer validation.
+## Run the comparison in your application
 
-Most tokens are signed with jose 5.10.0. Deliberate duplicate/padded header cases
-are signed over their exact bytes with WebCrypto rather than placeholder
-signatures; the generator records this provenance. The PS256 rejection case has
-a real signature, which a separate test verifies with PS256 enabled. The
-unsecured `none` case is deliberate. Both libraries can use the same platform
-crypto provider: these fixtures establish independent JOSE serialization,
-parsing, claim policy and integration behavior, not provider diversity.
+1. Install `jose` 6 as a development dependency with `bun add -d jose@6`.
+2. Copy the fixtures and [consumer test](../../test/jose-migration-fixtures.test.ts)
+   into the same test directory. Change `#micro509/*` imports to `micro509/*`
+   and the JSON import to `./jose-migration.json`.
+3. Run `bun test path/to/jose-migration-fixtures.test.ts`.
+4. To check middleware, replace the micro509 verification call with your
+   application's verification function. Keep the independent verifier,
+   fixture tokens and clock unchanged.
 
-To use this in a consumer suite:
-
-1. Keep micro509 in production dependencies and add the independent oracle in
-   development dependencies: `bun add -d 'jose-v5@npm:jose@5.10.0'`.
-2. Copy the JSON corpus and test into your test directory. Change `#micro509/*`
-   imports to `micro509/*`, and change the JSON import to `./jose-migration.json`.
-3. Replace the call to `verifyJwt` with your integration boundary when testing
-   middleware, retaining the independent fixture tokens and fixed clock.
-4. Run `bun test path/to/jose-migration-fixtures.test.ts`. Retain both directions;
-   switching both the fixture signer and verifier to micro509 removes the
-   independent comparison.
+## What the cases cover
 
 Cases cover Unicode, tampered payload/signature, a genuinely different signing
 key, unknown issuer, audience mismatch, missing/expired claims, exact expiry and
@@ -43,7 +32,17 @@ alignment test demonstrates the explicit opt-outs in micro509 and the matching
 `requiredClaims`/`maxTokenAge` checks in jose. Keep the recorded verdicts for
 both libraries so a change in either default is visible on the next run.
 
-Regenerate in the repository with:
+## Regenerate the fixtures in the micro509 repository
+
+The original signer is `jose` 5.10.0. Keeping those tokens lets the same
+test check compatibility with earlier issuers. You only need `jose` 6
+to run the comparison against the committed fixtures.
+
+The generator uses WebCrypto to sign duplicate and padded headers over
+their exact bytes. A separate key signs the wrong-key case. The test
+checks the PS256 signature separately with PS256 enabled to explain
+its rejection under the RS256-only policy. The `none` case is deliberately unsigned.
+Both implementations can use the same WebCrypto provider.
 
 ```sh
 bun install --frozen-lockfile

@@ -5,12 +5,10 @@ outline: [2, 3]
 
 # Migrate from jose
 
-This guide covers the algorithm, JWE, key-import and JWKS APIs that micro509
-0.18.0 added. Check the version you install against the
-[capability matrix](../reference/algorithms.md). The reusable independent corpus
-uses jose 5.10.0. The repository also tests interoperability with jose 6.
-Keep an independent signer or verifier in your development dependencies so
-that a shared mistake cannot pass both sides of a round trip.
+To migrate from `jose` 6, first compare the [algorithms](../reference/algorithms.md)
+and claim checks your application uses. Run the same tokens through both
+verifiers before switching. Keep `jose` in your development dependencies
+to check tokens that micro509 signs.
 
 ## Check the cryptographic profile first
 
@@ -115,11 +113,10 @@ policy accepts `{ unchecked: true }`.
 
 ## Run the migration check here
 
-This example verifies independently signed tokens at a fixed time. It compares
-the result with the expected jose verdict for each token.
-[The consumer test](https://github.com/kjanat/micro509/blob/master/test/jose-migration-fixtures.test.ts)
-executes **both libraries**, including the reverse micro509-to-jose direction.
-The browser example itself needs only micro509 and the public fixture JSON.
+The browser runs micro509 at a fixed time and shows the expected `jose` 6
+verdict beside each result. The [consumer test](https://github.com/kjanat/micro509/blob/master/test/jose-migration-fixtures.test.ts)
+runs both verifiers on the same 21 cases. It also checks that `jose` 6
+accepts a token signed by micro509.
 
 <LiveCode data-output="deterministic">
 
