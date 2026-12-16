@@ -1,8 +1,11 @@
 import { describe, expect, expectTypeOf, it } from 'bun:test';
+import { linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { OIDS as internalOids } from '#micro509/internal/asn1/oids';
 import type { KnownOid, OidName } from '#micro509/oids';
 import * as registry from '#micro509/oids';
-import { registrySource } from '../scripts/oid-registry.ts';
+import { registrySource, syncOidRegistry } from '../scripts/oid-registry.ts';
 
 const { OIDS } = registry;
 
@@ -28,5 +31,27 @@ describe('micro509/oids', () => {
 	it('matches oids.json', async () => {
 		const file = new URL('../src/internal/asn1/oid-values.ts', import.meta.url);
 		expect(await Bun.file(file).text()).toBe(registrySource());
+	});
+
+	it('publishes a complete replacement and leaves current output untouched', () => {
+		const directory = mkdtempSync(join(tmpdir(), 'micro509-oids-'));
+		try {
+			const file = join(directory, 'registry');
+			const previous = join(directory, 'previous');
+			syncOidRegistry(file);
+			expect(readFileSync(file, 'utf8')).toBe(registrySource());
+			const original = statSync(file).ino;
+			syncOidRegistry(file);
+			expect(statSync(file).ino).toBe(original);
+
+			writeFileSync(file, 'outdated');
+			linkSync(file, previous);
+			syncOidRegistry(file);
+			expect(readFileSync(previous, 'utf8')).toBe('outdated');
+			expect(readFileSync(file, 'utf8')).toBe(registrySource());
+			expect(readdirSync(directory).sort()).toEqual(['previous', 'registry']);
+		} finally {
+			rmSync(directory, { recursive: true, force: true });
+		}
 	});
 });

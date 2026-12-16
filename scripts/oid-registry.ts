@@ -1,8 +1,10 @@
 /** Generate the flat registry so TypeScript retains exact OID values across npm and JSR. */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const source = new URL('../src/internal/asn1/oids.json', import.meta.url);
-const output = new URL('../src/internal/asn1/oid-values.ts', import.meta.url);
+const output = fileURLToPath(new URL('../src/internal/asn1/oid-values.ts', import.meta.url));
 
 interface OidNode {
 	readonly arc: string;
@@ -48,7 +50,21 @@ export function registrySource(): string {
 	].join('\n');
 }
 
-export function syncOidRegistry(): void {
+export function syncOidRegistry(destination = output): void {
 	const next = registrySource();
-	if (!existsSync(output) || readFileSync(output, 'utf8') !== next) writeFileSync(output, next);
+	try {
+		if (readFileSync(destination, 'utf8') === next) return;
+	} catch (error) {
+		if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
+	}
+
+	// Stage on the same filesystem so concurrent readers only see complete registries.
+	const directory = mkdtempSync(`${destination}.`);
+	try {
+		const staged = join(directory, 'registry');
+		writeFileSync(staged, next, { flag: 'wx' });
+		renameSync(staged, destination);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
 }
