@@ -34,6 +34,16 @@ With no key input, a fresh ECDSA P-256 pair is generated. Pass
 key type, or `keyPair` to reuse keys you already hold. The two are mutually
 exclusive by type.
 
+## Distinguished-name field OIDs
+
+```ts
+import { getNameFieldOid, parseNameFieldOid } from 'micro509/x509';
+
+getNameFieldOid('commonName'); // '2.5.4.3'
+parseNameFieldOid('2.5.4.3'); // 'commonName'
+parseNameFieldOid('1.2.3.4'); // undefined
+```
+
 ## Create a CA-signed certificate
 
 <LiveCode>

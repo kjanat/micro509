@@ -13,15 +13,34 @@ import {
 	createSelfSignedCertificate,
 	distinguishedNameToString,
 	encodeName,
+	getNameFieldOid,
 	parseCertificatePemOrThrow,
+	parseNameFieldOid,
 	relativeDistinguishedNameToString,
 	subjectAltNameLabel,
 	subjectAltNameToString,
 } from '#micro509/x509';
+import { NAME_OBJECT_ORDER } from '#micro509/x509/names/fields';
 
 function directoryName(name: Parameters<typeof encodeName>[0]): SubjectAltName {
 	return { type: 'directoryName', derHex: toHex(encodeName(name)) };
 }
+
+describe('distinguished-name field OIDs', () => {
+	it('round-trips every builder field through its attribute OID', () => {
+		expect(getNameFieldOid('organization')).toBe(OIDS.organizationName);
+		expect(parseNameFieldOid(OIDS.stateOrProvinceName)).toBe('state');
+		for (const field of NAME_OBJECT_ORDER) {
+			expect(parseNameFieldOid(getNameFieldOid(field))).toBe(field);
+		}
+	});
+
+	it('ignores display aliases and OIDs outside the builder fields', () => {
+		for (const input of ['CN', 'commonName', OIDS.domainComponent, '1.2.3.4', '']) {
+			expect(parseNameFieldOid(input)).toBeUndefined();
+		}
+	});
+});
 
 describe('subjectAltNameToString', () => {
 	it('renders every string-valued variant as its value', () => {

@@ -42,6 +42,11 @@ export const NAME_FIELD_DEFINITIONS: Record<NameFieldKey, NameFieldDefinition> =
 	emailAddress: { oid: OIDS.emailAddress, encode: ia5String, maxLength: 255 },
 };
 
+/** Return the dotted-decimal attribute OID for a distinguished-name field. */
+export function getNameFieldOid(field: NameFieldKey): string {
+	return NAME_FIELD_DEFINITIONS[field].oid;
+}
+
 /**
  * Canonical emission order when converting a {@linkcode NameObject} to RDN attributes.
  *
@@ -90,10 +95,13 @@ export const DN_ATTRIBUTE_KEYWORDS: Readonly<Record<string, string>> = {
 const NAME_FIELD_KEYS_BY_OID = new Map<string, NameFieldKey>();
 
 for (const key of NAME_OBJECT_ORDER) {
-	NAME_FIELD_KEYS_BY_OID.set(NAME_FIELD_DEFINITIONS[key].oid, key);
+	NAME_FIELD_KEYS_BY_OID.set(getNameFieldOid(key), key);
 }
 
-/** Resolves a dotted-decimal OID to its {@linkcode NameFieldKey}, or `undefined` if unknown. */
-export function nameFieldKeyFromOid(oid: string): NameFieldKey | undefined {
+/**
+ * Look up a distinguished-name field by exact dotted-decimal OID.
+ * Returns `undefined` for unsupported OIDs, display names such as `CN`, and aliases.
+ */
+export function parseNameFieldOid(oid: string): NameFieldKey | undefined {
 	return NAME_FIELD_KEYS_BY_OID.get(oid);
 }
