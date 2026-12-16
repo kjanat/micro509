@@ -1,9 +1,20 @@
 # Extensions
 
-The built-in extensions (`basicConstraints`, `keyUsage`, SANs, …) encode and
-decode automatically. This page covers the OIDs micro509 does not know:
-embedding your own extension in a certificate, reading it back as a typed
-value, and the `micro509/der` primitives both directions are built from.
+## Look up an object identifier
+
+Use `micro509/oids` for named identifiers across extensions, distinguished names,
+algorithms and key purposes.
+
+```ts
+import { OIDS, type KnownOid, type OidName } from 'micro509/oids';
+
+const name: OidName = 'keyUsage';
+const oid: KnownOid = OIDS[name]; // '2.5.29.15'
+```
+
+The registry is frozen. New entries may appear in minor releases. An OID
+identifies an algorithm even when a runtime cannot use it. Use `string` for
+inputs that also accept private or unregistered OIDs.
 
 ## Embed a custom extension
 

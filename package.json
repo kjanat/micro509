@@ -57,6 +57,10 @@
 			"types": "./dist/keys.d.ts",
 			"default": "./dist/keys.js"
 		},
+		"./oids": {
+			"types": "./dist/oids.d.ts",
+			"default": "./dist/oids.js"
+		},
 		"./pem": {
 			"types": "./dist/pem.d.ts",
 			"default": "./dist/pem.js"

@@ -114,6 +114,7 @@ If you change support boundaries, update both docs and tests in the same change.
 ## API and module discipline
 
 - keep parse tolerance separate from validation policy
+- after editing `src/internal/asn1/oids.json`, run `bun scripts/generate-oids.bun.ts` and commit the regenerated registry
 - if you add or change an algorithm, review both `src/internal/crypto/signing.ts` and `src/internal/crypto/sig-verify.ts`
 - if you add or change a public API, review `src/index.ts`
 - if you change extension parsing, review `src/x509/extensions.ts`, `src/x509/extensions/read.ts`, and `src/x509/extensions/registry.ts`

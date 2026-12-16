@@ -40,7 +40,7 @@ function rebuild(
 	der: Uint8Array,
 	content: Uint8Array | undefined,
 	signers: readonly Uint8Array[],
-	oid = OIDS.pkcs7Data,
+	oid: string = OIDS.pkcs7Data,
 ): Uint8Array {
 	const { fields } = parts(der);
 	return sequence([

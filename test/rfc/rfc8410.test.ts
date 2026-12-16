@@ -2492,7 +2492,7 @@ describe('RFC 8410: Safe Curves for X.509', () => {
 			['id-Ed25519', 112, OIDS.ed25519],
 			['id-Ed448', 113, OIDS.ed448],
 		])('registers %s as arc %i of id-edwards-curve-algs', (_name, arc, oid) => {
-			expect(oid).toBe(`${ID_EDWARDS_CURVE_ALGS}.${arc}`);
+			expect<string>(oid).toBe(`${ID_EDWARDS_CURVE_ALGS}.${arc}`);
 			expect(objectIdentifier(oid)).toEqual(
 				Uint8Array.from([0x06, ARC_CONTENT.length + 1, ...ARC_CONTENT, arc]),
 			);
