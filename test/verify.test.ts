@@ -1227,6 +1227,36 @@ describe('chain verification', () => {
 			);
 		});
 
+		it.each([
+			['critical', true],
+			['non-critical', false],
+		] as const)(
+			'handles an unrecognized otherName beside a matching DNS name in a %s SAN',
+			async (_, critical) => {
+				const otherName = {
+					type: 'otherName',
+					typeId: '1.2.3.4',
+					value: utf8String('opaque'),
+				} as const;
+				const { parsed, chain } = await issueLeaf({
+					subjectAltNames: [dns, otherName],
+					critical: { subjectAltNames: critical },
+				});
+				expect(parsed.subjectAltNames).toEqual([dns, otherName]);
+				const result = await verifyCertificateChain({ ...chain, serviceIdentity: dns });
+				if (!critical) {
+					expect(result.ok).toBe(true);
+					return;
+				}
+				expect(result).toMatchObject({
+					ok: false,
+					code: 'unrecognized_critical_extension',
+					index: 0,
+					details: { actual: OIDS.subjectAltName, unprocessedSubjectAltNameType: 'otherName' },
+				});
+			},
+		);
+
 		it('checks the DNS name alongside a UPN with the non-critical default', async () => {
 			const { san, chain } = await issueLeaf({ subjectAltNames: [dns, upn] });
 			expect(san?.critical).toBe(false);
