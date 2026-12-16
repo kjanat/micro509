@@ -74,7 +74,7 @@ jobs:
           docker run --rm --init --shm-size=1g \
             --volume "${GITHUB_WORKSPACE}:/work:ro" --workdir /work \
             'mcr.microsoft.com/playwright:v1.66.0-noble' \
-            node --run  '${{ env.PLAYWRIGHT_TASK }}'
+            node --run '${{ env.PLAYWRIGHT_TASK }}'
 
   runtime-smoke:
     name: Workerd + browser smoke
