@@ -10,6 +10,7 @@ on:
         description: Beepboop run title
         required: false
         type: string
+permissions: {}
 jobs:
   prepare:
     permissions:
