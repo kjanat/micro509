@@ -50,6 +50,23 @@ non-critical. Raw `customExtensions` have their own `critical` flag, defaulting
 to false. Known OIDs still undergo profile checks. Issuer alternative names
 are certificate-only and supplied through this raw path.
 
+### Check critical subject alternative names
+
+With a non-empty subject, keep the default non-critical SAN unless your
+profile requires otherwise. An empty subject [requires a critical SAN](https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.6).
+
+A verifier must [process the entire critical extension](https://www.rfc-editor.org/rfc/rfc5280#section-4.2).
+For example, micro509 can issue and decode a SAN containing both a DNS name
+and a user principal name (UPN). It cannot process the UPN in a critical SAN,
+so verification fails even when the DNS name matches. The result carries
+`unrecognized_critical_extension` and `details.unprocessedSubjectAltNameType`
+is `'upn'`.
+
+Before deployment, [verify the issued certificate](./certificates.md#create-a-ca-signed-certificate)
+with the verifier, trust roots and identity your application will use. If a
+deployed certificate fails this check, reissue and replace it. Changing the
+builder settings cannot change a signed certificate.
+
 ## GeneralName tags and key usages
 
 `micro509/x509` exports `KEY_USAGES` in bit order and

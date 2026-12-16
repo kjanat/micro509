@@ -258,7 +258,9 @@ Current GeneralName matrix for `nameConstraints`:
 - Typing a GeneralName alternative is separate from supporting it. A critical
   subjectAltName carrying an `otherName` of an unrecognised type-id, a `upn`, a
   `krb5PrincipalName`, an `x400Address` or an `ediPartyName` is an unprocessed
-  critical extension. A UPN that is not a non-empty UTF8String ([MS-WCCE]
+  critical extension, even if a DNS name in the same SAN matches. Verification
+  reports the first such name type in `details.unprocessedSubjectAltNameType`.
+  A UPN that is not a non-empty UTF8String ([MS-WCCE]
   §2.2.2.7.5), such as the KerberosString of [RFC 6806][rfc6806] Appendix A, and a
   KRB5PrincipalName outside the [RFC 4556][rfc4556] §3.2.2 and [RFC 4120][rfc4120]
   §5.2 types stay generic `otherName` values. A

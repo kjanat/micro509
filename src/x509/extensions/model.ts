@@ -27,7 +27,7 @@ export interface KnownParsedExtensionAccumulator {
 	readonly keyUsage?: ParsedBitFlags<KeyUsage>;
 	/** Extended Key Usage purposes (serverAuth, clientAuth, etc.). */
 	readonly extendedKeyUsage?: readonly ExtendedKeyUsage[];
-	/** Subject Alternative Names (dns, ip, email, uri, srv, directoryName). */
+	/** Subject alternative names in the certificate or CSR. */
 	readonly subjectAltNames?: readonly SubjectAltName[];
 	/** Issuer Alternative Names (RFC 5280 §4.2.1.7, same GeneralNames syntax). */
 	readonly issuerAltNames?: readonly SubjectAltName[];
@@ -444,7 +444,12 @@ export interface InhibitAnyPolicy {
  * by the builder.
  */
 export interface CertificateExtensionsInput {
-	/** Override defaults for configurable typed extensions. Certificate profile rules still apply. */
+	/**
+	 * Override defaults for configurable typed extensions. Certificate profile rules still apply.
+	 * An empty certificate subject requires a critical SAN. Otherwise the SAN defaults to
+	 * non-critical. Before marking it critical, check that the intended verifier can process
+	 * every name. For example, micro509 decodes UPNs but rejects them in a critical SAN.
+	 */
 	readonly critical?: {
 		readonly [Field in keyof typeof EXTENSION_CRITICALITY as (typeof EXTENSION_CRITICALITY)[Field] extends {
 			readonly kind: 'configurable';
@@ -453,7 +458,7 @@ export interface CertificateExtensionsInput {
 			? Field
 			: never]?: boolean;
 	};
-	/** Subject Alternative Names (dns, ip, email, uri, srv, directoryName). */
+	/** Subject alternative names in the certificate or CSR. */
 	readonly subjectAltNames?: readonly SubjectAltName[];
 	/** Key Usage flags (digitalSignature, keyCertSign, etc.). */
 	readonly keyUsage?: readonly KeyUsage[];

@@ -502,7 +502,11 @@ See the [error reference](../reference/errors.md) for other operations.
 
 ### Extensions and policies
 
-- `unrecognized_critical_extension` — Unknown critical extension.
+- `unrecognized_critical_extension` — The verifier cannot process all or part
+  of a critical extension. `details.actual` gives the OID. For a
+  [critical SAN](./extensions.md#check-critical-subject-alternative-names),
+  `details.unprocessedSubjectAltNameType` identifies the first name type it
+  could not process.
 - `no_rev_avail_conflict` — noRevAvail with cA or a revocation pointer.
 - `display_text_oversized` — The policy rejects notice text over 200 characters.
 - `explicit_policy_required` — Policy required but not satisfied.

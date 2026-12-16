@@ -47,6 +47,9 @@ export function detail(input: VerifyFailureDetailsInput): VerifyFailureDetails {
 		...(input.issuerCommonName === undefined ? {} : { issuerCommonName: input.issuerCommonName }),
 		...(input.expected === undefined ? {} : { expected: input.expected }),
 		...(input.actual === undefined ? {} : { actual: input.actual }),
+		...(input.unprocessedSubjectAltNameType === undefined
+			? {}
+			: { unprocessedSubjectAltNameType: input.unprocessedSubjectAltNameType }),
 		...(input.chainCommonNames === undefined ? {} : { chainCommonNames: input.chainCommonNames }),
 		...(input.presentedIdentifierTypes === undefined
 			? {}

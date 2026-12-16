@@ -13,6 +13,7 @@ import type {
 	PolicyValidationOutcome,
 } from '#micro509/verify/path/policy-model';
 import type { ParsedCertificate } from '#micro509/x509/certificate/model';
+import type { SubjectAltName } from '#micro509/x509/names/model';
 
 /** PEM string or DER bytes for a certificate. PEM may contain multiple blocks. */
 export type CertificateSource = string | Uint8Array;
@@ -102,6 +103,8 @@ export interface VerifyFailureDetails {
 	readonly expected?: string;
 	/** The value actually found. */
 	readonly actual?: string;
+	/** First name the verifier could not process in a critical SAN. `actual` holds the extension OID. */
+	readonly unprocessedSubjectAltNameType?: SubjectAltName['type'];
 	/** CNs of every certificate in the chain, leaf-first. Present on `no_trusted_root`. */
 	readonly chainCommonNames?: readonly string[];
 	/** SAN identifier types the leaf actually presents. Set on identity-match failures. */

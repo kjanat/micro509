@@ -403,18 +403,8 @@ function validateCertificateAtPathIndex(
 			}),
 		);
 	}
-	const unprocessedCritical = findUnprocessedCriticalExtension(current);
-	if (unprocessedCritical !== undefined) {
-		return failure(
-			'unrecognized_critical_extension',
-			`certificate contains unrecognized critical extension ${unprocessedCritical}`,
-			index,
-			detail({
-				subjectCommonName: current.subject.values.commonName,
-				actual: unprocessedCritical,
-			}),
-		);
-	}
+	const criticalFailure = validateCriticalExtensions(current, index);
+	if (criticalFailure !== undefined) return criticalFailure;
 	const noRevAvailConflict = findNoRevAvailConflict(current);
 	if (noRevAvailConflict !== undefined) {
 		return failure(
@@ -603,35 +593,36 @@ function validateLeaf(
 	return { ok: true, policyValidation };
 }
 
-/** Returns the OID of the first critical extension not in {@linkcode PROCESSED_EXTENSION_OIDS}, or `undefined`. */
-function findUnprocessedCriticalExtension(certificate: ParsedCertificate): string | undefined {
-	for (const extension of certificate.extensions) {
-		if (!extension.critical) {
-			continue;
-		}
-		if (!PROCESSED_EXTENSION_OIDS.has(extension.oid)) {
-			return extension.oid;
-		}
-		// A critical subjectAltName carrying a GeneralName the verifier cannot
-		// interpret is unprocessed information (RFC 5280 §4.2).
-		if (
-			extension.oid === OIDS.subjectAltName &&
-			certificate.subjectAltNames?.some(isUninterpretedGeneralName) === true
-		) {
-			return extension.oid;
-		}
+function validateCriticalExtensions(
+	certificate: ParsedCertificate,
+	index: number,
+): VerifyChainFailure | undefined {
+	for (const { critical, oid } of certificate.extensions) {
+		if (!critical) continue;
+
+		// RFC 5280 §4.2 requires processing the entire critical SAN, even when
+		// another entry matches the requested service identity.
+		const unprocessedName =
+			oid === OIDS.subjectAltName
+				? certificate.subjectAltNames?.find(isUninterpretedGeneralName)
+				: undefined;
+		if (unprocessedName === undefined && PROCESSED_EXTENSION_OIDS.has(oid)) continue;
+
+		return failure(
+			'unrecognized_critical_extension',
+			unprocessedName === undefined
+				? `certificate contains unrecognized critical extension ${oid}`
+				: `cannot process ${unprocessedName.type} in critical subjectAltName (${oid})`,
+			index,
+			detail({
+				subjectCommonName: certificate.subject.values.commonName,
+				actual: oid,
+				unprocessedSubjectAltNameType: unprocessedName?.type,
+			}),
+		);
 	}
 	return undefined;
 }
-
-const UNINTERPRETED_GENERAL_NAME_TYPES: ReadonlySet<SubjectAltName['type']> = new Set([
-	'otherName',
-	'upn',
-	'krb5PrincipalName',
-	'x400Address',
-	'ediPartyName',
-	'unknown',
-]);
 
 function isUninterpretedGeneralName(name: SubjectAltName): boolean {
 	switch (name.type) {
@@ -639,8 +630,20 @@ function isUninterpretedGeneralName(name: SubjectAltName): boolean {
 			return parsePresentedSrvName(asciiLowercase(name.value)) === undefined;
 		case 'smtpUtf8Mailbox':
 			return presentedSmtpUtf8MailboxDomain(name.value) === undefined;
-		default:
-			return UNINTERPRETED_GENERAL_NAME_TYPES.has(name.type);
+		case 'dns':
+		case 'ip':
+		case 'email':
+		case 'uri':
+		case 'directoryName':
+		case 'registeredID':
+			return false;
+		case 'otherName':
+		case 'upn':
+		case 'krb5PrincipalName':
+		case 'x400Address':
+		case 'ediPartyName':
+		case 'unknown':
+			return true;
 	}
 }
 

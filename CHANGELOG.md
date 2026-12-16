@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Certificate and CSR builders accept `extensions.critical` for key usage,
   extended key usage, subject alternative names, basic constraints,
   certificate policies, policy mappings and CRL distribution points.
+- When a critical SAN contains a name the verifier cannot process,
+  `unrecognized_critical_extension` now identifies the first such name type
+  in `details.unprocessedSubjectAltNameType`. `details.actual` still gives the OID.
 - `createCertificate` accepts `CreateCertificateFromIssuerInput` to copy an
   issuer certificate's exact subject DER. `CreateCertificateInput` still
   requires an explicit issuer.

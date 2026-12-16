@@ -49,6 +49,7 @@ import {
 	parseUriNameConstraint,
 } from '#micro509/x509/names/profile';
 import { parseName } from '#micro509/x509/names/read';
+import { generalNameTypeByWireTag } from '#micro509/x509/names/tags';
 
 /** Builder input for assembling optional failure detail fields. */
 interface NameConstraintValidationFailureDetailsInput {
@@ -611,9 +612,12 @@ function unprocessableConstraintFormOf(
 		accumulated.unsupportedCriticalOtherNames.has(typeId) ? `otherName ${typeId}` : undefined;
 	const direct = (form: UnsupportedDirectForm): string | undefined =>
 		accumulated.unsupportedCriticalForms.has(form) ? form : undefined;
-	switch (san.type) {
+	const form = san.type === 'unknown' ? generalNameTypeByWireTag(san.tag) : san.type;
+	switch (form) {
 		case 'otherName':
-			return otherName(san.typeId);
+			if (san.type === 'otherName') return otherName(san.typeId);
+			// A raw otherName has no decoded type ID to narrow the constraint.
+			return accumulated.unsupportedCriticalOtherNames.size > 0 ? 'otherName' : undefined;
 		case 'smtpUtf8Mailbox':
 			return otherName(OIDS.idOnSmtpUtf8Mailbox);
 		case 'upn':
@@ -623,34 +627,10 @@ function unprocessableConstraintFormOf(
 		case 'x400Address':
 		case 'ediPartyName':
 		case 'registeredID':
-			return direct(san.type);
-		case 'unknown':
-			return unknownTagForm(san.tag, accumulated);
+			return direct(form);
 		default:
 			return undefined;
 	}
-}
-
-function unknownTagForm(tag: number, accumulated: AccumulatedNameConstraints): string | undefined {
-	let form: UnsupportedDirectForm;
-
-	switch (tag) {
-		case 0xa3:
-			form = 'x400Address';
-			break;
-		case 0xa5:
-			form = 'ediPartyName';
-			break;
-		case 0x88:
-			form = 'registeredID';
-			break;
-		case 0xa0:
-			return accumulated.unsupportedCriticalOtherNames.size > 0 ? 'otherName' : undefined;
-		default:
-			return undefined;
-	}
-
-	return accumulated.unsupportedCriticalForms.has(form) ? form : undefined;
 }
 
 /**

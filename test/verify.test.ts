@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import type { CertificateExtensionsInput } from '#micro509';
 import {
 	buildCandidatePath,
 	checkExtendedKeyUsage,
@@ -44,7 +45,7 @@ import {
 	createNameConstraintValidationState,
 	evaluateNameConstraints,
 } from '#micro509/verify/path/constraints';
-import { encodeSubjectAltName } from '#micro509/x509';
+import { encodeSubjectAltName, findExtension } from '#micro509/x509';
 import { parseNameConstraints } from '#micro509/x509/extensions/constraints';
 import type { ParsedNameConstraintForm } from '#micro509/x509/extensions/model';
 import { callUntyped } from '#test/helpers/assertions';
@@ -1172,78 +1173,108 @@ describe('chain verification', () => {
 		if (!result.ok) {
 			expect(result.code).toBe('unrecognized_critical_extension');
 			expect(result.details?.actual).toBe('1.2.3.4.5.6.7.8.9');
+			expect(result.details).not.toHaveProperty('unprocessedSubjectAltNameType');
 		}
 	});
 
-	it('rejects a chain whose critical subjectAltName carries an unknown GeneralName', async () => {
-		const ca = await createSelfSignedCertificate({
-			subject: { commonName: 'Critical SAN CA' },
-			extensions: { basicConstraints: { ca: true }, keyUsage: ['keyCertSign'] },
-		});
-		const leafKeys = await generateKeyPair();
-		// A conformant but unsupported otherName (Microsoft UPN) in a critical SAN.
-		const upnOtherName = tlv(
-			0xa0,
-			Uint8Array.of(
-				...objectIdentifier('1.3.6.1.4.1.311.20.2.3'),
-				...tlv(0xa0, utf8String('user@example.com')),
-			),
-		);
-		const leaf = await createCertificate({
-			issuer: { commonName: 'Critical SAN CA' },
-			subject: { commonName: 'critical-san.example' },
-			publicKey: leafKeys.publicKey,
-			signerPrivateKey: ca.keyPair.privateKey,
-			issuerCertificate: ca.certificate.der,
-			extensions: {
-				keyUsage: ['digitalSignature'],
-				customExtensions: [
-					{ oid: OIDS.subjectAltName, critical: true, value: sequence([upnOtherName]) },
-				],
-			},
-		});
-		const result = await verifyCertificateChain({ leaf: leaf.pem, roots: [ca.certificate.pem] });
-		expect(result.ok).toBe(false);
-		if (!result.ok) {
-			expect(result.code).toBe('unrecognized_critical_extension');
-			expect(result.details?.actual).toBe(OIDS.subjectAltName);
-		}
-	});
+	describe('subjectAltName criticality', () => {
+		const dns = { type: 'dns', value: 'app.example.com' } as const;
+		const upn = { type: 'upn', value: 'user@example.com' } as const;
+		const registeredId = { type: 'registeredID', value: '1.2.3.4' } as const;
 
-	it('processes a registeredID in the critical SAN of an empty-subject leaf', async () => {
-		const ca = await createSelfSignedCertificate({
-			subject: { commonName: 'Critical RegisteredID CA' },
-			extensions: { basicConstraints: { ca: true }, keyUsage: ['keyCertSign'] },
-		});
-		const leafKeys = await generateKeyPair();
-		const issueLeaf = (
-			subjectAltNames: NonNullable<
-				NonNullable<Parameters<typeof createCertificate>[0]['extensions']>['subjectAltNames']
-			>,
-		) =>
-			createCertificate({
-				issuer: { commonName: 'Critical RegisteredID CA' },
-				subject: {},
-				publicKey: leafKeys.publicKey,
-				signerPrivateKey: ca.keyPair.privateKey,
-				issuerCertificate: ca.certificate.der,
-				extensions: { keyUsage: ['digitalSignature'], subjectAltNames },
+		async function issueLeaf(
+			extensions: CertificateExtensionsInput,
+			subject: { commonName?: string } = { commonName: dns.value },
+		) {
+			const ca = await createSelfSignedCertificate({
+				subject: { commonName: 'SAN test CA' },
+				extensions: { basicConstraints: { ca: true }, keyUsage: ['keyCertSign'] },
 			});
-		const processed = await issueLeaf([{ type: 'registeredID', value: '1.2.3.4' }]);
-		expect(unwrap(parseCertificatePem(processed.pem)).extensions).toContainEqual(
-			expect.objectContaining({ oid: OIDS.subjectAltName, critical: true }),
-		);
-		expect(
-			await verifyCertificateChain({ leaf: processed.pem, roots: [ca.certificate.pem] }),
-		).toMatchObject({ ok: true });
+			const { publicKey } = await generateKeyPair();
+			const leaf = await createCertificate({
+				issuerCertificate: ca.certificate.der,
+				subject,
+				publicKey,
+				signerPrivateKey: ca.keyPair.privateKey,
+				extensions,
+			});
+			const parsed = unwrap(parseCertificateDer(leaf.der));
+			const san = findExtension(parsed.extensions, OIDS.subjectAltName);
+			const chain = { leaf: leaf.der, roots: [ca.certificate.der] };
+			return { parsed, san, chain };
+		}
 
-		const withUpn = await issueLeaf([
-			{ type: 'registeredID', value: '1.2.3.4' },
-			{ type: 'upn', value: 'u@example.com' },
-		]);
-		expect(
-			await verifyCertificateChain({ leaf: withUpn.pem, roots: [ca.certificate.pem] }),
-		).toMatchObject({ ok: false, code: 'unrecognized_critical_extension' });
+		const rejectedUpn = {
+			ok: false,
+			code: 'unrecognized_critical_extension',
+			index: 0,
+			details: { actual: OIDS.subjectAltName, unprocessedSubjectAltNameType: 'upn' },
+		} as const;
+
+		it.each([
+			['DNS first', [dns, upn]],
+			['UPN first', [upn, dns]],
+		] as const)('rejects a critical UPN despite a matching DNS name (%s)', async (_, names) => {
+			const { parsed, san, chain } = await issueLeaf({
+				subjectAltNames: names,
+				critical: { subjectAltNames: true },
+			});
+			expect(parsed.subject.values.commonName).toBe(dns.value);
+			expect(parsed.subjectAltNames).toEqual(names);
+			expect(san?.critical).toBe(true);
+			expect(await verifyCertificateChain({ ...chain, serviceIdentity: dns })).toMatchObject(
+				rejectedUpn,
+			);
+		});
+
+		it('checks the DNS name alongside a UPN with the non-critical default', async () => {
+			const { san, chain } = await issueLeaf({ subjectAltNames: [dns, upn] });
+			expect(san?.critical).toBe(false);
+			expect(await verifyCertificateChain({ ...chain, serviceIdentity: dns })).toMatchObject({
+				ok: true,
+			});
+			const wrongName = await verifyCertificateChain({
+				...chain,
+				serviceIdentity: { type: 'dns', value: 'elsewhere.example.com' },
+			});
+			expect(wrongName).toMatchObject({ ok: false, code: 'subject_alt_name_mismatch' });
+		});
+
+		it('accepts a critical DNS name when every name can be processed', async () => {
+			const { san, chain } = await issueLeaf({
+				subjectAltNames: [dns],
+				critical: { subjectAltNames: true },
+			});
+			expect(san?.critical).toBe(true);
+			expect(await verifyCertificateChain({ ...chain, serviceIdentity: dns })).toMatchObject({
+				ok: true,
+			});
+		});
+
+		it('processes a registeredID in the critical SAN of an empty-subject leaf', async () => {
+			const { san, chain } = await issueLeaf({ subjectAltNames: [registeredId] }, {});
+			expect(san?.critical).toBe(true);
+			expect(await verifyCertificateChain(chain)).toMatchObject({ ok: true });
+		});
+
+		it('reports a UPN when the empty subject requires a critical SAN', async () => {
+			const { san, chain } = await issueLeaf({ subjectAltNames: [registeredId, upn] }, {});
+			expect(san?.critical).toBe(true);
+			expect(await verifyCertificateChain(chain)).toMatchObject(rejectedUpn);
+		});
+
+		it.each([
+			['critical', true],
+			['non-critical', false],
+		] as const)('applies the same policy to %s raw UPN DER', async (_, critical) => {
+			const value = sequence([upnOtherName(upn.value)]);
+			const { parsed, chain } = await issueLeaf({
+				customExtensions: [{ oid: OIDS.subjectAltName, critical, value }],
+			});
+			expect(parsed.subjectAltNames).toEqual([upn]);
+			const result = await verifyCertificateChain(chain);
+			expect(result).toMatchObject(critical ? rejectedUpn : { ok: true });
+		});
 	});
 
 	it('rejects a critical SAN whose SRVName or SmtpUTF8Mailbox breaks its grammar', async () => {
@@ -1275,18 +1306,18 @@ describe('chain verification', () => {
 		for (const name of [srv('_mail.example.com'), mailbox('\u{fc}ser@example.com')]) {
 			expect(await verifyCriticalSan(name)).toMatchObject({ ok: true });
 		}
-		for (const name of [
-			srv('not-a-srv'),
-			srv('_mail.-example.com'),
-			mailbox('user@example.com'),
-			mailbox('\u{fc}ser@-example.com'),
-			mailbox('\u{fc}ser'),
-			mailbox('\u{feff}\u{fc}ser@example.com'),
-		]) {
+		for (const [type, name] of [
+			['srv', srv('not-a-srv')],
+			['srv', srv('_mail.-example.com')],
+			['smtpUtf8Mailbox', mailbox('user@example.com')],
+			['smtpUtf8Mailbox', mailbox('\u{fc}ser@-example.com')],
+			['smtpUtf8Mailbox', mailbox('\u{fc}ser')],
+			['smtpUtf8Mailbox', mailbox('\u{feff}\u{fc}ser@example.com')],
+		] as const) {
 			expect(await verifyCriticalSan(name)).toMatchObject({
 				ok: false,
 				code: 'unrecognized_critical_extension',
-				details: { actual: OIDS.subjectAltName },
+				details: { actual: OIDS.subjectAltName, unprocessedSubjectAltNameType: type },
 			});
 		}
 	});
@@ -1334,36 +1365,6 @@ describe('chain verification', () => {
 			index: 0,
 			details: { actual: 'directoryName must wrap a Name SEQUENCE' },
 		});
-	});
-
-	it('accepts a chain whose non-critical subjectAltName carries an unknown GeneralName', async () => {
-		const ca = await createSelfSignedCertificate({
-			subject: { commonName: 'NonCritical SAN CA' },
-			extensions: { basicConstraints: { ca: true }, keyUsage: ['keyCertSign'] },
-		});
-		const leafKeys = await generateKeyPair();
-		const upnOtherName = tlv(
-			0xa0,
-			Uint8Array.of(
-				...objectIdentifier('1.3.6.1.4.1.311.20.2.3'),
-				...tlv(0xa0, utf8String('user@example.com')),
-			),
-		);
-		const leaf = await createCertificate({
-			issuer: { commonName: 'NonCritical SAN CA' },
-			subject: { commonName: 'noncritical-san.example' },
-			publicKey: leafKeys.publicKey,
-			signerPrivateKey: ca.keyPair.privateKey,
-			issuerCertificate: ca.certificate.der,
-			extensions: {
-				keyUsage: ['digitalSignature'],
-				customExtensions: [
-					{ oid: OIDS.subjectAltName, critical: false, value: sequence([upnOtherName]) },
-				],
-			},
-		});
-		const result = await verifyCertificateChain({ leaf: leaf.pem, roots: [ca.certificate.pem] });
-		expect(result.ok).toBe(true);
 	});
 
 	it('allows chain with non-critical unknown extension', async () => {
@@ -5282,6 +5283,8 @@ describe('coverage: verify.ts internal edge cases', () => {
 			[{ type: 'ediPartyName', value: new Uint8Array() }, 0xa5, false],
 			[{ type: 'registeredID', value: '1.2.3' }, 0x88, false],
 			[{ type: 'x400Address', value: new Uint8Array() }, 0x88, true],
+			[{ type: 'x400Address', value: new Uint8Array() }, 0x83, true],
+			[{ type: 'x400Address', value: new Uint8Array() }, 3, true],
 			[{ type: 'registeredID', value: '1.2.3' }, 0xa0, true],
 		] as const;
 		for (const [base, tag, ok] of cases) {

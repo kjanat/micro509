@@ -64,6 +64,11 @@ a required `issuer: NameInput`. Use `CreateCertificateFromIssuerInput`
 when the certificate supplies the entire name. The copied bytes preserve
 the original string encodings and RDN order.
 
+This server certificate has a [critical SAN](./extensions.md#check-critical-subject-alternative-names).
+Before deploying it, check the signed certificate against the expected
+hostname and trusted CA. Every entry in a critical SAN must be understood
+by the verifier.
+
 <LiveCode>
 
 ```ts
@@ -71,8 +76,8 @@ import {
   createCertificate,
   createSelfSignedCertificate,
   generateKeyPair,
-  parseCertificatePem,
   unwrap,
+  verifyCertificateChain,
 } from 'micro509';
 import { OIDS } from 'micro509/oids';
 import { findExtension } from 'micro509/x509';
@@ -107,7 +112,15 @@ const leaf = await createCertificate({
   },
 });
 
-const parsed = unwrap(parseCertificatePem(leaf.pem));
+// Check the hostname the client will use against the issued certificate.
+const verification = await verifyCertificateChain({
+  leaf: leaf.der,
+  roots: [ca.certificate.der],
+  purpose: 'serverAuth',
+  serviceIdentity: { type: 'dns', value: 'leaf.example.com' },
+});
+
+const parsed = unwrap(verification).leaf;
 console.log('Subject', parsed.subject.values.commonName);
 console.log('Issuer', parsed.issuer.values.commonName);
 console.log('Serial number', parsed.serialNumberHex);
