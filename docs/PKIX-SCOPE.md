@@ -159,7 +159,16 @@ tracks the separate question of alternate-target validation and shared path budg
 ## 5. Name constraints
 
 - [x] Support `nameConstraints` on CA certificates.
-- [x] Support initial permitted/excluded subtrees as validator inputs.
+- [x] Support initial permitted/excluded subtrees as validator inputs. Under a
+      bare anchor, the last supplied certificate is part of the path, even if
+      it is the leaf. An included anchor seeds constraints without having its
+      own names checked.
+- [x] Bound name comparisons separately from issuer search. Flat or nested
+      `maxNameConstraintChecks` defaults to 65,536 per path (nested wins).
+      Each attempted comparison with a subtree of the same form costs one,
+      including subject DN addresses and both email SAN forms. Exhaustion
+      returns `limit_exceeded` at the certificate needing the next check.
+      This implementation limit counts comparisons, not bytes or elapsed time.
 - [x] Apply constraints across supported name forms, not just DNS SANs.
 - [x] Check every subject DN `emailAddress` against `rfc822Name` constraints,
       including repeated attributes and certificates that also carry email
@@ -320,9 +329,14 @@ Current GeneralName matrix for `nameConstraints`:
   ASCII labels beside an IDN label must be NR-LDH.
 - rfc822Name constraints that name a particular mailbox were removed by [RFC
   9549 §2.2][rfc9549-section-2.2]. The builder and caller-supplied initial constraints refuse them.
-  One in an already-issued certificate keeps its exact local-part match
-  against an rfc822Name, and matches a SmtpUTF8Mailbox by domain alone as [RFC
-  9598 §6][rfc9598-section-6] describes.
+  For an already-issued mailbox constraint, the local part must match exactly
+  for an rfc822Name SAN. A DN `emailAddress` instead compares case-insensitively
+  throughout ([RFC 5280 §4.1.2.6](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.1.2.6)).
+  A SmtpUTF8Mailbox matches by domain alone ([RFC 9598 §6][rfc9598-section-6]).
+  When any email constraint applies, micro509 rejects a DN mailbox it cannot
+  compare, even for exclusion-only constraints. It requires an ASCII dot-string
+  or quoted local part and a valid mailbox domain. With no email constraints,
+  this check does not restrict DN attribute syntax.
 - Parser responsibility: preserve enough tag/type information that validation can make a deterministic supported-vs-unsupported decision.
 - Validator responsibility: enforce supported forms and reject critical under-enforced cases instead of silently widening trust.
 

@@ -17,6 +17,12 @@ import type { GeneralSubtree, NameConstraintForm } from '#micro509/x509/extensio
  * restrictions that apply before any certificate in the chain is processed.
  */
 export interface InitialNameConstraintsInput {
+	/**
+	 * Maximum same-form name/subtree comparisons across one validated path.
+	 * Defaults to 65,536. Exhaustion returns `limit_exceeded` at the certificate
+	 * requiring another comparison. Must be a positive safe integer.
+	 */
+	readonly maxNameConstraintChecks?: number;
 	/** Subtrees within which all subsequent subject names must fall. Default: unconstrained. */
 	readonly permittedSubtrees?: readonly GeneralSubtree[];
 	/** Subtrees that no subsequent subject name may fall within. Default: none. */
@@ -28,6 +34,7 @@ export interface InitialNameConstraintsInput {
  * by {@linkcode evaluateNameConstraints}.
  */
 export interface NameConstraintValidationState {
+	readonly maxNameConstraintChecks: number;
 	/** Caller-supplied permitted subtree bases (pre-chain). */
 	readonly initialPermittedSubtrees: readonly NameConstraintForm[];
 	/** Caller-supplied excluded subtree bases (pre-chain). */

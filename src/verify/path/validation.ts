@@ -380,7 +380,11 @@ function validatePolicyAndNameConstraints(
 			}),
 		);
 	}
-	const nameConstraintResult = evaluateNameConstraints(chain, validationState.nameConstraints);
+	const nameConstraintResult = evaluateNameConstraints(
+		chain,
+		validationState.nameConstraints,
+		anchorInChain,
+	);
 	return nameConstraintResult.ok
 		? { ok: true, policyValidation: policyResult.value }
 		: nameConstraintResult;
