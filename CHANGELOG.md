@@ -16,6 +16,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Regression tests confirm that revocation checks return `malformed` when
+  an earlier entry has an invalid reason code encoding in a complete or delta
+  CRL, or an unreadable `certificateIssuer` in an indirect CRL.
+
+### Fixed
+
+- Chain validation now checks every subject `emailAddress` against email name
+  constraints, even when the certificate also includes an email SAN. A
+  disallowed address now fails with `name_constraints_violated` and appears
+  in `details.actual`.
+
 ## [0.22.0] - 2026-12-16
 
 ### Changed
