@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { verify, X509Certificate } from 'node:crypto';
 import type { GeneralName, ParsedCertificateRevocationList } from '#micro509';
 import {
 	checkCertificateRevocation,
@@ -1686,6 +1687,16 @@ describe('crl', () => {
 		});
 		const input = { certificate: leaf.der, issuerCertificate: ca.certificate.der };
 		const options = { ...signing, nextUpdate: FAR_FUTURE_NEXT_UPDATE };
+		const bases = await Promise.all(
+			(['keyCompromise', 'certificateHold'] as const).map(async (reasonCode) => ({
+				reasonCode,
+				list: await createCertificateRevocationList({
+					...options,
+					crlNumber: 1,
+					revokedCertificates: [{ serialNumber, reasonCode }],
+				}),
+			})),
+		);
 		const base = await createCertificateRevocationList({ ...options, crlNumber: 1 });
 		for (const delta of [false, true]) {
 			const list = await createCertificateRevocationList({
@@ -1710,8 +1721,27 @@ describe('crl', () => {
 				list.der,
 				OIDS.cRLReason,
 				signing.signerPrivateKey,
+				ca.certificate.der,
 			);
 			expect(await check(malformed)).toMatchObject({ ok: false, code: 'malformed' });
+
+			if (!delta) continue;
+			for (const { reasonCode, list: complete } of bases) {
+				const result = await checkCertificateRevocationAgainstCrl({
+					...input,
+					crl: complete.der,
+					deltaCrl: malformed,
+				});
+				// Only a permanent revocation can settle status without the delta.
+				if (reasonCode === 'keyCompromise') {
+					expect(result).toMatchObject({
+						ok: true,
+						value: { status: 'revoked', reasonCode, crl: { crlNumber: 1n } },
+					});
+				} else {
+					expect(result).toMatchObject({ ok: false, code: 'malformed' });
+				}
+			}
 		}
 	});
 
@@ -2275,6 +2305,7 @@ describe('crl', () => {
 			indirectCrlDer,
 			OIDS.certificateIssuer,
 			crlIssuer.keyPair.privateKey,
+			crlIssuer.certificate.der,
 		);
 		expect(
 			await checkCertificateRevocationAgainstCrl({
@@ -5133,9 +5164,19 @@ async function withMalformedFirstEntry(
 	crlDer: Uint8Array,
 	oid: string,
 	signerPrivateKey: CryptoKey,
+	issuerDer: Uint8Array,
 ): Promise<Uint8Array> {
 	const rewritten = rewriteFirstRevokedEntryExtensionValuePayload(crlDer, oid, nullValue());
-	return signCrlTbs(childAt(rewritten, 0), signerPrivateKey);
+	const signed = await signCrlTbs(childAt(rewritten, 0), signerPrivateKey);
+	// These v2 fixtures fail during parsing, before the verifier reaches the signature.
+	const tbs = childAt(signed, 0);
+	expect(childAt(tbs, 1)).toEqual(childAt(signed, 1));
+	const bits = readSequenceChildren(signed)[2] ?? fail('missing signature');
+	expect(bits.tag).toBe(0x03);
+	expect(bits.value[0]).toBe(0);
+	const issuer = new X509Certificate(issuerDer);
+	expect(verify('sha256', tbs, issuer.publicKey, bits.value.subarray(1))).toBe(true);
+	return signed;
 }
 
 function rewriteFirstRevokedEntryExtensionValuePayload(
