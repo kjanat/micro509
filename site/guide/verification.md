@@ -446,6 +446,15 @@ and anchors one search may examine, including those it skips because they are
 already on the path or their names do not match. The default is 100,000. When the bound stops the search before a trusted path
 is found, the result is `path_building_limit_exceeded`.
 
+After path building, `maxNameConstraintChecks` limits comparisons of names
+with subtrees of the same form. The default of 65,536 covers, for example,
+256 DNS names checked against 256 excluded DNS subtrees. All certificates
+share this limit, including subject email addresses when no SAN is present.
+Set it on `verifyCertificateChain`, `validateCandidatePath` or a `validateFor*`
+profile. A nested `nameConstraints.maxNameConstraintChecks` takes precedence.
+Use a positive safe integer. The next comparison past the limit returns
+`limit_exceeded` with the index of the affected certificate.
+
 A user notice `explicitText` or `noticeRef` organization longer than the 200
 characters [RFC 5280 §4.2.1.4][rfc5280-section-4.2.1.4] allows a DisplayText is kept whole by the parser
 and reported as `oversizedExplicitText` on the qualifier or
@@ -474,7 +483,7 @@ See the [error reference](../reference/errors.md) for other operations.
 
 - `malformed` — Certificate input does not decode.
 - `unsupported` — The certificate uses an unsupported encoding.
-- `limit_exceeded` — Certificate input exceeds a decoding limit.
+- `limit_exceeded` — Certificate decoding or name constraint evaluation exceeded its limit.
 
 ### Trust and path building
 

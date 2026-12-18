@@ -24,10 +24,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Initial name constraints now reach the last certificate under a bare trust
+  anchor, including a directly issued leaf.
+- Constrained subject email attributes now reject malformed addresses and
+  compare legacy mailbox constraints case-insensitively. Email SAN matching
+  retains its existing case rules.
 - Chain validation now checks every subject `emailAddress` against email name
   constraints, even when the certificate also includes an email SAN. A
   disallowed address now fails with `name_constraints_violated` and appears
   in `details.actual`.
+
+### Changed
+
+- `maxNameConstraintChecks` bounds name and subtree comparisons across a path
+  separately from issuer search. The default is 65,536. A further comparison
+  returns `limit_exceeded` with the certificate index.
 
 ## [0.22.0] - 2026-12-16
 

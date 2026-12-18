@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'bun:test';
 import type { createSelfSignedCertificate } from '#micro509';
-import { createCertificate, generateKeyPair, verifyCertificateChain } from '#micro509';
+import {
+	createCertificate,
+	generateKeyPair,
+	parseCertificatePem,
+	trustAnchorFromCertificate,
+	unwrap,
+	verifyCertificateChain,
+	validateCandidatePath,
+	validateForTlsServer,
+} from '#micro509';
 import {
 	concatBytes,
 	ia5String,
@@ -11,6 +20,8 @@ import {
 	tlv,
 	utf8String,
 } from '#micro509/internal/asn1/der';
+import { issueChain } from '#test/helpers/issuance';
+import { expectRejectedWith } from '#test/helpers/assertions';
 import { OIDS } from '#micro509/internal/asn1/oids';
 import {
 	createSelfSignedCertificateWithRawExtensions,
@@ -67,6 +78,7 @@ function buildDirectoryNameDerHex(rdns: readonly (readonly DirectoryNameAttribut
 async function verifyNameConstraintFixture(options: {
 	readonly rootNameConstraints: NameConstraintsInput | Uint8Array;
 	readonly leafSubject?: LeafSubject;
+	readonly maxNameConstraintChecks?: number;
 	readonly leafSubjectAltNames?: LeafSubjectAltNames;
 	readonly serviceIdentity?: ServiceIdentity;
 }) {
@@ -105,6 +117,9 @@ async function verifyNameConstraintFixture(options: {
 	return await verifyCertificateChain({
 		leaf: leaf.pem,
 		roots: [root.certificate.pem],
+		...(options.maxNameConstraintChecks === undefined
+			? {}
+			: { maxNameConstraintChecks: options.maxNameConstraintChecks }),
 		...(options.serviceIdentity === undefined ? {} : { serviceIdentity: options.serviceIdentity }),
 	});
 }
@@ -116,6 +131,203 @@ function rawUriNameConstraints(kind: 'permitted' | 'excluded', value: string): U
 }
 
 describe('name constraint fixtures', () => {
+	it('shares the name comparison limit across certificates and initial and CA constraints', async () => {
+		const { root, intermediate, leaf } = await issueChain({
+			rootExtensions: {
+				basicConstraints: { ca: true },
+				keyUsage: ['keyCertSign'],
+				nameConstraints: { permittedSubtrees: [{ base: { type: 'dns', value: 'example' } }] },
+			},
+			intermediateExtensions: {
+				basicConstraints: { ca: true },
+				keyUsage: ['keyCertSign'],
+				subjectAltNames: [{ type: 'dns', value: 'ca.example' }],
+				nameConstraints: {
+					permittedSubtrees: [{ base: { type: 'dns', value: 'verify.example' } }],
+				},
+			},
+		});
+		const excludedSubtrees = [{ base: { type: 'dns', value: 'other.test' } }] as const;
+		const input = {
+			leaf: leaf.der,
+			intermediates: [intermediate.der],
+			roots: [root.certificate.der],
+			excludedSubtrees,
+			maxNameConstraintChecks: 4,
+		};
+		// Two comparisons on the intermediate and three on the leaf.
+		const failure = { ok: false, code: 'limit_exceeded', index: 0 };
+		expect(await verifyCertificateChain(input)).toMatchObject(failure);
+		expect(await validateForTlsServer(input)).toMatchObject(failure);
+		const valid = await verifyCertificateChain({
+			...input,
+			nameConstraints: { maxNameConstraintChecks: 5 },
+		});
+		expect(valid.ok).toBe(true);
+		if (!valid.ok) return;
+		expect(
+			await validateCandidatePath({
+				chain: valid.value.chain,
+				excludedSubtrees,
+				maxNameConstraintChecks: 4,
+			}),
+		).toMatchObject(failure);
+		for (const limit of [0, -1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+			await expectRejectedWith(
+				validateCandidatePath({
+					chain: valid.value.chain,
+					maxNameConstraintChecks: limit,
+				}),
+				RangeError,
+			);
+		}
+	});
+
+	it('counts repeated DN addresses with and without email SANs, skipping unrelated forms', async () => {
+		const input = {
+			rootNameConstraints: {
+				excludedSubtrees: [
+					{ base: { type: 'email', value: 'outside.test' } },
+					{ base: { type: 'dns', value: 'other.test' } },
+				],
+			},
+			leafSubject: [
+				{ type: 'emailAddress', value: 'one@example.com' },
+				{ type: 'emailAddress', value: 'two@example.com' },
+			],
+		} as const;
+		const failure = { ok: false, code: 'limit_exceeded', index: 0 };
+		expect(
+			await verifyNameConstraintFixture({ ...input, maxNameConstraintChecks: 1 }),
+		).toMatchObject(failure);
+		expect((await verifyNameConstraintFixture({ ...input, maxNameConstraintChecks: 2 })).ok).toBe(
+			true,
+		);
+		const leafSubjectAltNames = [
+			{ type: 'email', value: 'three@example.com' },
+			{ type: 'smtpUtf8Mailbox', value: 'één@example.com' },
+		] as const;
+		expect(
+			await verifyNameConstraintFixture({
+				...input,
+				leafSubjectAltNames,
+				maxNameConstraintChecks: 3,
+			}),
+		).toMatchObject(failure);
+		expect(
+			(
+				await verifyNameConstraintFixture({
+					...input,
+					leafSubjectAltNames,
+					maxNameConstraintChecks: 4,
+				})
+			).ok,
+		).toBe(true);
+	});
+
+	it('checks a direct leaf and terminal CA below a bare anchor, but not an included anchor', async () => {
+		const { root, intermediate, leaf } = await issueChain({
+			intermediateExtensions: {
+				basicConstraints: { ca: true },
+				keyUsage: ['keyCertSign'],
+				subjectAltNames: [{ type: 'dns', value: 'ca.example' }],
+			},
+		});
+		const anchor = (pem: string) => trustAnchorFromCertificate(unwrap(parseCertificatePem(pem)));
+		const excludedSubtrees = [{ base: { type: 'dns', value: 'example' } }] as const;
+		const direct = await verifyCertificateChain({
+			leaf: leaf.der,
+			roots: [],
+			trustAnchors: [anchor(intermediate.pem)],
+			excludedSubtrees,
+		});
+		expect(direct).toMatchObject({ ok: false, code: 'name_constraints_violated', index: 0 });
+		const terminal = await verifyCertificateChain({
+			leaf: leaf.der,
+			intermediates: [intermediate.der],
+			roots: [],
+			trustAnchors: [anchor(root.certificate.pem)],
+			excludedSubtrees,
+		});
+		expect(terminal).toMatchObject({ ok: false, code: 'name_constraints_violated', index: 1 });
+		const included = await verifyCertificateChain({
+			leaf: leaf.der,
+			roots: [intermediate.der],
+			excludedSubtrees: [{ base: { type: 'dns', value: 'ca.example' } }],
+		});
+		expect(included.ok).toBe(true);
+	});
+
+	it('checks DN and SAN mailboxes independently for both email SAN forms', async () => {
+		const rootNameConstraints = {
+			permittedSubtrees: [{ base: { type: 'email', value: 'example.com' } }],
+		} as const;
+		for (const type of ['email', 'smtpUtf8Mailbox'] as const) {
+			const local = type === 'email' ? 'one' : 'één';
+			const check = (emailAddress: string, host: string) =>
+				verifyNameConstraintFixture({
+					rootNameConstraints,
+					leafSubject: { emailAddress },
+					leafSubjectAltNames: [{ type, value: `${local}@${host}` }],
+				});
+			expect((await check('two@example.com', 'example.com')).ok).toBe(true);
+			expect(await check('two@example.com', 'other.test')).toMatchObject({
+				ok: false,
+				code: 'name_constraints_violated',
+			});
+			expect(await check('two@other.test', 'example.com')).toMatchObject({
+				ok: false,
+				code: 'name_constraints_violated',
+				details: { actual: 'two@other.test' },
+			});
+		}
+	});
+
+	it('matches legacy mailbox constraints case-insensitively for DN attributes', async () => {
+		const check = (emailAddress: string) =>
+			verifyNameConstraintFixture({
+				rootNameConstraints: legacyMailboxNameConstraints('permitted', 'user@example.com'),
+				leafSubject: { emailAddress },
+			});
+		expect((await check('user@EXAMPLE.com')).ok).toBe(true);
+		expect((await check('User@example.com')).ok).toBe(true);
+		expect(await check('other@example.com')).toMatchObject({
+			ok: false,
+			code: 'name_constraints_violated',
+		});
+		const excluded = await verifyNameConstraintFixture({
+			rootNameConstraints: legacyMailboxNameConstraints('excluded', 'uSeR@example.com'),
+			leafSubject: { emailAddress: 'user@EXAMPLE.com' },
+		});
+		expect(excluded).toMatchObject({ ok: false, code: 'name_constraints_violated' });
+	});
+
+	it('rejects malformed DN mailboxes only when email constraints apply', async () => {
+		for (const emailAddress of [
+			'no-domain',
+			'@example.com',
+			'one..two@example.com',
+			'one@-bad.test',
+		]) {
+			const result = await verifyNameConstraintFixture({
+				rootNameConstraints: {
+					excludedSubtrees: [{ base: { type: 'email', value: 'other.test' } }],
+				},
+				leafSubject: { emailAddress },
+			});
+			expect(result).toMatchObject({
+				ok: false,
+				code: 'name_constraints_violated',
+				details: { actual: emailAddress },
+			});
+		}
+		const result = await verifyNameConstraintFixture({
+			rootNameConstraints: { excludedSubtrees: [{ base: { type: 'dns', value: 'other.test' } }] },
+			leafSubject: { emailAddress: 'no-domain' },
+		});
+		expect(result.ok).toBe(true);
+	});
+
 	it('checks every subject emailAddress regardless of attribute order', async () => {
 		const allowed = { type: 'emailAddress', value: 'one@example.com' } as const;
 		const outside = { type: 'emailAddress', value: 'two@other.test' } as const;

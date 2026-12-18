@@ -78,7 +78,10 @@ function resolvePolicyValidationInput(
 function resolveInitialNameConstraintsInput(
 	input: NestedValidationInputs & InitialNameConstraintsInput,
 ): InitialNameConstraintsInput {
+	const maxNameConstraintChecks =
+		input.nameConstraints?.maxNameConstraintChecks ?? input.maxNameConstraintChecks;
 	return {
+		...(maxNameConstraintChecks === undefined ? {} : { maxNameConstraintChecks }),
 		...(input.permittedSubtrees === undefined
 			? {}
 			: { permittedSubtrees: input.permittedSubtrees }),
@@ -116,7 +119,11 @@ function hasPolicyValidationInput(input: PolicyValidationInput): boolean {
 
 /** Returns `true` if any initial name constraint field is defined. */
 function hasInitialNameConstraintsInput(input: InitialNameConstraintsInput): boolean {
-	return input.permittedSubtrees !== undefined || input.excludedSubtrees !== undefined;
+	return (
+		input.maxNameConstraintChecks !== undefined ||
+		input.permittedSubtrees !== undefined ||
+		input.excludedSubtrees !== undefined
+	);
 }
 
 /** Initializes policy and name-constraint validation state for a chain walk. */
@@ -192,6 +199,9 @@ function validateInitialNameConstraintsInput(input: InitialNameConstraintsInput)
 	return {
 		ok: true,
 		value: {
+			...(input.maxNameConstraintChecks === undefined
+				? {}
+				: { maxNameConstraintChecks: input.maxNameConstraintChecks }),
 			...(permittedValidation.value === undefined
 				? {}
 				: { permittedSubtrees: permittedValidation.value }),

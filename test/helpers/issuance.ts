@@ -1,5 +1,10 @@
 import { generateKeyPair } from '#micro509/keys';
-import type { BasicConstraints, ParsedCertificate } from '#micro509/x509';
+import type {
+	BasicConstraints,
+	NameConstraints,
+	ParsedCertificate,
+	SubjectAltName,
+} from '#micro509/x509';
 import { createCertificate, createSelfSignedCertificate } from '#micro509/x509';
 
 export interface IssueChainOptions {
@@ -13,10 +18,14 @@ export interface IssueChainOptions {
 	};
 	readonly rootExtensions?: {
 		readonly basicConstraints: BasicConstraints;
+		readonly nameConstraints?: NameConstraints;
+		readonly subjectAltNames?: readonly SubjectAltName[];
 		readonly keyUsage: readonly ('keyCertSign' | 'cRLSign' | 'digitalSignature')[];
 	};
 	readonly intermediateExtensions?: {
 		readonly basicConstraints: BasicConstraints;
+		readonly nameConstraints?: NameConstraints;
+		readonly subjectAltNames?: readonly SubjectAltName[];
 		readonly keyUsage: readonly ('keyCertSign' | 'cRLSign' | 'digitalSignature')[];
 	};
 	readonly leafValidity?: {

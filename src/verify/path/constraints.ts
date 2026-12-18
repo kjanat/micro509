@@ -22,7 +22,11 @@ import {
 	decodeIpAddress,
 	parseIpAddressToBytes,
 } from '#micro509/internal/shared/ip';
-import { isMailboxDomain, presentedSmtpUtf8MailboxDomain } from '#micro509/internal/shared/mailbox';
+import {
+	isMailboxDomain,
+	isSmtpUtf8LocalPart,
+	presentedSmtpUtf8MailboxDomain,
+} from '#micro509/internal/shared/mailbox';
 import { uriAuthorityHost } from '#micro509/internal/shared/uri-host';
 import type {
 	InitialNameConstraintsInput,
@@ -32,6 +36,8 @@ import type {
 	NameConstraintValidationResult,
 	NameConstraintValidationState,
 } from '#micro509/verify/path/constraint-model';
+import { throwMicro509Error } from '#micro509/result/result';
+import { DEFAULT_MAX_NAME_CONSTRAINT_CHECKS } from '#micro509/verify/path/limits';
 import type { ParsedCertificate } from '#micro509/x509/certificate/model';
 import type {
 	NameConstraintForm,
@@ -104,7 +110,12 @@ function nameConstraintDetails(
 export function createNameConstraintValidationState(
 	input: InitialNameConstraintsInput,
 ): NameConstraintValidationState {
+	const { maxNameConstraintChecks = DEFAULT_MAX_NAME_CONSTRAINT_CHECKS } = input;
+	if (!Number.isSafeInteger(maxNameConstraintChecks) || maxNameConstraintChecks < 1) {
+		throw new RangeError('maxNameConstraintChecks must be a positive safe integer');
+	}
 	return {
+		maxNameConstraintChecks,
 		initialPermittedSubtrees: input.permittedSubtrees?.map((subtree) => subtree.base) ?? [],
 		initialExcludedSubtrees: input.excludedSubtrees?.map((subtree) => subtree.base) ?? [],
 	};
@@ -115,26 +126,26 @@ export function createNameConstraintValidationState(
 /** Empty SEQUENCE DER hex — represents an empty subject DN. */
 const EMPTY_SEQUENCE_HEX = '3000';
 
-/**
- * Accumulated name constraint state during root-to-leaf traversal.
- * - `permittedLevels`: each entry is one CA's permittedSubtrees. A name
- *   must match at least one entry in *every* level (intersection semantics).
- * - `excluded`: flat list; a name must NOT match *any* entry.
- */
+/** One bucket per name form. Each permitted level is a separate intersection term. */
+interface ConstraintGroup {
+	readonly permittedLevels: NameConstraintForm[][];
+	readonly excluded: NameConstraintForm[];
+	/** Validate newly accumulated subtrees once, only when this name form occurs. */
+	readonly pending: NameConstraintForm[];
+}
+
 interface AccumulatedNameConstraints {
-	/** One entry per CA that asserted permittedSubtrees; intersection semantics. */
-	readonly permittedLevels: readonly (readonly NameConstraintForm[])[];
-	/** Flat union of all excludedSubtrees seen so far. */
-	readonly excluded: readonly NameConstraintForm[];
+	readonly groups: Map<NameConstraintForm['type'], ConstraintGroup>;
+	remaining: number;
 	/**
 	 * Name forms this engine cannot evaluate that were imposed by a
 	 * **critical** nameConstraints extension above. RFC 5280 §4.2.1.10:
 	 * a subsequent certificate carrying a name of such a form MUST be
 	 * rejected; certificates without one stay acceptable.
 	 */
-	readonly unsupportedCriticalForms: ReadonlySet<UnsupportedDirectForm>;
+	readonly unsupportedCriticalForms: Set<UnsupportedDirectForm>;
 	/** Type-ids of otherName forms imposed the same way; X.509 §9.4.2.2 makes each a distinct form. */
-	readonly unsupportedCriticalOtherNames: ReadonlySet<string>;
+	readonly unsupportedCriticalOtherNames: Set<string>;
 }
 
 type UnsupportedDirectForm = Exclude<UnsupportedNameConstraintForm['type'], 'otherName'>;
@@ -150,23 +161,18 @@ type UnsupportedDirectForm = Exclude<UnsupportedNameConstraintForm['type'], 'oth
 export function evaluateNameConstraints(
 	chain: readonly ParsedCertificate[],
 	state: NameConstraintValidationState,
+	anchorInChain = true,
 ): NameConstraintValidationResult {
-	let accumulated = seedInitialNameConstraints(state);
+	const accumulated: AccumulatedNameConstraints = {
+		groups: new Map(),
+		remaining: state.maxNameConstraintChecks,
+		unsupportedCriticalForms: new Set(),
+		unsupportedCriticalOtherNames: new Set(),
+	};
+	addLevel(accumulated, state.initialPermittedSubtrees, state.initialExcludedSubtrees);
 
-	// Seed constraints from the root (trust anchor). The root's own
-	// names are not checked, but its nameConstraints apply to all
-	// certificates below it in the chain.
-	const root = chain[chain.length - 1];
-	if (root?.nameConstraints !== undefined) {
-		accumulated = accumulateConstraints(
-			accumulated,
-			root.nameConstraints,
-			hasCriticalNameConstraintsExtension(root),
-		);
-	}
-
-	// Walk from just below root toward leaf.
-	for (let index = chain.length - 2; index >= 0; index -= 1) {
+	// Only an included anchor seeds constraints without having its names checked.
+	for (let index = chain.length - 1; index >= 0; index -= 1) {
 		const current = chain[index];
 		if (current === undefined) {
 			throw new Error(`Certificate chain contains undefined at index ${String(index)}`);
@@ -175,7 +181,8 @@ export function evaluateNameConstraints(
 		// RFC 5280 §6.1.3(b)-(c): check names against accumulated permitted (b)
 		// and excluded (c) constraints. §4.2.1.10 exempts self-issued
 		// certificates unless the certificate is the leaf.
-		if (!isSelfIssued(current) || index === 0) {
+		const isAnchor = anchorInChain && index === chain.length - 1;
+		if (!isAnchor && (index === 0 || !isSelfIssued(current))) {
 			const nameCheckResult = checkCertificateNames(current, accumulated, index);
 			if (!nameCheckResult.ok) {
 				return nameCheckResult;
@@ -184,8 +191,8 @@ export function evaluateNameConstraints(
 
 		// RFC 5280 §6.1.4(g): accumulate this certificate's nameConstraints,
 		// intersecting permitted subtrees and unioning excluded subtrees.
-		if (current.nameConstraints !== undefined) {
-			accumulated = accumulateConstraints(
+		if (index > 0 && current.nameConstraints !== undefined) {
+			accumulateConstraints(
 				accumulated,
 				current.nameConstraints,
 				hasCriticalNameConstraintsExtension(current),
@@ -203,74 +210,53 @@ function hasCriticalNameConstraintsExtension(certificate: ParsedCertificate): bo
 	);
 }
 
-/** Converts initial state into the starting accumulated-constraints snapshot. */
-function seedInitialNameConstraints(
-	state: NameConstraintValidationState,
-): AccumulatedNameConstraints {
-	return {
-		permittedLevels:
-			state.initialPermittedSubtrees.length > 0 ? [state.initialPermittedSubtrees] : [],
-		excluded: state.initialExcludedSubtrees,
-		unsupportedCriticalForms: new Set(),
-		unsupportedCriticalOtherNames: new Set(),
-	};
+/** Append one CA's restrictions to this walk without copying ancestor levels. */
+function addLevel(
+	state: AccumulatedNameConstraints,
+	permitted: readonly NameConstraintForm[],
+	excluded: readonly NameConstraintForm[],
+): void {
+	const levels = new Map<NameConstraintForm['type'], NameConstraintForm[]>();
+	function groupFor(base: NameConstraintForm): ConstraintGroup {
+		let group = state.groups.get(base.type);
+		if (group === undefined) {
+			group = { permittedLevels: [], excluded: [], pending: [] };
+			state.groups.set(base.type, group);
+		}
+		group.pending.push(base);
+		return group;
+	}
+	for (const base of excluded) groupFor(base).excluded.push(base);
+	for (const base of permitted) {
+		const group = groupFor(base);
+		let level = levels.get(base.type);
+		if (level === undefined) {
+			level = [];
+			levels.set(base.type, level);
+			group.permittedLevels.push(level);
+		}
+		level.push(base);
+	}
 }
 
-/**
- * Merges one certificate's nameConstraints extension into the running totals.
- *
- * Unsupported constraint forms from a critical extension are recorded so
- * subsequent certificates carrying a name of that form fail closed
- * (RFC 5280 §4.2.1.10). Unsupported forms in a non-critical extension are
- * dropped — the RFC's rejection requirement is scoped to critical
- * extensions (conforming CAs MUST mark nameConstraints critical anyway).
- */
 function accumulateConstraints(
-	current: AccumulatedNameConstraints,
+	state: AccumulatedNameConstraints,
 	constraints: NameConstraints<ParsedNameConstraintForm>,
 	critical: boolean,
-): AccumulatedNameConstraints {
-	const permittedLevels =
-		constraints.permittedSubtrees !== undefined && constraints.permittedSubtrees.length > 0
-			? [
-					...current.permittedLevels,
-					constraints.permittedSubtrees.flatMap((subtree) =>
-						isSupportedNameConstraintForm(subtree.base) ? [subtree.base] : [],
-					),
-				]
-			: current.permittedLevels;
-	const excluded =
-		constraints.excludedSubtrees !== undefined && constraints.excludedSubtrees.length > 0
-			? [
-					...current.excluded,
-					...constraints.excludedSubtrees.flatMap((subtree) =>
-						isSupportedNameConstraintForm(subtree.base) ? [subtree.base] : [],
-					),
-				]
-			: current.excluded;
-	const unsupported = critical ? listUnsupportedNameConstraintForms(constraints) : [];
-	return {
-		permittedLevels,
-		excluded,
-		unsupportedCriticalForms: new Set([
-			...current.unsupportedCriticalForms,
-			...unsupported.flatMap((form) => (form.type === 'otherName' ? [] : [form.type])),
-		]),
-		unsupportedCriticalOtherNames: new Set([
-			...current.unsupportedCriticalOtherNames,
-			...unsupported.flatMap((form) => (form.type === 'otherName' ? [form.typeId] : [])),
-		]),
-	};
-}
-
-/** Collects the unsupported GeneralName forms from a nameConstraints extension. */
-function listUnsupportedNameConstraintForms(
-	constraints: NameConstraints<ParsedNameConstraintForm>,
-): readonly UnsupportedNameConstraintForm[] {
-	return [
-		...(constraints.permittedSubtrees ?? []),
-		...(constraints.excludedSubtrees ?? []),
-	].flatMap((subtree) => (isSupportedNameConstraintForm(subtree.base) ? [] : [subtree.base]));
+): void {
+	function collect(base: ParsedNameConstraintForm): NameConstraintForm[] {
+		if (isSupportedNameConstraintForm(base)) return [base];
+		if (critical) {
+			if (base.type === 'otherName') state.unsupportedCriticalOtherNames.add(base.typeId);
+			else state.unsupportedCriticalForms.add(base.type);
+		}
+		return [];
+	}
+	addLevel(
+		state,
+		constraints.permittedSubtrees?.flatMap(({ base }) => collect(base)) ?? [],
+		constraints.excludedSubtrees?.flatMap(({ base }) => collect(base)) ?? [],
+	);
 }
 
 /** True for name forms this engine can evaluate: dns, email, uri, ip, directoryName, srv. */
@@ -394,7 +380,7 @@ function checkCertificateSubjectAltName(
 	const checkable = checkableResult.value;
 	if (
 		checkable?.type === 'srv' &&
-		accumulatedHasConstraintsOfType('srv', accumulated) &&
+		accumulated.groups.has('srv') &&
 		parsePresentedSrvName(asciiLowercase(checkable.value)) === undefined
 	) {
 		return nameConstraintFailure(
@@ -409,7 +395,7 @@ function checkCertificateSubjectAltName(
 	}
 	if (
 		checkable?.type === 'uri' &&
-		accumulatedHasConstraintsOfType('uri', accumulated) &&
+		accumulated.groups.has('uri') &&
 		uriConstraintHost(checkable.value) === undefined
 	) {
 		return nameConstraintFailure(
@@ -448,7 +434,7 @@ function checkSmtpUtf8Mailbox(
 	mailbox: string,
 	index: number,
 ): NameConstraintValidationResult {
-	const permitted = accumulatedHasEmailConstraints(accumulated)
+	const permitted = accumulated.groups.has('email')
 		? isSmtpUtf8MailboxDomainPermitted(mailbox, accumulated)
 		: true;
 	if (permitted) return { ok: true };
@@ -476,25 +462,10 @@ function isMailboxDomainPermitted(
 	domain: string,
 	accumulated: AccumulatedNameConstraints,
 ): boolean {
-	if (hasMalformedConstraint('email', accumulated)) return false;
-	const matches = (constraint: NameConstraintForm): boolean =>
-		constraint.type === 'email' && matchesMailboxDomainConstraint(domain, constraint.value);
-	if (accumulated.excluded.some(matches)) return false;
-	return accumulated.permittedLevels.every(
-		(level) => !level.some((constraint) => constraint.type === 'email') || level.some(matches),
-	);
-}
-
-/**
- * A dNSName or rfc822Name constraint whose domain is not a well-formed name
- * cannot be compared, so no name of its type is permitted while one is in force.
- */
-function hasMalformedConstraint(
-	type: NameConstraintForm['type'],
-	accumulated: AccumulatedNameConstraints,
-): boolean {
-	return [...accumulated.excluded, ...accumulated.permittedLevels.flat()].some(
-		(constraint) => constraint.type === type && !isWellFormedConstraint(constraint),
+	return permits(accumulated, 'email', (constraint) =>
+		constraint.type === 'email' && matchesMailboxDomainConstraint(domain, constraint.value)
+			? 'match'
+			: 'mismatch',
 	);
 }
 
@@ -553,10 +524,10 @@ function checkCertificateSubjectEmails(
 ): NameConstraintValidationResult {
 	// RFC 9598 §6 checks the subject DN alongside both email SAN forms.
 	// The values map retains only the first occurrence of each attribute.
-	if (!accumulatedHasEmailConstraints(accumulated)) return { ok: true };
+	if (!accumulated.groups.has('email')) return { ok: true };
 	for (const { key, value } of certificate.subject.attributes) {
 		if (key !== 'emailAddress') continue;
-		if (!isNamePermitted({ type: 'email', value }, accumulated)) {
+		if (!permitsSubjectEmail(value, accumulated)) {
 			return nameConstraintFailure(
 				'name_constraints_violated',
 				`subject emailAddress ${value} violates name constraints`,
@@ -572,23 +543,22 @@ function checkCertificateSubjectEmails(
 	return { ok: true };
 }
 
-/** True when any level of accumulated constraints addresses the email name form. */
-function accumulatedHasEmailConstraints(accumulated: AccumulatedNameConstraints): boolean {
-	for (const level of accumulated.permittedLevels) {
-		if (level.some((c) => c.type === 'email')) {
-			return true;
-		}
+/** DN emailAddress values are case-insensitive (RFC 5280 §4.1.2.6), unlike SAN local parts. */
+function permitsSubjectEmail(value: string, accumulated: AccumulatedNameConstraints): boolean {
+	const at = value.lastIndexOf('@');
+	const mailbox = asciiLowercase(value);
+	if (
+		at < 1 ||
+		/[^ -~]/.test(value) ||
+		!isSmtpUtf8LocalPart(value.slice(0, at)) ||
+		!isMailboxDomain(mailbox.slice(at + 1), 'lookup')
+	) {
+		return false;
 	}
-	return accumulated.excluded.some((c) => c.type === 'email');
-}
-
-/** True when any level of accumulated constraints addresses the given name form. */
-function accumulatedHasConstraintsOfType(
-	type: NameConstraintForm['type'],
-	accumulated: AccumulatedNameConstraints,
-): boolean {
-	return [...accumulated.excluded, ...accumulated.permittedLevels.flat()].some(
-		(constraint) => constraint.type === type,
+	return permits(accumulated, 'email', (constraint) =>
+		constraint.type === 'email' && matchesEmailConstraint(mailbox, asciiLowercase(constraint.value))
+			? 'match'
+			: 'mismatch',
 	);
 }
 
@@ -687,30 +657,29 @@ function isNamePermitted(
 	name: NameConstraintForm,
 	accumulated: AccumulatedNameConstraints,
 ): boolean {
-	if (
-		hasMalformedConstraint(name.type, accumulated) ||
-		(endsInRootDot(name) && accumulatedHasConstraintsOfType(name.type, accumulated))
-	) {
-		return false;
-	}
-	// Check excluded — if any match, reject.
-	for (const constraint of accumulated.excluded) {
-		if (nameConstraintMatch(name, constraint) !== 'mismatch') {
-			return false;
+	if (endsInRootDot(name) && accumulated.groups.has(name.type)) return false;
+	return permits(accumulated, name.type, (constraint) => nameConstraintMatch(name, constraint));
+}
+
+/** Charge only actual comparisons, including those that short-circuit a level. */
+function permits(
+	state: AccumulatedNameConstraints,
+	type: NameConstraintForm['type'],
+	match: (base: NameConstraintForm) => NameMatch,
+): boolean {
+	const group = state.groups.get(type);
+	if (group === undefined) return true;
+	if (group.pending.some((base) => !isWellFormedConstraint(base))) return false;
+	group.pending.length = 0;
+	function compare(base: NameConstraintForm): NameMatch {
+		if (state.remaining === 0) {
+			throwMicro509Error('limit_exceeded', 'Path exceeded maxNameConstraintChecks');
 		}
+		state.remaining -= 1;
+		return match(base);
 	}
-	// Check permitted — for each level with relevant constraints,
-	// the name must match at least one.
-	for (const level of accumulated.permittedLevels) {
-		const relevant = level.filter((constraint) => constraint.type === name.type);
-		if (relevant.length === 0) {
-			continue;
-		}
-		if (!relevant.some((constraint) => nameConstraintMatch(name, constraint) === 'match')) {
-			return false;
-		}
-	}
-	return true;
+	if (group.excluded.some((base) => compare(base) !== 'mismatch')) return false;
+	return group.permittedLevels.every((level) => level.some((base) => compare(base) === 'match'));
 }
 
 /** RFC 5280 §4.2.1.6: a dNSName or rfc822Name host in RFC 1034 §3.5 preferred name syntax has no trailing root dot. */

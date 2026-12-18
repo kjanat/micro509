@@ -55,7 +55,7 @@ export type VerifyPurpose = 'serverAuth' | 'clientAuth' | 'ca';
  * - `revocation_indeterminate` — revocation status could not be determined under a hard-fail policy.
  * - `malformed` — a certificate source does not decode as a certificate, or the leaf source holds other than exactly one.
  * - `unsupported` — a certificate source holds a construct micro509 does not decode (see `ParseCertificateErrorCode`).
- * - `limit_exceeded` — a certificate source exceeds a micro509 decoding limit (see `ParseCertificateErrorCode`).
+ * - `limit_exceeded` — name checks exceeded their comparison budget or a certificate source exceeded a decoding limit (see `ParseCertificateErrorCode`).
  */
 export const VERIFY_ERROR_CODES = [
 	'no_trusted_root',
