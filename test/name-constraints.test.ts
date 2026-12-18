@@ -116,6 +116,48 @@ function rawUriNameConstraints(kind: 'permitted' | 'excluded', value: string): U
 }
 
 describe('name constraint fixtures', () => {
+	it('checks every subject emailAddress regardless of attribute order', async () => {
+		const allowed = { type: 'emailAddress', value: 'one@example.com' } as const;
+		const outside = { type: 'emailAddress', value: 'two@other.test' } as const;
+		const permittedSubtrees = [{ base: { type: 'email', value: 'example.com' } }] as const;
+		const excludedSubtrees = [{ base: { type: 'email', value: 'other.test' } }] as const;
+		for (const rootNameConstraints of [{ permittedSubtrees }, { excludedSubtrees }]) {
+			for (const leafSubject of [
+				[allowed, outside],
+				[outside, allowed],
+			]) {
+				const result = await verifyNameConstraintFixture({ rootNameConstraints, leafSubject });
+				expect(result).toMatchObject({
+					ok: false,
+					code: 'name_constraints_violated',
+					index: 0,
+					details: { actual: outside.value },
+				});
+			}
+		}
+		const valid = await verifyNameConstraintFixture({
+			rootNameConstraints: { permittedSubtrees },
+			leafSubject: [allowed, { type: 'emailAddress', value: 'two@example.com' }],
+		});
+		expect(valid.ok).toBe(true);
+	});
+
+	it('checks the subject emailAddress alongside an allowed rfc822Name SAN', async () => {
+		const result = await verifyNameConstraintFixture({
+			rootNameConstraints: {
+				permittedSubtrees: [{ base: { type: 'email', value: 'example.com' } }],
+			},
+			leafSubject: { emailAddress: 'outside@other.test' },
+			leafSubjectAltNames: [{ type: 'email', value: 'one@example.com' }],
+		});
+		expect(result).toMatchObject({
+			ok: false,
+			code: 'name_constraints_violated',
+			index: 0,
+			details: { actual: 'outside@other.test' },
+		});
+	});
+
 	it('covers DNS permitted and excluded subtrees', async () => {
 		const permitted = await verifyNameConstraintFixture({
 			rootNameConstraints: {

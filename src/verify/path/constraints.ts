@@ -309,7 +309,7 @@ function checkCertificateNames(
 		if (!subjectResult.ok) return subjectResult;
 		const sanResult = checkCertificateSubjectAltNames(certificate, accumulated, index);
 		if (!sanResult.ok) return sanResult;
-		return checkCertificateSubjectEmailFallback(certificate, accumulated, index);
+		return checkCertificateSubjectEmails(certificate, accumulated, index);
 	} catch (error) {
 		const refusal = decodeRefusalOf(error, DECODE_REFUSAL_CODES);
 		if (refusal === undefined) throw error;
@@ -546,33 +546,26 @@ function matchesMailboxDomainConstraint(domain: string, constraint: string): boo
 		: domain === constraintDomain;
 }
 
-function checkCertificateSubjectEmailFallback(
+function checkCertificateSubjectEmails(
 	certificate: ParsedCertificate,
 	accumulated: AccumulatedNameConstraints,
 	index: number,
 ): NameConstraintValidationResult {
-	// RFC 5280 §4.2.1.10 applies rfc822Name constraints to the subject DN
-	// emailAddress when the certificate has no subjectAltName extension. This
-	// implementation applies it whenever the SAN carries no rfc822Name.
-	const hasEmailConstraints = accumulatedHasEmailConstraints(accumulated);
-	if (hasEmailConstraints) {
-		const hasSanEmail = certificate.subjectAltNames?.some((san) => san.type === 'email') ?? false;
-		if (!hasSanEmail && certificate.subject.values.emailAddress !== undefined) {
-			const emailForm: NameConstraintForm = {
-				type: 'email',
-				value: certificate.subject.values.emailAddress,
-			};
-			if (!isNamePermitted(emailForm, accumulated)) {
-				return nameConstraintFailure(
-					'name_constraints_violated',
-					`subject emailAddress ${certificate.subject.values.emailAddress} violates name constraints`,
-					index,
-					nameConstraintDetails({
-						subjectCommonName: certificate.subject.values.commonName,
-						actual: certificate.subject.values.emailAddress,
-					}),
-				);
-			}
+	// RFC 9598 §6 checks the subject DN alongside both email SAN forms.
+	// The values map retains only the first occurrence of each attribute.
+	if (!accumulatedHasEmailConstraints(accumulated)) return { ok: true };
+	for (const { key, value } of certificate.subject.attributes) {
+		if (key !== 'emailAddress') continue;
+		if (!isNamePermitted({ type: 'email', value }, accumulated)) {
+			return nameConstraintFailure(
+				'name_constraints_violated',
+				`subject emailAddress ${value} violates name constraints`,
+				index,
+				nameConstraintDetails({
+					subjectCommonName: certificate.subject.values.commonName,
+					actual: value,
+				}),
+			);
 		}
 	}
 

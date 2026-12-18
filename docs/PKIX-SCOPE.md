@@ -161,6 +161,9 @@ tracks the separate question of alternate-target validation and shared path budg
 - [x] Support `nameConstraints` on CA certificates.
 - [x] Support initial permitted/excluded subtrees as validator inputs.
 - [x] Apply constraints across supported name forms, not just DNS SANs.
+- [x] Check every subject DN `emailAddress` against `rfc822Name` constraints,
+      including repeated attributes and certificates that also carry email
+      SANs ([RFC 5280 §4.2.1.10][rfc5280-section-4.2.1.10], [RFC 9598 §6][rfc9598-section-6]).
 - [x] Handle self-issued certificates correctly when evaluating constraints.
 - [x] Enforce SRVName restrictions per [RFC 4985 §4][rfc4985-section-4]: `_Service.Name`,
       `_Service`, or `Name`, the service matched case-insensitively and the
