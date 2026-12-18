@@ -23,6 +23,7 @@ import type {
 	VerifyChainFailure,
 	VerifyPurpose,
 } from '#micro509/verify/model';
+import { checkCandidatePolicy } from '#micro509/verify/path/candidate-policy';
 import { evaluateNameConstraints } from '#micro509/verify/path/constraints';
 import { createSpkiDistrustCheck } from '#micro509/verify/path/distrust';
 import type { ValidationState } from '#micro509/verify/path/input';
@@ -127,6 +128,13 @@ async function validateCandidatePathRaw(
 	) {
 		throw new RangeError('trustAnchor is required to check distrust on a path with a bare anchor');
 	}
+	if (
+		input.pathPolicy !== undefined &&
+		input.anchorCertificateInChain === false &&
+		input.trustAnchor === undefined
+	) {
+		throw new RangeError('trustAnchor is required to apply pathPolicy with a bare anchor');
+	}
 	const chain = input.chain;
 	const distrustFailure = await validatePathDistrust(input, distrust);
 	if (distrustFailure !== undefined) return distrustFailure;
@@ -156,6 +164,15 @@ async function validateCandidatePathRaw(
 		workingParameters,
 	);
 	if (certificateFailure !== undefined) return certificateFailure;
+	if (input.pathPolicy !== undefined) {
+		const rejected = await checkCandidatePolicy(
+			input.pathPolicy,
+			chain,
+			at,
+			input.anchorCertificateInChain === false ? input.trustAnchor : undefined,
+		);
+		if (rejected !== undefined) return rejected;
+	}
 	const pathLengthFailure = validatePathLengthConstraints(chain);
 	if (pathLengthFailure !== undefined) return pathLengthFailure;
 	const policyResult = validatePolicyAndNameConstraints(

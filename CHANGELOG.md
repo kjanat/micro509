@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+The optional `pathPolicy` filter lets applications reject a candidate chain
+and try another issuer or trust anchor. If all anchored candidates fail the
+filter, verification returns `path_policy_rejected`.
+
 ### Added
 
 - Regression tests confirm that revocation checks return `malformed` when
