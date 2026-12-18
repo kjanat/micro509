@@ -18,9 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Regression tests confirm that revocation checks return `malformed` when
-  an earlier entry has an invalid reason code encoding in a complete or delta
-  CRL, or an unreadable `certificateIssuer` in an indirect CRL.
+- CRL regression tests verify the signatures on malformed complete, indirect
+  and delta CRLs independently. If a delta cannot be decoded, a complete CRL
+  still establishes permanent revocation for `keyCompromise`. An empty list
+  or a reversible `certificateHold` instead leaves the check at `malformed`.
 
 ### Fixed
 
