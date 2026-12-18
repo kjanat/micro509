@@ -79,6 +79,20 @@ export interface RevokedEntryCertificateIssuerOverride {
 	readonly names: readonly GeneralName[];
 }
 
+/** Sign the supplied TBSCertList verbatim, including intentionally malformed extensions. */
+export async function signCrlTbs(
+	tbsDer: Uint8Array,
+	signerPrivateKey: CryptoKey,
+): Promise<Uint8Array> {
+	const signatureAlgorithm = getSignatureAlgorithm(signerPrivateKey);
+	const signatureValue = await signBytes(signerPrivateKey, signatureAlgorithm, tbsDer);
+	return sequence([
+		tbsDer,
+		encodeAlgorithmIdentifier(signatureAlgorithm),
+		bitString(signatureValue),
+	]);
+}
+
 export async function withoutCrlNextUpdate(
 	crlDer: Uint8Array,
 	signerPrivateKey: CryptoKey,
@@ -95,13 +109,7 @@ export async function withoutCrlNextUpdate(
 			.filter((_, index) => index !== nextUpdateIndex)
 			.map((child) => sliceElement(tbsDer, child)),
 	);
-	const signatureAlgorithm = getSignatureAlgorithm(signerPrivateKey);
-	const signatureValue = await signBytes(signerPrivateKey, signatureAlgorithm, trimmedTbsDer);
-	return sequence([
-		trimmedTbsDer,
-		encodeAlgorithmIdentifier(signatureAlgorithm),
-		bitString(signatureValue),
-	]);
+	return signCrlTbs(trimmedTbsDer, signerPrivateKey);
 }
 
 export async function withCrlExtension(
@@ -128,13 +136,7 @@ export async function withCrlExtension(
 			.map((child) => sliceElement(tbsDer, child)),
 		extensions,
 	]);
-	const signatureAlgorithm = getSignatureAlgorithm(signerPrivateKey);
-	const signatureValue = await signBytes(signerPrivateKey, signatureAlgorithm, rebuiltTbsDer);
-	return sequence([
-		rebuiltTbsDer,
-		encodeAlgorithmIdentifier(signatureAlgorithm),
-		bitString(signatureValue),
-	]);
+	return signCrlTbs(rebuiltTbsDer, signerPrivateKey);
 }
 
 /** Re-signs a CRL with `issuerDer` as its issuer Name. */
@@ -151,13 +153,7 @@ export async function withCrlIssuer(
 			index === issuerIndex ? issuerDer : sliceElement(tbsDer, child),
 		),
 	);
-	const signatureAlgorithm = getSignatureAlgorithm(signerPrivateKey);
-	const signatureValue = await signBytes(signerPrivateKey, signatureAlgorithm, rebuiltTbsDer);
-	return sequence([
-		rebuiltTbsDer,
-		encodeAlgorithmIdentifier(signatureAlgorithm),
-		bitString(signatureValue),
-	]);
+	return signCrlTbs(rebuiltTbsDer, signerPrivateKey);
 }
 
 export async function addRevokedEntryCertificateIssuers(
@@ -221,13 +217,7 @@ export async function addRevokedEntryCertificateIssuers(
 		childIndex === cursor ? sequence(rebuiltEntries) : sliceElement(tbsDer, child),
 	);
 	const rebuiltTbsDer = sequence(rebuiltTbsChildren);
-	const signatureAlgorithm = getSignatureAlgorithm(signerPrivateKey);
-	const signatureValue = await signBytes(signerPrivateKey, signatureAlgorithm, rebuiltTbsDer);
-	return sequence([
-		rebuiltTbsDer,
-		encodeAlgorithmIdentifier(signatureAlgorithm),
-		bitString(signatureValue),
-	]);
+	return signCrlTbs(rebuiltTbsDer, signerPrivateKey);
 }
 
 /** Re-signs a CRL with the cRLReason of every revoked entry set to the raw ENUMERATED `code`. */
@@ -276,11 +266,5 @@ export async function withRevokedEntryReasonCode(
 			index === revokedIndex ? sequence(rebuiltEntries) : sliceElement(tbsDer, child),
 		),
 	);
-	const signatureAlgorithm = getSignatureAlgorithm(signerPrivateKey);
-	const signatureValue = await signBytes(signerPrivateKey, signatureAlgorithm, rebuiltTbsDer);
-	return sequence([
-		rebuiltTbsDer,
-		encodeAlgorithmIdentifier(signatureAlgorithm),
-		bitString(signatureValue),
-	]);
+	return signCrlTbs(rebuiltTbsDer, signerPrivateKey);
 }

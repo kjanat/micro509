@@ -38,11 +38,18 @@ import { expectRejectedErrorCode, expectRejectedWith } from '#test/helpers/asser
 import {
 	addRevokedEntryCertificateIssuers,
 	encodeUncheckedCrlDistributionPoints,
+	signCrlTbs,
 	withCrlIssuer,
 	withoutCrlNextUpdate,
 	withRevokedEntryReasonCode,
 } from '#test/helpers/crl';
-import { childrenOf, decodeObjectIdentifier, hexToBytes, sliceElement } from '#test/helpers/der';
+import {
+	childAt,
+	childrenOf,
+	decodeObjectIdentifier,
+	hexToBytes,
+	sliceElement,
+} from '#test/helpers/der';
 import { FAR_FUTURE_NEXT_UPDATE } from '#test/helpers/revocation';
 import {
 	createCertificateWithRawExtensions,
@@ -1659,6 +1666,55 @@ describe('crl', () => {
 		});
 	});
 
+	it('rejects a malformed reason before a later revocation in both complete and delta CRLs', async () => {
+		const issuer = { commonName: 'Entry decoding CA' };
+		const ca = await createSelfSignedCertificate({
+			subject: issuer,
+			extensions: { basicConstraints: { ca: true }, keyUsage: ['keyCertSign', 'cRLSign'] },
+		});
+		const signing = {
+			issuer,
+			issuerCertificate: ca.certificate.der,
+			signerPrivateKey: ca.keyPair.privateKey,
+		};
+		const serialNumber = Uint8Array.of(2);
+		const leaf = await createCertificate({
+			...signing,
+			subject: { commonName: 'later.example' },
+			publicKey: (await generateKeyPair()).publicKey,
+			serialNumber,
+		});
+		const input = { certificate: leaf.der, issuerCertificate: ca.certificate.der };
+		const options = { ...signing, nextUpdate: FAR_FUTURE_NEXT_UPDATE };
+		const base = await createCertificateRevocationList({ ...options, crlNumber: 1 });
+		for (const delta of [false, true]) {
+			const list = await createCertificateRevocationList({
+				...options,
+				crlNumber: 2,
+				...(delta ? { baseCrlNumber: 1 } : {}),
+				revokedCertificates: [
+					{ serialNumber: Uint8Array.of(1), reasonCode: 'superseded' },
+					{ serialNumber, reasonCode: 'keyCompromise' },
+				],
+			});
+			const check = (der: Uint8Array) =>
+				checkCertificateRevocationAgainstCrl({
+					...input,
+					...(delta ? { crl: base.der, deltaCrl: der } : { crl: der }),
+				});
+			expect(await check(list.der)).toMatchObject({
+				ok: true,
+				value: { status: 'revoked', reasonCode: 'keyCompromise' },
+			});
+			const malformed = await withMalformedFirstEntry(
+				list.der,
+				OIDS.cRLReason,
+				signing.signerPrivateKey,
+			);
+			expect(await check(malformed)).toMatchObject({ ok: false, code: 'malformed' });
+		}
+	});
+
 	it('merges delta CRL revocation entries over the complete CRL view', async () => {
 		const ca = await createSelfSignedCertificate({
 			subject: { commonName: 'Delta Merge CA' },
@@ -2213,6 +2269,20 @@ describe('crl', () => {
 				crl: indirectCrlDer,
 			}),
 		).toMatchObject({ ok: true, value: { status: 'good' } });
+
+		// The second entry inherits its issuer from the first (RFC 5280 §5.3.3).
+		const malformed = await withMalformedFirstEntry(
+			indirectCrlDer,
+			OIDS.certificateIssuer,
+			crlIssuer.keyPair.privateKey,
+		);
+		expect(
+			await checkCertificateRevocationAgainstCrl({
+				certificate: firstLeaf.pem,
+				issuerCertificate: crlIssuer.certificate.pem,
+				crl: malformed,
+			}),
+		).toMatchObject({ ok: false, code: 'malformed' });
 	});
 
 	it('requires exclusively byte-identical cRLIssuer names for indirect CRLs', async () => {
@@ -5057,6 +5127,15 @@ function rewriteFirstRevokedEntryExtensionValueTag(
 		sliceElement(crlDer, signatureAlgorithm),
 		sliceElement(crlDer, signatureValue),
 	]);
+}
+
+async function withMalformedFirstEntry(
+	crlDer: Uint8Array,
+	oid: string,
+	signerPrivateKey: CryptoKey,
+): Promise<Uint8Array> {
+	const rewritten = rewriteFirstRevokedEntryExtensionValuePayload(crlDer, oid, nullValue());
+	return signCrlTbs(childAt(rewritten, 0), signerPrivateKey);
 }
 
 function rewriteFirstRevokedEntryExtensionValuePayload(
