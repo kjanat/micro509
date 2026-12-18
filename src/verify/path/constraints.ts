@@ -28,6 +28,7 @@ import {
 	presentedSmtpUtf8MailboxDomain,
 } from '#micro509/internal/shared/mailbox';
 import { uriAuthorityHost } from '#micro509/internal/shared/uri-host';
+import { throwMicro509Error } from '#micro509/result/result';
 import type {
 	InitialNameConstraintsInput,
 	NameConstraintValidationFailure,
@@ -36,7 +37,6 @@ import type {
 	NameConstraintValidationResult,
 	NameConstraintValidationState,
 } from '#micro509/verify/path/constraint-model';
-import { throwMicro509Error } from '#micro509/result/result';
 import { DEFAULT_MAX_NAME_CONSTRAINT_CHECKS } from '#micro509/verify/path/limits';
 import type { ParsedCertificate } from '#micro509/x509/certificate/model';
 import type {

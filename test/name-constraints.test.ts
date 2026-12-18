@@ -6,9 +6,9 @@ import {
 	parseCertificatePem,
 	trustAnchorFromCertificate,
 	unwrap,
-	verifyCertificateChain,
 	validateCandidatePath,
 	validateForTlsServer,
+	verifyCertificateChain,
 } from '#micro509';
 import {
 	concatBytes,
@@ -20,9 +20,9 @@ import {
 	tlv,
 	utf8String,
 } from '#micro509/internal/asn1/der';
-import { issueChain } from '#test/helpers/issuance';
-import { expectRejectedWith } from '#test/helpers/assertions';
 import { OIDS } from '#micro509/internal/asn1/oids';
+import { expectRejectedWith } from '#test/helpers/assertions';
+import { issueChain } from '#test/helpers/issuance';
 import {
 	createSelfSignedCertificateWithRawExtensions,
 	legacyMailboxNameConstraints,
