@@ -85,7 +85,7 @@ console.log('DNS names in the certificate', details?.actual);
 [cms]: ./pkcs.md#cms-verification-policy
 [keys]: ./keys.md
 [encrypted]: ./keys.md#encrypted-pkcs-8
-[sig]: ./verification.md#detached-signatures
+[sig]: ./cryptography-recipes.md#detached-signatures
 [identity]: ./verification.md#service-identity-matching
 
 ## Design principles

@@ -313,6 +313,7 @@ const ORDER: SidebarOrder = {
 				'keys',
 				'ssh',
 				'key-derivation',
+				'cryptography-recipes',
 				'revocation',
 				'pkcs',
 				'jose',
