@@ -7,7 +7,8 @@
 import { toHex } from '#micro509/internal/asn1/asn1';
 import type { TrustAnchor } from '#micro509/verify/anchors';
 import type { detail, failure } from '#micro509/verify/errors';
-import type { VerifyChainFailure } from '#micro509/verify/model';
+import type { CandidatePathPolicy, VerifyChainFailure } from '#micro509/verify/model';
+import { checkCandidatePolicy } from '#micro509/verify/path/candidate-policy';
 import type {
 	VerifyCertificateSignatureResult,
 	VerifyPathSignatureChecks,
@@ -168,7 +169,9 @@ export async function buildChainInternal(
 	signatureChecks: VerifyPathSignatureChecks = DEFAULT_SIGNATURE_CHECKS,
 	maxIssuerChecks: number = DEFAULT_MAX_PATH_BUILDING_CHECKS,
 	distrust: (spki: Uint8Array) => Promise<string | undefined> = () => Promise.resolve(undefined),
+	pathPolicy?: CandidatePathPolicy,
 ): Promise<InternalBuildResult> {
+	let rejected: InternalBuildResult | undefined;
 	let selectedAnchor: TrustAnchor | undefined;
 	const candidates = [...intermediates, ...roots];
 	const subjectIndex = new Map<string, ParsedCertificate[]>();
@@ -229,6 +232,8 @@ export async function buildChainInternal(
 			),
 		};
 	}
+	// A rejected anchored route is more useful than diagnostics from unrelated dead ends.
+	if (rejected !== undefined) return rejected;
 	switch (owner.kind) {
 		case 'specific-failure':
 			return { chain: owner.path, foundTrustedRoot: false, failure: owner.failure };
@@ -276,6 +281,17 @@ export async function buildChainInternal(
 		return await searchIssuers(current, path, visited, caBelowCount, pending);
 	}
 
+	async function acceptsPath(
+		path: readonly ParsedCertificate[],
+		anchor?: TrustAnchor,
+	): Promise<boolean> {
+		if (pathPolicy === undefined) return true;
+		const failure = await checkCandidatePolicy(pathPolicy, path, at, anchor);
+		if (failure === undefined) return true;
+		rejected ??= { chain: path, foundTrustedRoot: false, failure };
+		return false;
+	}
+
 	/** Ends the path at a root or a bare trust anchor, or reports `'open'` to keep searching. */
 	async function terminateAtAnchor(
 		current: ParsedCertificate,
@@ -284,7 +300,13 @@ export async function buildChainInternal(
 	): Promise<readonly ParsedCertificate[] | undefined | 'open'> {
 		if (
 			rootFingerprints.has(fingerprint(current)) &&
-			(await verifyInheritedLinks(path, pending, certificateWorkingKey(current), path.length - 2))
+			(await verifyInheritedLinks(
+				path,
+				pending,
+				certificateWorkingKey(current),
+				path.length - 2,
+			)) &&
+			(await acceptsPath(path))
 		) {
 			return path;
 		}
@@ -292,8 +314,9 @@ export async function buildChainInternal(
 			verifyAnchor: verifyAnchorOnce,
 			charge: chargeBudget,
 			distrust,
-			completesPath: (anchor) =>
-				verifyInheritedLinks(path, pending, anchorWorkingKey(anchor), path.length - 1),
+			completesPath: async (anchor) =>
+				(await verifyInheritedLinks(path, pending, anchorWorkingKey(anchor), path.length - 1)) &&
+				(await acceptsPath(path, anchor)),
 		});
 		if (budget.exhausted) return undefined;
 		if (!matchedAnchor.matched) {
@@ -305,7 +328,7 @@ export async function buildChainInternal(
 	}
 
 	/**
-	 * Searches the issuers of `current`. A subtree that carries deferred links
+	 * Searches the issuers of `current`. A subtree with deferred links or a caller policy
 	 * depends on the path below it, so it skips the dead-end memo.
 	 */
 	async function searchIssuers(
@@ -315,7 +338,10 @@ export async function buildChainInternal(
 		caBelowCount: number,
 		pending: readonly number[],
 	): Promise<readonly ParsedCertificate[] | undefined> {
-		const memoKey = pending.length === 0 ? `${fingerprint(current)}:${caBelowCount}` : undefined;
+		const memoKey =
+			pathPolicy === undefined && pending.length === 0
+				? `${fingerprint(current)}:${caBelowCount}`
+				: undefined;
 		const memoized = memoKey === undefined ? undefined : deadEnds.get(memoKey);
 		if (memoized !== undefined) {
 			consider(rebaseDiagnostic(memoized.diagnostic, memoized.nodeIndex, path));

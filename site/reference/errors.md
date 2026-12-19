@@ -205,6 +205,7 @@ codes by the check that failed.
 `public_key_distrusted`,
 `path_length_exceeded`,
 `path_building_limit_exceeded`,
+`path_policy_rejected`,
 `revocation_indeterminate`, `self_signed_leaf_not_allowed`, `signature_invalid`,
 `subject_alt_name_mismatch`, `unrecognized_critical_extension`,
 `unsupported_initial_name_constraints`, `unsupported_name_constraints`,

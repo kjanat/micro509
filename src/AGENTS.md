@@ -78,6 +78,11 @@ Compact JWS and JWT support RS256/384/512, ES256/384 and native ML-DSA-44/65/87.
   A root that leaves a deferred link unverified falls through to the bare
   anchors. An anchor that does gives way to the next matching anchor, and
   the search stays open when none completes the path.
+- Once deferred links verify, `acceptsPath` applies the caller's `pathPolicy`.
+  A rejection keeps the search open for other anchors and issuers. If no
+  route succeeds, return `path_policy_rejected` unless the search exhausted
+  its budget. Skip dead-end memoisation whenever a policy is present: the
+  same issuer may be acceptable with different certificates below it.
 
 ## X.509 codecs
 

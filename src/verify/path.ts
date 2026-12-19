@@ -77,9 +77,9 @@ export async function verifyPath(input: VerifyPathInput): Promise<VerifyChainRes
  * Builds a signature-verified path from a leaf certificate to a trusted root.
  *
  * Parses the supplied certificates, walks the issuer chain, and returns the
- * first path whose links pass. Each link checks the signature, the issuer's
- * validity period, CA and keyCertSign constraints, path length, and key
- * identifiers. {@linkcode validateCandidatePath} checks the leaf's validity
+ * first path whose links and optional `pathPolicy` pass. Each link checks
+ * the signature, the issuer's validity period, CA and keyCertSign constraints,
+ * path length, and key identifiers. {@linkcode validateCandidatePath} checks the leaf's validity
  * period, unrecognized critical extensions, certificate policies, name
  * constraints, and leaf purpose. The all-in-one
  * {@linkcode verifyCertificateChain} also checks service identity and
@@ -143,6 +143,7 @@ async function buildCandidatePathRaw(input: BuildCandidatePathInput): Promise<
 		signatureChecks,
 		input.maxPathBuildingChecks,
 		distrust,
+		input.pathPolicy,
 	);
 	const chain = buildResult.chain;
 

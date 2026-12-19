@@ -248,6 +248,32 @@ validation alone do not reject this compromised key. The intermediates were
 also revoked. The repository's [offline incident tests](https://github.com/kjanat/micro509/blob/master/test/emudhra.test.ts)
 exercise their issuer CRLs, with [fixture provenance and hashes](https://github.com/kjanat/micro509/blob/master/test/fixtures/emudhra/README.md).
 
+## Filter candidate paths
+
+Use `pathPolicy` when a restriction depends on the whole path, the selected
+anchor or the evaluation time. Checking only the result of
+`verifyCertificateChain` would miss an acceptable alternative. The verifier
+calls your filter on each anchored candidate before full validation. Return
+`true` to continue validation or `false` to try another route. The filter can
+return a promise. Exceptions and rejected promises abort the call.
+
+Treat the candidate as read-only. Its `chain` starts with the leaf. The anchor
+is `path.root` if `path.anchorCertificateInChain` is true, otherwise it is
+`path.trustAnchor`. In the latter case, `path.root` is still a path certificate.
+The second argument is a copy of the verification time (`at`).
+
+The [tested example](https://github.com/kjanat/micro509/blob/master/test/path-policy.test.ts)
+uses a caller-supplied set of known root public keys. Starting at
+2027-03-15 00:00 UTC, it rejects P-256 keys in non-leaf positions on paths to
+those roots. A P-256 leaf under a P-384 CA still passes this filter. This
+illustrates a [Chromium policy](https://github.com/chromium/chromium/commit/fe67a4f3cc8c1cd6374c492cb6edfdb6a704b205).
+micro509 supplies no browser root list, cutoff or host preload rules.
+
+`buildCandidatePath` applies the same filter during search. The existing
+`maxPathBuildingChecks` budget still applies. Passing `pathPolicy` directly to
+`validateCandidatePath` checks only the supplied path and requires `trustAnchor`
+for a bare anchor. The filter cannot override certificate validation failures.
+
 ## Verification purposes
 
 Four built-in validation profiles. `serverAuth`,
@@ -492,6 +518,7 @@ See the [error reference](../reference/errors.md) for other operations.
 - `certificate_expired` — Certificate outside validity window.
 - `path_building_limit_exceeded` — Path building exceeded bounded work limits.
 - `self_signed_leaf_not_allowed` — Self-signed leaf without explicit opt-in.
+- `path_policy_rejected` — The application filter rejected the available anchored paths.
 - `public_key_distrusted` — Certificate or anchor public key is distrusted.
 
 ### Signatures and issuers

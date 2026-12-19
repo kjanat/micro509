@@ -409,6 +409,7 @@ export type {
 	CandidatePath,
 	CandidatePathAnchor,
 	CandidatePathCertificates,
+	CandidatePathPolicy,
 	CertificateSource,
 	ChainRevocationInput,
 	ConstrainedPolicy,

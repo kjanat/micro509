@@ -33,6 +33,7 @@ export type VerifyPurpose = 'serverAuth' | 'clientAuth' | 'ca';
  * - `ca_required` — an issuer lacks `basicConstraints.ca = true`.
  * - `key_cert_sign_required` — an issuer has keyUsage but omits `keyCertSign`.
  * - `path_length_exceeded` — the number of CA certificates below an issuer exceeds its pathLength.
+ * - `path_policy_rejected` — the caller rejected the available anchored paths.
  * - `path_building_limit_exceeded` — candidate-path construction exceeded its bounded work limits.
  * - `authority_key_identifier_mismatch` — a certificate's AKI does not match the issuer's SKI.
  * - `extended_key_usage_invalid` — the leaf certificate lacks the required EKU for the requested purpose.
@@ -65,6 +66,7 @@ export const VERIFY_ERROR_CODES = [
 	'ca_required',
 	'key_cert_sign_required',
 	'path_length_exceeded',
+	'path_policy_rejected',
 	'path_building_limit_exceeded',
 	'authority_key_identifier_mismatch',
 	'extended_key_usage_invalid',
@@ -138,8 +140,18 @@ export interface VerifyChainFailure
 
 // Build candidate path
 
+/**
+ * Application filter for an anchored candidate, before full path validation.
+ * Return true to proceed or false to try another route. The second argument is
+ * a copy of the evaluation time. Treat the candidate as read-only. A thrown
+ * exception or rejected promise aborts the operation and propagates to the caller.
+ */
+export type CandidatePathPolicy = (path: CandidatePath, at: Date) => boolean | Promise<boolean>;
+
 /** Input for {@linkcode buildCandidatePath}. */
 export interface BuildCandidatePathInput {
+	/** Optional application filter. A rejection keeps issuer and anchor search open. */
+	readonly pathPolicy?: CandidatePathPolicy;
 	/**
 	 * SHA-256 hashes of complete DER SubjectPublicKeyInfo values to distrust.
 	 * Supply 64 hexadecimal characters per hash (case-insensitive, no separators).
@@ -181,9 +193,9 @@ export type CandidatePath = CandidatePathCertificates & CandidatePathAnchor;
 export interface CandidatePathCertificates {
 	/** Parsed end-entity certificate. */
 	readonly leaf: ParsedCertificate;
-	/** Full chain in leaf-to-root order (includes both leaf and root). */
+	/** Certificates in leaf-to-root order. A bare trust anchor is separate. */
 	readonly chain: readonly ParsedCertificate[];
-	/** Trusted root that terminates the path. */
+	/** Last certificate in the path. With a bare anchor this is not the anchor. */
 	readonly root: ParsedCertificate;
 }
 
@@ -211,6 +223,8 @@ export type BuildCandidatePathResult =
 export interface ValidateCandidatePathInput
 	extends PolicyValidationInput,
 		InitialNameConstraintsInput {
+	/** Optional application filter for this one path. Bare anchors require trustAnchor. */
+	readonly pathPolicy?: CandidatePathPolicy;
 	/**
 	 * SHA-256 hashes of complete DER SubjectPublicKeyInfo values to distrust.
 	 * Supply 64 hexadecimal characters per hash (case-insensitive, no separators).
@@ -245,7 +259,7 @@ export interface ValidateCandidatePathInput
 	 * reports such a value as `oversizedExplicitText` or `oversizedOrganization`.
 	 */
 	readonly rejectOversizedDisplayText?: boolean;
-	/** Bare anchor returned by buildCandidatePath. Required for distrust checks when anchorCertificateInChain is false. */
+	/** Bare anchor returned by buildCandidatePath. Required for distrust checks or pathPolicy when anchorCertificateInChain is false. */
 	readonly trustAnchor?: TrustAnchor;
 	/**
 	 * Caller verifiers for signature algorithms micro509 does not verify through
