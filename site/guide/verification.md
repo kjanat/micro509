@@ -256,6 +256,8 @@ anchor or the evaluation time. Checking only the result of
 calls your filter on each anchored candidate before full validation. Return
 `true` to continue validation or `false` to try another route. The filter can
 return a promise. Exceptions and rejected promises abort the call.
+Once a candidate passes the filter, the verifier validates that path. If
+validation fails, it returns the failure without trying another path.
 
 Treat the candidate as read-only. Its `chain` starts with the leaf. The anchor
 is `path.root` if `path.anchorCertificateInChain` is true, otherwise it is
