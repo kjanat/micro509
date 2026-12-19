@@ -61,6 +61,11 @@ not change it. Inspect non-RFC status in the official source catalogues.
 
 ## CONVENTIONS
 
+- Follow the [reader-first documentation rules](../AGENTS.md#write-documentation-for-the-reader)
+  for authored pages. Lead with the reader's usual task or the support
+  decision. Put supporting evidence and exceptional cases where readers can
+  find them when needed. Keep patch rationale out of authored docs and leave
+  imported standards untouched.
 - The skill owns the research procedure. Do not maintain another checklist here.
 - `census` scans the indexed corpus completely; `search` is a bounded excerpt
   lookup. Inspect authored scope and unindexed material separately.
