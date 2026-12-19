@@ -33,6 +33,8 @@ test/
   [extension defaults and criticality](extension-registry.test.ts).
 - [Chain validation](verify.test.ts), [service identity](identity.test.ts)
   and [RFC 9525 fixtures](identity-fixtures.test.ts).
+- [Candidate path policy](path-policy.test.ts) covers the P-256 cutoff,
+  bare anchors and alternate paths through cross-signed or shared issuers.
 - [CRLs](crl.test.ts), [revocation](revocation.test.ts),
   [OCSP](ocsp.test.ts) and [OCSP fixtures](ocsp-fixtures.test.ts).
 - [Caller signature verifiers](signature-verifiers.test.ts) cover chains,
