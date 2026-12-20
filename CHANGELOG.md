@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-20
+
 The optional `pathPolicy` filter lets applications reject a candidate chain
 and try another issuer or trust anchor. If all anchored candidates fail the
 filter, verification returns `path_policy_rejected`.
@@ -2413,7 +2415,8 @@ Initial prerelease. API may change before 1.0.
 - Zero runtime dependencies, WebCrypto-native, tree-shakeable subpath exports;
   runs on Node, Bun, Deno, browsers, and Cloudflare Workers.
 
-[Unreleased]: https://github.com/kjanat/micro509/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/kjanat/micro509/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/kjanat/micro509/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/kjanat/micro509/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/kjanat/micro509/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/kjanat/micro509/compare/v0.19.2...v0.20.0
