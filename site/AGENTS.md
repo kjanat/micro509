@@ -32,6 +32,9 @@ site/
 - Keep claims aligned with `docs/PKIX-SCOPE.md` and test-backed behavior.
 - The import-map setup is pre-release-specific; update it with package publishing strategy changes.
 - Preserve sidebar/nav grouping by user task: guide, API, reference.
+- Put the everyday workflow first. Teach the choice, then show the code.
+  Move niche cases to the right section or guide. Update the explanation in
+  place rather than appending a note to justify a change.
 - `guide/keys.md` covers challenge verification and RSA rebinding.
   `guide/certificates.md` covers exact SPKI comparison and checking protected
   keys. Keep the SSH, JOSE and PKCS guides aligned with `reference/errors.md`.

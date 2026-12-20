@@ -26,6 +26,7 @@ import { matchServiceIdentity } from '#micro509/verify/identity';
 import type {
 	BuildCandidatePathInput,
 	CandidatePath,
+	CandidatePathPolicy,
 	CertificateSource,
 	VerifiedCertificateChain,
 	VerifyChainFailure,
@@ -58,6 +59,8 @@ export interface ChainRevocationInput {
 export interface VerifyCertificateChainInput
 	extends PolicyValidationInput,
 		InitialNameConstraintsInput {
+	/** Optional filter applied to each anchored candidate before validation. */
+	readonly pathPolicy?: CandidatePathPolicy;
 	/**
 	 * SHA-256 hashes of complete DER SubjectPublicKeyInfo values to distrust.
 	 * Supply 64 hexadecimal characters per hash (case-insensitive, no separators).
@@ -328,6 +331,7 @@ function baseChainInput(
 			trustAnchors: input.trustAnchors,
 		}),
 		...(input.at !== undefined && { at: input.at }),
+		...(input.pathPolicy !== undefined && { pathPolicy: input.pathPolicy }),
 		...(input.maxPathBuildingChecks !== undefined && {
 			maxPathBuildingChecks: input.maxPathBuildingChecks,
 		}),

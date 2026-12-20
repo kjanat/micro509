@@ -33,6 +33,19 @@ even when the local hook is unavailable.
 
 ## Write documentation for the reader
 
+- Put the everyday workflow first. Read the existing page and neighboring
+  guides before editing. Identify who lands there, what they came to do, and
+  what they already know. Show the usual path before optional controls, rare
+  cases, implementation details, or incident history.
+- Teach the choice, then show the code. Say when to use each option and what
+  changes for the reader. Give the smallest realistic example that lets them
+  act. Put deeper reference material and case studies after the example or
+  link to the page meant for that audience.
+- Update the explanation that owns the concept instead of appending a note.
+  Reorder, replace, or delete prose when it makes the page work better. If the
+  change gives the reader no new decision, action, or useful fact, leave the
+  public docs alone. Put patch rationale in the commit or review, and release
+  history in the changelog. Don't make users read a defense of the diff.
 - Give each example one question to answer. Use descriptive names, separate
   steps with blank lines and show the result that answers the question.
   Explain why a step matters or what a field means. Skip narration of obvious

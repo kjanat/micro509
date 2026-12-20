@@ -46,6 +46,7 @@ export type {
 	CandidatePath,
 	CandidatePathAnchor,
 	CandidatePathCertificates,
+	CandidatePathPolicy,
 	CertificateSource,
 	ValidateCandidatePathInput,
 	ValidateCandidatePathResult,

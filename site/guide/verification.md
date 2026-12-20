@@ -149,105 +149,6 @@ if (result.ok) {
 
 </details>
 
-## Distrust a public key
-
-`subjectPublicKeyInfoFingerprint(cert)` returns SHA-256 over the certificate's
-DER SubjectPublicKeyInfo as `{ bytes, hex, colonHex }`. Supply one or more
-64-digit hexadecimal SHA-256 values through `distrustedSpkiSha256` to
-`verifyCertificateChain`, `buildCandidatePath`, `validateCandidatePath`, or
-any `validateFor*` profile. Values are case-insensitive and must not contain
-colons. The default list is empty. Invalid values throw `RangeError`.
-
-The check applies to every certificate key in candidate paths, including
-cross-signs and roots, and to bare trust anchors. Path building can try another
-unblocked issuer candidate. A blocked key fails with
-`public_key_distrusted`; `details.actual` is its lowercase SHA-256 hex value.
-On an error, there is no returned chain. `error.index` identifies the
-certificate's position in the candidate path. A bare trust anchor has no index.
-micro509 ships no blocklist and makes no network lookup. The caller supplies
-and updates the list.
-
-This is application trust policy. [RFC 5280 §6.2](https://www.rfc-editor.org/rfc/rfc5280.html#section-6.2)
-allows additional restrictions on acceptable certification paths.
-
-When validating a path built against a bare trust anchor, pass the
-`buildCandidatePath` result's `value.trustAnchor` and set
-`anchorCertificateInChain: false` on `validateCandidatePath`. When the
-distrust list is nonempty, omitting that anchor throws `RangeError` because the
-bare anchor's public key must also be checked.
-
-### eMudhra: one compromised key, two issuer paths
-
-In October 2026, eight eMudhra intermediate CA keys were found to be
-compromised. The same keys also appeared in Sectigo cross-certificates.
-[The published incident evidence](https://emudhra.we-have-a-problem.com/)
-includes both paths. Removing the eMudhra root alone does not block the path
-through Sectigo's AAA Certificate Services root.
-
-Run this example against the actual DV G3B certificates. It loads copies
-hosted with these docs, uses a fixed verification time, and prints the
-intermediate's fingerprint and the verification result for each issuer path.
-The distrust list contains the published compromised key hash.
-
-<LiveCode data-output="deterministic">
-
-```ts
-import {
-  parseCertificatesFromSource,
-  subjectPublicKeyInfoFingerprint,
-  verifyCertificateChain,
-} from 'micro509';
-
-const fixtures = new URL('../fixtures/emudhra/', import.meta.url);
-async function loadFixture(name: string) {
-  const response = await fetch(new URL(name, fixtures));
-  if (!response.ok) throw new Error(`Fixture download failed: ${name}`);
-  return response;
-}
-const aaaRoot = new Uint8Array(
-  await (await loadFixture('aaa-certificate-services-root.crt')).arrayBuffer(),
-);
-const compromisedKey =
-  'ebed6475c2c2d80fcb199f3fe8dd6e6b3ce60b77eb15d4e42c3dec0c6f5b5105';
-
-for (const host of [
-  'dv-g3b-emudhra.we-have-a-problem.com',
-  'dv-g3b-aaa-emudhra.we-have-a-problem.com',
-]) {
-  const pem = await (await loadFixture(`${host}.pem`)).text();
-  const [leaf, intermediate, embeddedRoot] = parseCertificatesFromSource(pem);
-  if (!leaf || !intermediate) throw new Error('Incomplete incident fixture');
-
-  const fingerprint = await subjectPublicKeyInfoFingerprint(intermediate);
-  console.log(host, { intermediate: intermediate.subject.values, fingerprint });
-  const input = {
-    leaf: leaf.der,
-    intermediates: [intermediate.der],
-    roots: [embeddedRoot?.der ?? aaaRoot],
-    at: new Date('2026-10-23T20:00:00Z'),
-  };
-  const baseline = await verifyCertificateChain(input);
-  console.log('Without distrust or revocation evidence:', baseline.ok);
-  const blocked = await verifyCertificateChain({
-    ...input,
-    distrustedSpkiSha256: [compromisedKey],
-  });
-  console.log('With the compromised key blocked:', blocked);
-}
-```
-
-</LiveCode>
-
-Both baseline paths validate with the supplied roots at that time. Both then
-fail with `error.code: 'public_key_distrusted'`, `error.index: 1`, and the same
-SPKI hash in `error.details.actual`. The intermediate certificates have
-different issuers but carry the same compromised public key.
-
-The baseline omits revocation evidence to demonstrate why signature and path
-validation alone do not reject this compromised key. The intermediates were
-also revoked. The repository's [offline incident tests](https://github.com/kjanat/micro509/blob/master/test/emudhra.test.ts)
-exercise their issuer CRLs, with [fixture provenance and hashes](https://github.com/kjanat/micro509/blob/master/test/fixtures/emudhra/README.md).
-
 ## Verification purposes
 
 Four built-in validation profiles. `serverAuth`,
@@ -438,6 +339,10 @@ Pass `signatureVerifiers` to the operation that checks the signature.
 
 ## Advanced validation policy
 
+Use the default checks above for ordinary certificate verification. Add a
+[key blocklist](#distrust-a-public-key) or a [candidate filter](#filter-candidate-paths)
+when your application needs additional trust restrictions.
+
 Path building tries every issuer candidate and bare trust anchor whose subject
 matches, so an input with many same-subject certificates costs more work than
 its size suggests. `maxPathBuildingChecks` on `verifyCertificateChain`,
@@ -466,6 +371,169 @@ micro509 applies the same policy to the organization.
 `display_text_oversized` instead, and `details.userNoticeField` names the
 field. PKITS 4.8.19 leaves that choice for `explicitText` to the application.
 
+## Distrust a public key
+
+`subjectPublicKeyInfoFingerprint(cert)` returns SHA-256 over the certificate's
+DER SubjectPublicKeyInfo as `{ bytes, hex, colonHex }`. Supply one or more
+64-digit hexadecimal SHA-256 values through `distrustedSpkiSha256` to
+`verifyCertificateChain`, `buildCandidatePath`, `validateCandidatePath`, or
+any `validateFor*` profile. Values are case-insensitive and must not contain
+colons. The default list is empty. Invalid values throw `RangeError`.
+
+The check applies to every certificate key in candidate paths, including
+cross-signs and roots, and to bare trust anchors. Path building can try another
+unblocked issuer candidate. A blocked key fails with
+`public_key_distrusted`; `details.actual` is its lowercase SHA-256 hex value.
+On an error, there is no returned chain. `error.index` identifies the
+certificate's position in the candidate path. A bare trust anchor has no index.
+micro509 ships no blocklist and makes no network lookup. The caller supplies
+and updates the list.
+
+This is application trust policy. [RFC 5280 §6.2](https://www.rfc-editor.org/rfc/rfc5280.html#section-6.2)
+allows additional restrictions on acceptable certification paths.
+
+When validating a path built against a bare trust anchor, pass the
+`buildCandidatePath` result's `value.trustAnchor` and set
+`anchorCertificateInChain: false` on `validateCandidatePath`. When the
+distrust list is nonempty, omitting that anchor throws `RangeError` because the
+bare anchor's public key must also be checked.
+
+### eMudhra: one compromised key, two issuer paths
+
+In October 2026, eight eMudhra intermediate CA keys were found to be
+compromised. The same keys also appeared in Sectigo cross-certificates.
+[The published incident evidence](https://emudhra.we-have-a-problem.com/)
+includes both paths. Removing the eMudhra root alone does not block the path
+through Sectigo's AAA Certificate Services root.
+
+Run this example against the actual DV G3B certificates. It loads copies
+hosted with these docs, uses a fixed verification time, and prints the
+intermediate's fingerprint and the verification result for each issuer path.
+The distrust list contains the published compromised key hash.
+
+<LiveCode data-output="deterministic">
+
+```ts
+import {
+  parseCertificatesFromSource,
+  subjectPublicKeyInfoFingerprint,
+  verifyCertificateChain,
+} from 'micro509';
+
+const fixtures = new URL('../fixtures/emudhra/', import.meta.url);
+async function loadFixture(name: string) {
+  const response = await fetch(new URL(name, fixtures));
+  if (!response.ok) throw new Error(`Fixture download failed: ${name}`);
+  return response;
+}
+const aaaRoot = new Uint8Array(
+  await (await loadFixture('aaa-certificate-services-root.crt')).arrayBuffer(),
+);
+const compromisedKey =
+  'ebed6475c2c2d80fcb199f3fe8dd6e6b3ce60b77eb15d4e42c3dec0c6f5b5105';
+
+for (const host of [
+  'dv-g3b-emudhra.we-have-a-problem.com',
+  'dv-g3b-aaa-emudhra.we-have-a-problem.com',
+]) {
+  const pem = await (await loadFixture(`${host}.pem`)).text();
+  const [leaf, intermediate, embeddedRoot] = parseCertificatesFromSource(pem);
+  if (!leaf || !intermediate) throw new Error('Incomplete incident fixture');
+
+  const fingerprint = await subjectPublicKeyInfoFingerprint(intermediate);
+  console.log(host, { intermediate: intermediate.subject.values, fingerprint });
+  const input = {
+    leaf: leaf.der,
+    intermediates: [intermediate.der],
+    roots: [embeddedRoot?.der ?? aaaRoot],
+    at: new Date('2026-10-23T20:00:00Z'),
+  };
+  const baseline = await verifyCertificateChain(input);
+  console.log('Without distrust or revocation evidence:', baseline.ok);
+  const blocked = await verifyCertificateChain({
+    ...input,
+    distrustedSpkiSha256: [compromisedKey],
+  });
+  console.log('With the compromised key blocked:', blocked);
+}
+```
+
+</LiveCode>
+
+Both baseline paths validate with the supplied roots at that time. Both then
+fail with `error.code: 'public_key_distrusted'`, `error.index: 1`, and the same
+SPKI hash in `error.details.actual`. The intermediate certificates have
+different issuers but carry the same compromised public key.
+
+The baseline omits revocation evidence to demonstrate why signature and path
+validation alone do not reject this compromised key. The intermediates were
+also revoked. The repository's [offline incident tests](https://github.com/kjanat/micro509/blob/master/test/emudhra.test.ts)
+exercise their issuer CRLs, with [fixture provenance and hashes](https://github.com/kjanat/micro509/blob/master/test/fixtures/emudhra/README.md).
+
+## Filter candidate paths
+
+Use [`distrustedSpkiSha256`](#distrust-a-public-key) to block a known key
+wherever it appears. Use `pathPolicy` when a decision depends on the whole chain,
+its trust anchor, or the verification time. Checking the final result can
+reject a chain, but it cannot ask the builder to try another issuer.
+
+Say your application accepts at most one intermediate. The filter can reject
+a longer cross-signed route while still allowing a shorter route for the same
+leaf. Pass your PEM inputs and expected hostname to this function:
+
+```ts
+import { verifyCertificateChain } from 'micro509';
+
+export function verifyServer(
+  leaf: string,
+  intermediates: readonly string[],
+  roots: readonly string[],
+  hostname: string,
+) {
+  return verifyCertificateChain({
+    leaf,
+    intermediates,
+    roots,
+    purpose: 'serverAuth',
+    serviceIdentity: { type: 'dns', value: hostname },
+    pathPolicy(path) {
+      // Exclude the leaf and, if present in the chain, the root.
+      const issuers = path.chain.slice(
+        1,
+        path.anchorCertificateInChain ? -1 : undefined,
+      );
+      return issuers.length <= 1;
+    },
+  });
+}
+```
+
+The filter sees a candidate after its links have been verified to a trust
+anchor, but before full certificate validation. Return `false` to keep
+searching. Return `true` to validate that candidate. If validation fails, the
+verifier returns the failure without trying another path.
+
+If the search finishes with only rejected anchored candidates, the failure
+is `path_policy_rejected`. The [search budget](#advanced-validation-policy)
+still takes precedence. The filter can be async; thrown exceptions and
+rejected promises abort verification.
+
+Treat the candidate as read-only. `path.chain` starts with the leaf. The anchor
+is `path.root` if `path.anchorCertificateInChain` is true and `path.trustAnchor`
+otherwise. The second filter argument is a copy of the verification time (`at`).
+
+`buildCandidatePath` also applies `pathPolicy` during search.
+`validateCandidatePath` checks only the path you supplied. Pass `trustAnchor`
+when that path ends at a bare anchor.
+
+### Example: apply a cutoff to selected trust anchors
+
+The [Chromium-inspired test](https://github.com/kjanat/micro509/blob/master/test/path-policy.test.ts)
+uses both the supplied verification time and a caller-managed set of known
+root keys. At the cutoff it rejects P-256 CA keys on paths to those roots
+without rejecting a P-256 leaf solely for its curve. micro509 supplies no
+browser root list, cutoff, or host preload rules.
+
 ## Error codes
 
 ::: info Stability
@@ -492,6 +560,7 @@ See the [error reference](../reference/errors.md) for other operations.
 - `certificate_expired` — Certificate outside validity window.
 - `path_building_limit_exceeded` — Path building exceeded bounded work limits.
 - `self_signed_leaf_not_allowed` — Self-signed leaf without explicit opt-in.
+- `path_policy_rejected` — The application filter rejected the available anchored paths.
 - `public_key_distrusted` — Certificate or anchor public key is distrusted.
 
 ### Signatures and issuers
@@ -575,233 +644,18 @@ if (result.ok) {
 
 </LiveCode>
 
-## Hash bytes and generate OAuth values
+## Other verification workflows
 
-`sha256` hashes just the supplied byte view and returns 32 bytes. For PKCE
-S256, hash the ASCII **verifier string**, not the original random bytes.
-Generate state and verifier independently. Each `randomBytes` call accepts an
-integer from 1 through 65,536 and fails if secure randomness is unavailable.
+<span id="hash-bytes-and-generate-oauth-values"></span>
+<span id="authenticate-webhook-bytes"></span>
+<span id="detached-signatures"></span>
+<span id="verify-with-an-imported-key"></span>
 
-<LiveCode>
+For raw bytes rather than certificate chains, see [Cryptography recipes](./cryptography-recipes.md):
 
-```ts
-import { randomBytes, sha256 } from 'micro509/crypto';
-import { base64UrlEncode } from 'micro509/jose';
-
-const state = base64UrlEncode(randomBytes(32));
-const verifier = base64UrlEncode(randomBytes(32));
-
-async function challenge(verifier: string) {
-  const ascii = new TextEncoder().encode(verifier);
-  const digest = await sha256(ascii);
-  return base64UrlEncode(digest);
-}
-
-const codeChallenge = await challenge(verifier);
-console.log('OAuth state', state);
-console.log('PKCE verifier', verifier);
-console.log('S256 challenge', codeChallenge);
-
-// The verifier from RFC 7636 Appendix B always produces the published challenge.
-const example = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
-const reference = await challenge(example);
-const expected = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
-if (reference !== expected) throw new Error('RFC 7636 challenge mismatch');
-console.log('RFC 7636 challenge', reference);
-```
-
-</LiveCode>
-
-Keep the verifier for the token exchange. See
-[RFC 7636 §4.1](https://www.rfc-editor.org/rfc/rfc7636.html#section-4.1)
-and the [Appendix B example](https://www.rfc-editor.org/rfc/rfc7636.html#appendix-B).
-
-## Authenticate webhook bytes
-
-Import the shared secret once and reuse the non-extractable key. Verify
-the original body bytes **before** parsing JSON. The application handles
-the header format. This example uses
-[GitHub's webhook fixture](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries#testing-the-webhook-payload-validation),
-then signs and verifies a fresh delivery with the same secret.
-
-<LiveCode>
-
-```ts
-import {
-  importHmacSha256Key,
-  signHmacSha256,
-  verifyHmacSha256,
-} from 'micro509/crypto';
-import { hexToBytes, toHex } from 'micro509/der';
-import { unwrap } from 'micro509/result';
-
-const utf8 = new TextEncoder();
-const key = unwrap(
-  await importHmacSha256Key(utf8.encode("It's a Secret to Everybody")),
-);
-const body = utf8.encode('Hello, World!');
-const header =
-  'sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17';
-if (!/^sha256=[0-9a-f]{64}$/.test(header)) throw new Error('Invalid header');
-const result = await verifyHmacSha256(key, body, hexToBytes(header.slice(7)));
-if (!result.ok) throw new Error(result.code);
-console.log('GitHub example authenticated');
-
-// Sign a new delivery and authenticate its exact bytes with the same key.
-const delivery = JSON.stringify({ deliveryId: crypto.randomUUID() });
-const bytes = utf8.encode(delivery);
-const signature = await signHmacSha256(key, bytes);
-const tag = unwrap(signature);
-console.log('Delivery body', delivery);
-console.log('X-Hub-Signature-256', 'sha256=' + toHex(tag));
-
-const verified = await verifyHmacSha256(key, bytes, tag);
-if (!verified.ok) throw new Error(verified.code);
-console.log('New delivery authenticated');
-```
-
-</LiveCode>
-
-Only success authenticates the message. An incorrect or truncated tag gives
-`tag_mismatch`; `key_unsuitable` and `provider_failure` indicate configuration
-or runtime problems. To generate a tag, use `unwrap(await signHmacSha256(key, body))`
-from `micro509/crypto` with the same key. The result is 32 raw bytes.
-
-## Detached signatures
-
-`micro509/crypto` signs and verifies raw bytes when there is no X.509 or
-CMS structure around the signature: a timestamp token, a code-signing
-blob, a hand-built TBS. `signData` infers the algorithm from the key and
-returns the signature beside its `AlgorithmIdentifier` material;
-`verifySignature` checks it against the signer's SubjectPublicKeyInfo,
-retrying the alternate DER/raw ECDSA encoding when needed.
-
-<LiveCode>
-
-```ts
-import {
-  ecdsaSignatureDerToRaw,
-  ecdsaSignatureRawToDer,
-  signData,
-  verifySignature,
-} from 'micro509/crypto';
-import { toHex } from 'micro509/der';
-import {
-  createSelfSignedCertificate,
-  parseCertificatePem,
-  unwrap,
-} from 'micro509';
-
-const { certificate, keyPair } = await createSelfSignedCertificate({
-  subject: { commonName: 'signer.example' },
-  algorithm: { kind: 'ecdsa', curve: 'P-256' },
-});
-const parsed = unwrap(parseCertificatePem(certificate.pem));
-
-const data = new TextEncoder().encode('release-v1.tar.gz');
-const signed = await signData(keyPair.privateKey, data);
-
-// The EC key's parameters identify its named curve.
-const curveOid = parsed.publicKeyParametersOid;
-if (!curveOid) throw new Error('Expected a named curve in the SPKI');
-
-// Keep the signature and public key fixed, then change only the data.
-const verification = {
-  signerSpkiDer: parsed.subjectPublicKeyInfoDer,
-  signatureAlgorithm: { oid: signed.algorithmOid },
-  publicKeyAlgorithm: {
-    oid: parsed.publicKeyAlgorithmOid,
-    parametersOid: curveOid,
-  },
-  signature: signed.signature,
-};
-
-const original = await verifySignature({ ...verification, data });
-const changed = await verifySignature({
-  ...verification,
-  data: new TextEncoder().encode('release-v2.tar.gz'),
-});
-
-// A provider failure gives ok: false. A completed check reports valid.
-if (!original.ok) throw new Error(original.reason);
-if (!changed.ok) throw new Error(changed.reason);
-console.log('Original data verified', original.valid);
-console.log('Changed data verified', changed.valid);
-
-// WebCrypto uses two fixed-width integers for P-256. X.509 encodes
-// those integers in a DER sequence.
-const raw = ecdsaSignatureDerToRaw(signed.signature, 'P-256');
-const der = ecdsaSignatureRawToDer(raw, 'P-256');
-console.log('Raw r and s', toHex(raw));
-console.log('DER signature', toHex(der));
-console.log('DER encoding restored', toHex(der) === toHex(signed.signature));
-```
-
-</LiveCode>
-
-### Verify with an imported key
-
-Use `verifySignatureWithKey` when you already have a WebCrypto public key,
-including a non-extractable key. It verifies directly with that key. Pass
-the signature's algorithm OID and parameters, and select its encoding:
-`'der'` for ECDSA from `signData`, `'raw'` for ECDSA from WebCrypto or JOSE,
-and `'raw'` for RSA or Ed25519.
-
-This example imports a public JWK once, then checks a signature and an altered
-message with the same non-extractable key.
-
-<LiveCode>
-
-```ts
-import { generateKeyPair } from 'micro509/keys';
-import { toHex } from 'micro509/der';
-import { signData, verifySignatureWithKey } from 'micro509/crypto';
-
-const keys = await generateKeyPair({ kind: 'rsa', modulusLength: 2048 });
-const jwk = await keys.exportPublicJwk();
-
-// Import once with verify usage and disable subsequent export.
-const publicKey = await crypto.subtle.importKey(
-  'jwk',
-  jwk,
-  { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-  false,
-  ['verify'],
-);
-
-const data = new TextEncoder().encode('release-v1.tar.gz');
-const signed = await signData(keys.privateKey, data);
-
-// The PKCS#1 v1.5 signature OID identifies both the scheme and the hash.
-const input = {
-  publicKey,
-  signatureAlgorithm: { oid: signed.algorithmOid },
-  signatureEncoding: 'raw',
-  signature: signed.signature,
-} as const;
-
-const original = await verifySignatureWithKey({ ...input, data });
-const changed = await verifySignatureWithKey({
-  ...input,
-  data: new TextEncoder().encode('release-v2.tar.gz'),
-});
-if (!original.ok) throw new Error(original.reason);
-if (!changed.ok) throw new Error(changed.reason);
-
-console.log('Signature', toHex(signed.signature));
-console.log('Key extractable', publicKey.extractable);
-console.log('Original data verified', original.valid);
-console.log('Changed data verified', changed.valid);
-```
-
-</LiveCode>
-
-RSA scheme and hash must match the imported key. For RSA-PSS, pass
-`parametersDer` from the signature's algorithm identifier. Supported profiles
-use SHA-256, SHA-384 or SHA-512, the same MGF1 hash, and a salt as long as
-the digest. A signature mismatch returns `{ ok: true, valid: false }`.
-An incompatible algorithm or a key without public `verify` usage returns
-an error branch with `code` and `reason`.
+- [Generate OAuth PKCE values](./cryptography-recipes.md#hash-bytes-and-generate-oauth-values)
+- [Authenticate webhook bytes](./cryptography-recipes.md#authenticate-webhook-bytes)
+- [Verify detached signatures](./cryptography-recipes.md#detached-signatures)
 
 [rfc5280-section-4.2.1.4]: https://www.rfc-editor.org/rfc/rfc5280.html#section-4.2.1.4
 [rfc3279-section-2.3.2]: https://www.rfc-editor.org/rfc/rfc3279.html#section-2.3.2
