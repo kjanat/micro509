@@ -167,37 +167,38 @@ describe('algorithm policy', () => {
 });
 
 describe('token type policy', () => {
-	it('applies required, optional and absent token types before resolving a key', async () => {
-		const exact = { ifPresent: 'JWT', match: 'exact' } as const;
-		const media = { ifPresent: 'JWT', match: 'media' } as const;
-		const absent = { absent: true } as const;
-		for (const [typ, policy, accepts] of [
-			[undefined, exact, true],
-			[undefined, media, true],
-			['JWT', exact, true],
-			['JWT', media, true],
-			['at+jwt', exact, false],
-			['at+jwt', media, false],
-			['JWT', 'at+jwt', false],
-			[undefined, 'JWT', false],
-			['JWT', absent, false],
-			[undefined, absent, true],
-			...['jwt', 'application/JWT', 'Application/jWt', ' JWT '].flatMap(
-				(typ) =>
-					[
-						[typ, exact, false],
-						[typ, media, true],
-					] as const,
-			),
-			...['at+jwt', 'AT+JWT', 'application/at+jwt', 'Application/AT+jwt'].map(
-				(policy) => ['at+JWT', policy, true] as const,
-			),
-			['application/at+jwt', 'at+jwt', true],
-			['x+jwt; Profile=Abc', 'x+jwt;profile=Abc', true],
-			['x+jwt; Profile=Abc', 'x+jwt;profile=abc', false],
-			['x+jwt; Flag', 'x+jwt;flag', true],
-			['x+jwt; Flag', 'x+jwt;other', false],
-		] as const) {
+	const exact = { ifPresent: 'JWT', match: 'exact' } as const;
+	const media = { ifPresent: 'JWT', match: 'media' } as const;
+	const absent = { absent: true } as const;
+	it.each([
+		[undefined, exact, true],
+		[undefined, media, true],
+		['JWT', exact, true],
+		['JWT', media, true],
+		['at+jwt', exact, false],
+		['at+jwt', media, false],
+		['JWT', 'at+jwt', false],
+		[undefined, 'JWT', false],
+		['JWT', absent, false],
+		[undefined, absent, true],
+		...['jwt', 'application/JWT', 'Application/jWt', ' JWT '].flatMap(
+			(typ) =>
+				[
+					[typ, exact, false],
+					[typ, media, true],
+				] as const,
+		),
+		...['at+jwt', 'AT+JWT', 'application/at+jwt', 'Application/AT+jwt'].map(
+			(policy) => ['at+JWT', policy, true] as const,
+		),
+		['application/at+jwt', 'at+jwt', true],
+		['x+jwt; Profile=Abc', 'x+jwt;profile=Abc', true],
+		['x+jwt; Profile=Abc', 'x+jwt;profile=abc', false],
+		['x+jwt; Flag', 'x+jwt;flag', true],
+		['x+jwt; Flag', 'x+jwt;other', false],
+	] as const)(
+		'checks typ %j against %j (accepted: %s) before resolving a key',
+		async (typ, policy, accepts) => {
 			let calls = 0;
 			const result = await verifyCompactJws(
 				await sign(typ === undefined ? {} : { typ }),
@@ -211,8 +212,8 @@ describe('token type policy', () => {
 			);
 			expect(result.ok ? 'ok' : result.code).toBe(accepts ? 'ok' : 'token_type_mismatch');
 			expect(calls).toBe(accepts ? 1 : 0);
-		}
-	});
+		},
+	);
 
 	it('requires a token type policy', async () => {
 		const result = await callUntyped(verifyCompactJws, await sign(), {
@@ -608,21 +609,22 @@ describe('verification options are validated, not trusted', () => {
 		expect(await codeWith({ tokenType: { absent: true } })).toBe('token_type_mismatch');
 	});
 
-	it('rejects unusable keys, signals and algorithm entries', async () => {
-		for (const overrides of [
-			{ key: undefined },
-			{ key: null },
-			{ key: 'key' },
-			{ key: {} },
-			{ signal: {} },
-			{ algorithms: 'RS256' },
-			{ algorithms: [null] },
-		]) {
-			expect({ overrides, code: await codeWith(overrides) }).toEqual({
-				overrides,
-				code: 'invalid_options',
-			});
-		}
+	it.each([
+		{ key: undefined },
+		{ key: null },
+		{ key: 'key' },
+		{ key: {} },
+		{ signal: {} },
+		{ algorithms: 'RS256' },
+		{ algorithms: [null] },
+		{ protectedHeader: { '': 'present' } },
+		{ protectedHeader: Object.setPrototypeOf({}, { kid: 'nonempty-string' }) },
+		{ protectedHeader: Object.defineProperty({}, 'kid', { value: 'nonempty-string' }) },
+	])('rejects invalid verification options %# (%j)', async (overrides) => {
+		expect(await codeWith(overrides)).toBe('invalid_options');
+	});
+
+	it('rejects null verification options', async () => {
 		expect(await callUntyped(verifyCompactJws, await sign(), null)).toMatchObject({
 			ok: false,
 			code: 'invalid_options',

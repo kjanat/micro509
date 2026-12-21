@@ -190,7 +190,10 @@ function expectedValues(expectation: unknown): readonly string[] | undefined | n
 	return values.length && values.every((value) => typeof value === 'string') ? values : null;
 }
 
-function prepareClaims(policy: JwtClaimsPolicy): JoseResult<PreparedClaims, 'invalid_options'> {
+function prepareClaims(
+	policy: JwtClaimsPolicy,
+	configuredIssuer?: string,
+): JoseResult<PreparedClaims, 'invalid_options'> {
 	if (typeof policy !== 'object' || policy === null) {
 		return joseFailure('invalid_options', 'A claims policy is required');
 	}
@@ -217,17 +220,14 @@ function prepareClaims(policy: JwtClaimsPolicy): JoseResult<PreparedClaims, 'inv
 	if (!Array.isArray(required) || !required.every((name) => typeof name === 'string')) {
 		return joseFailure('invalid_options', 'requiredClaims must be an array of strings');
 	}
-	if (
-		policy.futureIssuedAt !== undefined &&
-		policy.futureIssuedAt !== 'reject' &&
-		policy.futureIssuedAt !== 'allow'
-	) {
+	const { futureIssuedAt, now } = policy;
+	if (futureIssuedAt !== undefined && futureIssuedAt !== 'reject' && futureIssuedAt !== 'allow') {
 		return joseFailure('invalid_options', "futureIssuedAt must be 'reject' or 'allow'");
 	}
-	if (policy.now !== undefined && typeof policy.now !== 'function') {
+	if (now !== undefined && typeof now !== 'function') {
 		return joseFailure('invalid_options', 'now must be a function');
 	}
-	const issuers = expectedValues(policy.issuer);
+	const issuers = expectedValues(configuredIssuer ?? policy.issuer);
 	const audiences = expectedValues(policy.audience);
 	if (issuers === null || audiences === null)
 		return joseFailure(
@@ -238,10 +238,10 @@ function prepareClaims(policy: JwtClaimsPolicy): JoseResult<PreparedClaims, 'inv
 		issuers,
 		audiences,
 		required: [...required],
-		now: policy.now ?? (() => new Date()),
+		now: now ?? (() => new Date()),
 		toleranceSeconds: tolerance,
 		maxAgeSeconds: maxAge,
-		allowFutureIssuedAt: policy.futureIssuedAt === 'allow',
+		allowFutureIssuedAt: futureIssuedAt === 'allow',
 	});
 }
 
@@ -351,8 +351,7 @@ export async function verifyJwt(
 	const jws = await verifyPrepared(token, prepared.value);
 	if (!jws.ok) return jws;
 	const claims = decodeClaims(jws.value.header, jws.value.payload, prepared.value.limits);
-	if (!claims.ok) return claims;
-	return authenticateClaims(jws.value, claims.value, claimsPolicy.value);
+	return claims.ok ? authenticateClaims(jws.value, claims.value, claimsPolicy.value) : claims;
 }
 
 /** Per-issuer verification settings. Each uses one exact issuer, with shared parsing limits. */
@@ -379,14 +378,15 @@ export function createJwtIssuerVerifier(
 		return throwMicro509Error('invalid_options', 'Expected at least one configured issuer');
 	const routes = new Map<string, { claims: PreparedClaims; jws: PreparedVerify }>();
 	for (const entry of issuers) {
-		const issuer: unknown = entry?.claims?.issuer;
+		const policy = entry?.claims;
+		const issuer = policy?.issuer;
 		if (typeof issuer !== 'string' || !issuer || routes.has(issuer))
 			return throwMicro509Error('invalid_options', 'Expected unique nonempty issuer names');
-		const claims = prepareClaims({ ...entry.claims, issuer });
+		const claims = prepareClaims(policy, issuer);
 		if (!claims.ok) return throwMicro509Error(claims.code, claims.message);
-		const jws = prepareVerify({ ...entry, limits: undefined, signal: undefined });
+		const jws = prepareVerify(entry, bounds.value);
 		if (!jws.ok) return throwMicro509Error(jws.code, jws.message);
-		routes.set(issuer, { claims: claims.value, jws: { ...jws.value, limits: bounds.value } });
+		routes.set(issuer, { claims: claims.value, jws: jws.value });
 	}
 	return async (token, request) => {
 		const signal = request?.signal;

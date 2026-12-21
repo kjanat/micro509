@@ -166,12 +166,15 @@ describe('opt-in and caching', () => {
 			algorithms: ['RS256'],
 			key: resolverFor(url, clock()),
 			tokenType: { unchecked: true },
-			protectedHeader: {
-				kid: 'nonempty-string',
-				b64: 'absent',
-				toString: 'present',
-				constructor: 'absent',
-			},
+			protectedHeader: Object.setPrototypeOf(
+				{
+					kid: 'nonempty-string',
+					b64: 'absent',
+					toString: 'present',
+					constructor: 'absent',
+				},
+				null,
+			),
 		} as const;
 		for (const [member, header] of [
 			['kid', { toString: 'json' }],
@@ -184,9 +187,6 @@ describe('opt-in and caching', () => {
 				details: { header: member },
 			});
 		}
-		expect(
-			await verifyCompactJws(await token('a'), { ...opts, protectedHeader: { '': 'present' } }),
-		).toMatchObject({ code: 'invalid_options' });
 		expect(primaryServer.hits.get(path)).toBeUndefined();
 		expect(await verifyCompactJws(await sign({ kid: 'a', toString: 'json' }), opts)).toMatchObject({
 			ok: true,

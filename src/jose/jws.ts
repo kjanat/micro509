@@ -119,6 +119,7 @@ export type TokenTypePolicy =
 /**
  * Protected members to check before key resolution. Each name can require presence, absence, or
  * a nonempty string. Matching is case-sensitive and applies only to members carried by the token.
+ * Supply an object with its own enumerable string keys and an ordinary or null prototype.
  */
 export type ProtectedHeaderPolicy = Readonly<
 	Record<string, 'present' | 'absent' | 'nonempty-string'>
@@ -333,10 +334,8 @@ function matchesTokenType(header: JwsHeader, rule: TypeRule): boolean {
 			return true;
 		case 'absent':
 			return header.typ === undefined;
-		default: {
-			const _exhaustive: never = rule;
-			return _exhaustive;
-		}
+		default:
+			return rule satisfies never;
 	}
 }
 
@@ -355,11 +354,13 @@ function isCryptoKey(value: unknown): value is CryptoKey {
 /** Validates and copies verification options. Everything the run reads is captured here. */
 export function prepareVerify(
 	options: VerifyJwsOptions,
+	sharedLimits?: ResolvedJoseLimits,
 ): JoseResult<PreparedVerify, 'invalid_options'> {
 	if (typeof options !== 'object' || options === null) {
 		return joseFailure('invalid_options', 'Verification options are required');
 	}
-	const { algorithms, key, tokenType, protectedHeader, limits, signal } = options;
+	const { algorithms, key, tokenType, protectedHeader } = options;
+	const signal = sharedLimits ? undefined : options.signal;
 	if (!Array.isArray(algorithms) || !algorithms.length)
 		return joseFailure('invalid_options', 'An explicit, non-empty algorithm list is required');
 	const admitted: JwsAlgorithm[] = [...algorithms];
@@ -375,16 +376,18 @@ export function prepareVerify(
 	if (signal !== undefined && !(signal instanceof AbortSignal)) {
 		return joseFailure('invalid_options', 'signal must be an AbortSignal');
 	}
-	if (protectedHeader !== undefined && !isPolicyObject(protectedHeader))
-		return joseFailure('invalid_options', 'Expected a protected header policy object');
-	const headers = Object.entries(protectedHeader ?? {});
+	const rules = protectedHeader === undefined ? {} : protectedHeader;
+	if (!isPolicyObject(rules) || ![null, Object.prototype].includes(Object.getPrototypeOf(rules)))
+		return joseFailure('invalid_options', 'Expected a plain protected header policy object');
+	const headers = Object.entries(rules);
 	if (
+		Reflect.ownKeys(rules).length !== headers.length ||
 		headers.some(
 			([name, rule]) => !name || !['present', 'absent', 'nonempty-string'].includes(rule),
 		)
 	)
 		return joseFailure('invalid_options', 'Invalid protected header requirement');
-	const bounds = resolveJoseLimits(limits);
+	const bounds = sharedLimits ? successResult(sharedLimits) : resolveJoseLimits(options.limits);
 	if (!bounds.ok) return bounds;
 	return successResult({
 		algorithms: admitted,
@@ -514,18 +517,7 @@ export async function verifyPrepared(
 	prepared: PreparedVerify,
 ): Promise<JoseResult<VerifiedJws, VerifyJwsErrorCode>> {
 	const parsed = parseJwsWithLimits(token, prepared.limits);
-	if (!parsed.ok) return parsed;
-	return await verifyParsedJws(parsed.value, prepared);
-}
-
-function matchesMember(
-	members: JsonObject,
-	[name, rule]: PreparedVerify['protectedHeader'][number],
-): boolean {
-	const present = Object.hasOwn(members, name);
-	if (rule !== 'nonempty-string') return present === (rule === 'present');
-	const value = members[name];
-	return present && typeof value === 'string' && value.length > 0;
+	return parsed.ok ? verifyParsedJws(parsed.value, prepared) : parsed;
 }
 
 /** Verifies the original bytes from the bounded compact decoder. */
@@ -546,9 +538,12 @@ export async function verifyParsedJws(
 			alg,
 		});
 	}
-	const failedMember = prepared.protectedHeader.find(
-		(rule) => !matchesMember(unverified.header.members, rule),
-	);
+	const failedMember = prepared.protectedHeader.find(([name, rule]) => {
+		const members = unverified.header.members;
+		const value = Object.hasOwn(members, name) ? members[name] : undefined;
+		if (rule === 'nonempty-string') return typeof value !== 'string' || value.length === 0;
+		return (value !== undefined) !== (rule === 'present');
+	});
 	if (failedMember)
 		return joseFailure('header_policy_rejected', 'A protected header requirement failed', {
 			header: failedMember[0],
@@ -561,6 +556,8 @@ export async function verifyParsedJws(
 		alg,
 		...(header.kid === undefined ? {} : { kid: header.kid }),
 	});
+	const verified = () =>
+		successResult({ verified: true, header, payload: unverified.payload } as const);
 	if (profile.kind === 'akp') {
 		try {
 			const valid = await getCrypto().subtle.verify(
@@ -569,9 +566,7 @@ export async function verifyParsedJws(
 				toArrayBuffer(unverified.signature),
 				toArrayBuffer(unverified.signingInput),
 			);
-			return valid
-				? successResult({ verified: true, header, payload: unverified.payload })
-				: failure;
+			return valid ? verified() : failure;
 		} catch (error) {
 			return error instanceof Error && error.name === 'NotSupportedError'
 				? joseFailure('unsupported_algorithm', 'WebCrypto cannot verify this algorithm', { alg })
@@ -585,8 +580,7 @@ export async function verifyParsedJws(
 		signature: unverified.signature,
 		data: unverified.signingInput,
 	});
-	if (!verification.ok || !verification.valid) return failure;
-	return successResult({ verified: true, header, payload: unverified.payload });
+	return verification.ok && verification.valid ? verified() : failure;
 }
 
 function assertSigningKey(algorithm: JwsAlgorithm, privateKey: CryptoKey): void {
