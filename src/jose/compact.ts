@@ -1,7 +1,8 @@
 /** Shared limits and protected JSON decoding for compact JOSE serializations. @module */
 
+import { base64UrlDecode } from '#micro509/jose/codecs/base64url';
 import type { JsonObject } from '#micro509/jose/codecs/strict-json';
-import { isJsonObject, parseStrictJson } from '#micro509/jose/codecs/strict-json';
+import { isJsonArray, isJsonObject, parseStrictJson } from '#micro509/jose/codecs/strict-json';
 import type { JoseResult } from '#micro509/jose/errors';
 import { joseFailure } from '#micro509/jose/errors';
 import { successResult } from '#micro509/result/result';
@@ -75,6 +76,39 @@ export function resolveJoseLimits(
 		if (name === 'maxSignatureBytes') maxMlDsaSignatureBytes = value;
 	}
 	return successResult({ ...resolved, maxMlDsaSignatureBytes });
+}
+
+/** Bounds allocation before decoding one canonical compact segment. */
+export function decodeSegment(
+	segment: string,
+	limit: number,
+	label: string,
+): JoseResult<Uint8Array, 'limit_exceeded' | 'invalid_encoding'> {
+	if (segment.length > Math.ceil((limit * 4) / 3))
+		return joseFailure('limit_exceeded', `${label} exceeds its byte limit`);
+	const bytes = base64UrlDecode(segment);
+	return bytes === undefined
+		? joseFailure('invalid_encoding', `${label} is not canonical base64url`)
+		: successResult(bytes);
+}
+
+/** Reads the common `crit` list. Profile-specific member checks belong to the caller. */
+export function criticalNames(
+	members: JsonObject,
+): JoseResult<readonly string[], 'invalid_header'> {
+	const { crit } = members;
+	if (crit === undefined) return successResult([]);
+	if (
+		!isJsonArray(crit) ||
+		!crit.length ||
+		!crit.every((name) => typeof name === 'string') ||
+		new Set(crit).size !== crit.length
+	)
+		return joseFailure(
+			'invalid_header',
+			'Expected a nonempty array of unique critical header names',
+		);
+	return successResult(crit);
 }
 
 const strictDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });

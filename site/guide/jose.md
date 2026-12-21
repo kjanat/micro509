@@ -277,7 +277,7 @@ remains unverified.
 | Cancellation[^cancel] | Stop waiting   |
 | Settings[^options]    | Fix options    |
 
-Parsing limits, algorithm admission and protected header policies apply first. A wrong
+Parsing limits, algorithm admission and the `typ` policy apply first. A wrong
 ML-DSA or ECDSA signature length then yields `invalid_signature` before key
 resolution, even for a missing or unsuitable key. This avoids a remote fetch
 and preserves the refresh cooldown. RSA signature length depends on the
@@ -291,21 +291,15 @@ Signing and resolver construction throw a `ResultError` for invalid configuratio
 `exp` is required by default. Present `exp`, `nbf` and `iat` values must be JSON
 numbers. Expiry is reached when the verification time is at or after `exp`.
 
-| Claim option              | Default         |
-| ------------------------- | --------------- |
-| `issuer`, `audience`      | Required        |
-| `subject`                 | Unset           |
-| `audienceFormat`          | String or array |
-| `expirationAfterIssuedAt` | `false`         |
-| `requiredClaims`          | `['exp']`       |
-| `maxAgeSeconds`           | Unset           |
-| `futureIssuedAt`          | `'reject'`      |
-| `now`                     | System clock    |
+| Claim option         | Default      |
+| -------------------- | ------------ |
+| `issuer`, `audience` | Required     |
+| `requiredClaims`     | `['exp']`    |
+| `maxAgeSeconds`      | Unset        |
+| `futureIssuedAt`     | `'reject'`   |
+| `now`                | System clock |
 
-Supply a string or list of strings for issuer, audience and subject matching.
-Use `audienceFormat: 'string'` when your profile requires a scalar `aud`.
-`expirationAfterIssuedAt: true` requires `exp` and `iat` with `exp > iat`,
-regardless of clock tolerance.
+Supply a string or list of strings for each issuer and audience check.
 A custom `requiredClaims` list replaces the default. Include `exp` to keep
 requiring an expiry.
 
@@ -335,21 +329,19 @@ Keep a required type such as `tokenType: 'at+jwt'` when the protocol uses
 explicit typing to distinguish token profiles
 ([RFC 8725 §3.11](https://www.rfc-editor.org/rfc/rfc8725.html#section-3.11)).
 
-### Require or forbid protected members
+### Require protected header members
 
-For an issuer that always publishes a key ID and omits `b64`, pass this
-profile to `verifyJwt` or `verifyCompactJws`.
+Set `protectedHeader` when your token profile requires or forbids a header
+member. For a profile that requires a key ID and excludes `b64`, pass this
+option to `verifyJwt` or `verifyCompactJws`.
 
 ```ts
-const protectedHeader = {
-  requiredNonEmptyStrings: ['kid'],
-  forbidden: ['b64'],
-};
+const protectedHeader = { kid: 'nonempty-string', b64: 'absent' } as const;
 ```
 
-A policy failure returns `header_policy_rejected` with the member name in
-`details.header`. Key resolution starts only after the header passes.
-This policy also rejects an explicit `b64: true`.
+Use `present` when any parsed value is acceptable. A failed requirement
+returns `header_policy_rejected` with the member name in `details.header`.
+The key resolver runs only after these checks pass.
 
 ## Sign and verify raw JWS data
 
@@ -604,8 +596,8 @@ Continue with the [JOSE API reference](../api/jose.md),
 [^timing]: `expired`, `not_yet_valid`, `issued_in_future` and `token_too_old`
     indicate a failure of the configured [time checks](#adjust-claims-policy).
 
-[^profile]: `issuer_mismatch`, `audience_mismatch`, `subject_mismatch`, `invalid_lifetime`,
-    `header_policy_rejected` and `token_type_mismatch`
+[^profile]: `issuer_mismatch`, `audience_mismatch`, `token_type_mismatch` and
+    `header_policy_rejected`
     mean the token does not match your application's [expected profile](#choose-your-verification-inputs).
 
 [^token]: Reject `invalid_signature` and parsing failures such as

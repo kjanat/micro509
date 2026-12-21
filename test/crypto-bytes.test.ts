@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import { createHash } from 'node:crypto';
 import {
 	importHmacSha256Key,
 	normalizeSha2Digest,
 	randomBytes,
-	sha2Digest,
 	sha256,
 	signHmacSha256,
 	verifyHmacSha256,
@@ -13,11 +11,7 @@ import { hexToBytes, toHex } from '#micro509/der';
 import { base64UrlEncode } from '#micro509/jose';
 import { generateKeyPair, rebindRsaHash, verifyKeyPair } from '#micro509/keys';
 import { unwrap } from '#micro509/result';
-import {
-	callUntyped,
-	expectBuildErrorCode,
-	expectRejectedErrorCode,
-} from '#test/helpers/assertions';
+import { expectBuildErrorCode } from '#test/helpers/assertions';
 
 const utf8 = new TextEncoder();
 
@@ -54,20 +48,6 @@ it('hashes empty input, an offset view and the RFC 7636 Appendix B verifier', as
 	expect(base64UrlEncode(await sha256(utf8.encode(verifier)))).toBe(
 		'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
 	);
-});
-
-it('matches Node digests for every supported SHA-2 byte digest', async () => {
-	const bytes = utf8.encode('_abc_').subarray(1, 4);
-	for (const [digest, nodeName] of [
-		['SHA-256', 'sha256'],
-		['SHA-384', 'sha384'],
-		['SHA-512', 'sha512'],
-	] as const) {
-		expect(toHex(await sha2Digest(digest, bytes))).toBe(
-			createHash(nodeName).update(bytes).digest('hex'),
-		);
-	}
-	await expectRejectedErrorCode(callUntyped(sha2Digest, 'SHA-1', bytes), 'unsupported_algorithm');
 });
 
 it('allocates independent random buffers and bounds each request before allocation', () => {

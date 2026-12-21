@@ -18,13 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Compact JWS and JWT verification accept a `protectedHeader` policy that
-  requires nonempty string members or forbids members before key resolution.
-- `createJwtIssuerVerifier` routes one bounded parse through explicitly
-  configured issuer policies. JWT claims can require a scalar audience,
-  match a subject, or require expiration after issuance.
-- `micro509/crypto` exports `createS256Pkce` and `s256PkceChallenge` for OAuth,
-  plus `sha2Digest` for SHA-256, SHA-384 and SHA-512 byte digests.
+- Compact JWS and JWT verification can require, forbid, or require a nonempty
+  string for named protected header members before looking up keys.
+- `createJwtIssuerVerifier` verifies JWTs from several explicitly configured
+  issuers using a separate key source and policy for each.
 
 ## [0.23.0] - 2026-12-20
 

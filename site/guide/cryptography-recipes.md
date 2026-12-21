@@ -5,30 +5,34 @@ signature. For a certificate chain or peer identity, see [Verification](./verifi
 
 ## Hash bytes and generate OAuth values
 
-`sha256` hashes the supplied byte view and returns 32 bytes. Use
-`sha2Digest` when you need to choose SHA-256, SHA-384 or SHA-512. Use
-`createS256Pkce` for OAuth authorization requests. It generates a fresh
-verifier and derives its challenge. If you already have a verifier,
-`s256PkceChallenge` validates its format and derives the challenge.
+`sha256` hashes just the supplied byte view and returns 32 bytes. For PKCE
+S256, hash the ASCII **verifier string**, not the original random bytes.
+Generate state and verifier independently. Each `randomBytes` call accepts an
+integer from 1 through 65,536 and fails if secure randomness is unavailable.
 
 <LiveCode>
 
 ```ts
-import {
-  createS256Pkce,
-  randomBytes,
-  s256PkceChallenge,
-} from 'micro509/crypto';
+import { randomBytes, sha256 } from 'micro509/crypto';
 import { base64UrlEncode } from 'micro509/jose';
 
 const state = base64UrlEncode(randomBytes(32));
-const { verifier, challenge } = await createS256Pkce();
+const verifier = base64UrlEncode(randomBytes(32));
+
+async function challenge(verifier: string) {
+  const ascii = new TextEncoder().encode(verifier);
+  const digest = await sha256(ascii);
+  return base64UrlEncode(digest);
+}
+
+const codeChallenge = await challenge(verifier);
 console.log('OAuth state', state);
 console.log('PKCE verifier', verifier);
-console.log('S256 challenge', challenge);
+console.log('S256 challenge', codeChallenge);
 
+// The verifier from RFC 7636 Appendix B always produces the published challenge.
 const example = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
-const reference = await s256PkceChallenge(example);
+const reference = await challenge(example);
 const expected = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
 if (reference !== expected) throw new Error('RFC 7636 challenge mismatch');
 console.log('RFC 7636 challenge', reference);
@@ -36,9 +40,8 @@ console.log('RFC 7636 challenge', reference);
 
 </LiveCode>
 
-Generate state independently, associate the verifier with its authorization
-request and send the verifier during token exchange.
-See [RFC 7636 §4.1](https://www.rfc-editor.org/rfc/rfc7636.html#section-4.1)
+Keep the verifier for the token exchange. See
+[RFC 7636 §4.1](https://www.rfc-editor.org/rfc/rfc7636.html#section-4.1)
 and the [Appendix B example](https://www.rfc-editor.org/rfc/rfc7636.html#appendix-B).
 
 ## Authenticate webhook bytes

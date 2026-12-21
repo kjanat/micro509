@@ -622,7 +622,7 @@ A well-formed token is refused by the verification policy or its signature.
 | `invalid_options`        | The verification options are unusable, such as an empty algorithm list |
 | `invalid_signature`      | The signature is invalid or has the wrong length for the key           |
 | `token_type_mismatch`    | The token `typ` does not satisfy the token type policy                 |
-| `header_policy_rejected` | A required or forbidden protected member violates the caller’s policy  |
+| `header_policy_rejected` | A protected member failed a caller-supplied requirement                |
 | `unsigned_token`         | The token `alg` is `none`                                              |
 
 ### JwtClaimsErrorCode
@@ -636,31 +636,9 @@ A signature-verified token fails the claims policy.
 | `invalid_claim`     | A registered claim has the wrong type, such as a string `exp`      |
 | `issued_in_future`  | `iat` is after the clock and `futureIssuedAt` is `reject`          |
 | `issuer_mismatch`   | `iss` is not among the accepted issuers, or is absent              |
-| `subject_mismatch`  | `sub` is absent or does not match the caller’s accepted values     |
-| `invalid_lifetime`  | `exp` is not after `iat` under the caller’s lifetime policy        |
 | `missing_claim`     | A required claim is absent                                         |
 | `not_yet_valid`     | The clock is before `nbf`, less the clock tolerance                |
 | `token_too_old`     | The age since `iat` exceeds `maxAgeSeconds`                        |
-
-### JwtIssuerErrorCode
-
-A verifier from `createJwtIssuerVerifier` returns the same failures as
-`verifyJwt` plus `unknown_issuer` when the token has no configured issuer.
-That failure occurs before key resolution.
-
-`aborted`, `algorithm_not_allowed`, `ambiguous_key`,
-`audience_mismatch`, `duplicate_member`, `expired`,
-`header_policy_rejected`, `invalid_claim`, `invalid_encoding`,
-`invalid_header`, `invalid_json`, `invalid_lifetime`,
-`invalid_options`, `invalid_payload`, `invalid_signature`,
-`invalid_utf8`, `issued_in_future`, `issuer_mismatch`,
-`jwks_malformed`, `jwks_unavailable`, `key_not_found`,
-`key_resolution_failed`, `key_unsuitable`, `limit_exceeded`,
-`malformed_token`, `missing_claim`, `not_yet_valid`,
-`subject_mismatch`, `token_too_large`, `token_too_old`,
-`token_type_mismatch`, `unknown_issuer`, `unsigned_token`,
-`unsupported_algorithm`, `unsupported_critical_header`, `unsupported_nested_jwt`,
-`unsupported_unencoded_payload`
 
 ### VerifyJwsErrorCode
 
@@ -689,7 +667,7 @@ Failure codes of `verifyCompactJws`: `JwsParseErrorCode`, `KeyResolutionErrorCod
 | `malformed_token`               | The token is not three dot-separated segments                                              |
 | `token_too_large`               | The token exceeds `maxTokenLength`                                                         |
 | `token_type_mismatch`           | The token `typ` does not satisfy the token type policy                                     |
-| `header_policy_rejected`        | A required or forbidden protected member violates the caller’s policy                      |
+| `header_policy_rejected`        | A protected member failed a caller-supplied requirement                                    |
 | `unsigned_token`                | The token `alg` is `none`                                                                  |
 | `unsupported_critical_header`   | The header lists `crit` extensions                                                         |
 | `unsupported_nested_jwt`        | The `cty` is `JWT`                                                                         |
@@ -717,8 +695,6 @@ Failure codes of `verifyJwt`: `VerifyJwsErrorCode` and `JwtClaimsErrorCode`.
 | `invalid_utf8`                  | A segment is not valid UTF-8                                                               |
 | `issued_in_future`              | `iat` is after the clock and `futureIssuedAt` is `reject`                                  |
 | `issuer_mismatch`               | `iss` is not among the accepted issuers, or is absent                                      |
-| `subject_mismatch`              | `sub` is absent or does not match the caller’s accepted values                             |
-| `invalid_lifetime`              | `exp` is not after `iat` under the caller’s lifetime policy                                |
 | `jwks_malformed`                | The JWK Set is not a valid document, or its response or key count exceeds a limit          |
 | `jwks_unavailable`              | The JWK Set endpoint could not be read, or is in cooldown                                  |
 | `key_not_found`                 | No key in the set matches the token `kid`                                                  |
@@ -732,7 +708,7 @@ Failure codes of `verifyJwt`: `VerifyJwsErrorCode` and `JwtClaimsErrorCode`.
 | `token_too_large`               | The token exceeds `maxTokenLength`                                                         |
 | `token_too_old`                 | The age since `iat` exceeds `maxAgeSeconds`                                                |
 | `token_type_mismatch`           | The token `typ` does not satisfy the token type policy                                     |
-| `header_policy_rejected`        | A required or forbidden protected member violates the caller’s policy                      |
+| `header_policy_rejected`        | A protected member failed a caller-supplied requirement                                    |
 | `unsigned_token`                | The token `alg` is `none`                                                                  |
 | `unsupported_critical_header`   | The header lists `crit` extensions                                                         |
 | `unsupported_nested_jwt`        | The `cty` is `JWT`                                                                         |
@@ -763,7 +739,7 @@ Compact JWE failures; no native backend details, plaintext or encrypted key is e
 
 ### JoseErrorCode
 
-Every JOSE failure code, including `unknown_issuer` from a routed verifier.
+Every code a JOSE API reports: `VerifyJwtErrorCode` and `JweErrorCode`.
 
 | Code                            | Meaning                                                                                    |
 | ------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -783,8 +759,6 @@ Every JOSE failure code, including `unknown_issuer` from a routed verifier.
 | `invalid_utf8`                  | A segment is not valid UTF-8                                                               |
 | `issued_in_future`              | `iat` is after the clock and `futureIssuedAt` is `reject`                                  |
 | `issuer_mismatch`               | `iss` is not among the accepted issuers, or is absent                                      |
-| `subject_mismatch`              | `sub` is absent or does not match the caller’s accepted values                             |
-| `invalid_lifetime`              | `exp` is not after `iat` under the caller’s lifetime policy                                |
 | `jwks_malformed`                | The JWK Set is not a valid document, or its response or key count exceeds a limit          |
 | `jwks_unavailable`              | The JWK Set endpoint could not be read, or is in cooldown                                  |
 | `key_not_found`                 | No key in the set matches the token `kid`                                                  |
@@ -798,8 +772,7 @@ Every JOSE failure code, including `unknown_issuer` from a routed verifier.
 | `token_too_large`               | The token exceeds `maxTokenLength`                                                         |
 | `token_too_old`                 | The age since `iat` exceeds `maxAgeSeconds`                                                |
 | `token_type_mismatch`           | The token `typ` does not satisfy the token type policy                                     |
-| `header_policy_rejected`        | A required or forbidden protected member violates the caller’s policy                      |
-| `unknown_issuer`                | No configured policy matches the routed JWT issuer                                         |
+| `header_policy_rejected`        | A protected member failed a caller-supplied requirement                                    |
 | `unsigned_token`                | The token `alg` is `none`                                                                  |
 | `unsupported_critical_header`   | The header lists `crit` extensions                                                         |
 | `unsupported_nested_jwt`        | The `cty` is `JWT`                                                                         |

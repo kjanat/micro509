@@ -157,13 +157,42 @@ async function eventually(condition: () => boolean, timeoutMs = 2000): Promise<b
 }
 
 describe('opt-in and caching', () => {
-	it('makes no request until a verification needs a key', async () => {
+	it('resolves a key only after the protected header passes', async () => {
 		const path = freshPath();
 		const url = primaryServer.route(path, async () => jsonResponse(await jwksJson(await keyA())));
-		const time = clock();
-		const resolver = resolverFor(url, time);
+		const key = resolverFor(url, clock());
+		const opts = {
+			algorithms: ['RS256'],
+			key,
+			tokenType: { unchecked: true },
+			protectedHeader: { kid: 'nonempty-string', b64: 'absent', cty: 'present' },
+		} as const;
+		for (const [member, header] of [
+			['kid', { cty: 'json' }],
+			['kid', { kid: '', cty: 'json' }],
+			['b64', { kid: 'a', b64: true, cty: 'json' }],
+			['cty', { kid: 'a' }],
+		] as const) {
+			const signed = await signRawRs256Token(
+				primary.privateKey,
+				JSON.stringify({ alg: 'RS256', ...header }),
+				'{}',
+			);
+			expect(await verifyCompactJws(signed, opts)).toMatchObject({
+				code: 'header_policy_rejected',
+				details: { header: member },
+			});
+		}
+		expect(
+			await verifyCompactJws(await token('a'), { ...opts, protectedHeader: { '': 'present' } }),
+		).toMatchObject({ code: 'invalid_options' });
 		expect(primaryServer.hits.get(path)).toBeUndefined();
-		expect(await verifyKid('a', resolver)).toBe('ok');
+		const signed = await signRawRs256Token(
+			primary.privateKey,
+			'{"alg":"RS256","kid":"a","cty":"json"}',
+			'{}',
+		);
+		expect(await verifyCompactJws(signed, opts)).toMatchObject({ ok: true });
 		expect(primaryServer.hits.get(path)).toBe(1);
 	});
 
@@ -1556,52 +1585,4 @@ describe('selection through the resolver', () => {
 		const value: VerifiedJws | undefined = result.ok ? result.value : undefined;
 		expect(value?.header.kid).toBe('a');
 	});
-});
-
-it('rejects protected header policy violations before contacting JWKS', async () => {
-	const path = freshPath();
-	const response = await jwksJson(await keyA());
-	const url = primaryServer.route(path, () => jsonResponse(response));
-	const key = createRemoteJwksKeyResolver({ url });
-	const header = { alg: 'RS256', typ: 'JWT' };
-	const opts = {
-		algorithms: ['RS256'],
-		key,
-		tokenType: 'JWT',
-		protectedHeader: { requiredNonEmptyStrings: ['kid'], forbidden: ['b64'] },
-	} as const;
-	for (const [member, fields] of [
-		['kid', {}],
-		['kid', { kid: '' }],
-		['b64', { kid: 'a', b64: true }],
-	] as const) {
-		const signed = await signRawRs256Token(
-			primary.privateKey,
-			JSON.stringify({ ...header, ...fields }),
-			'{}',
-		);
-		expect(await verifyCompactJws(signed, opts)).toMatchObject({
-			ok: false,
-			code: 'header_policy_rejected',
-			details: { header: member },
-		});
-	}
-	expect(primaryServer.hits.get(path)).toBeUndefined();
-	for (const protectedHeader of [
-		{ requiredNonEmptyStrings: ['kid'], forbidden: ['kid'] },
-		{ forbidden: [''] },
-	]) {
-		expect(await verifyCompactJws(await token('a'), { ...opts, protectedHeader })).toMatchObject({
-			ok: false,
-			code: 'invalid_options',
-		});
-	}
-	expect(primaryServer.hits.get(path)).toBeUndefined();
-	const valid = await signRawRs256Token(
-		primary.privateKey,
-		JSON.stringify({ ...header, kid: 'a' }),
-		'{}',
-	);
-	expect(await verifyCompactJws(valid, opts)).toMatchObject({ ok: true });
-	expect(primaryServer.hits.get(path)).toBe(1);
 });

@@ -167,96 +167,51 @@ describe('algorithm policy', () => {
 });
 
 describe('token type policy', () => {
-	it('allows omission without admitting another type or resolving its key', async () => {
-		const exact = options({ tokenType: { ifPresent: 'JWT', match: 'exact' } });
-		const media = options({ tokenType: { ifPresent: 'JWT', match: 'media' } });
-		for (const token of [await sign(), await sign({ typ: 'JWT' })]) {
-			expect((await verifyCompactJws(token, exact)).ok).toBe(true);
-			expect((await verifyCompactJws(token, media)).ok).toBe(true);
-		}
-		for (const typ of ['jwt', 'application/JWT', 'Application/jWt', ' JWT ']) {
-			const token = await sign({ typ });
-			expect(await verifyCompactJws(token, exact)).toMatchObject({ code: 'token_type_mismatch' });
-			expect((await verifyCompactJws(token, media)).ok).toBe(true);
-		}
-		for (const policy of [exact, media]) {
+	it('applies required, optional and absent token types before resolving a key', async () => {
+		const exact = { ifPresent: 'JWT', match: 'exact' } as const;
+		const media = { ifPresent: 'JWT', match: 'media' } as const;
+		const absent = { absent: true } as const;
+		for (const [typ, policy, accepts] of [
+			[undefined, exact, true],
+			[undefined, media, true],
+			['JWT', exact, true],
+			['JWT', media, true],
+			['at+jwt', exact, false],
+			['at+jwt', media, false],
+			['JWT', 'at+jwt', false],
+			[undefined, 'JWT', false],
+			['JWT', absent, false],
+			[undefined, absent, true],
+			...['jwt', 'application/JWT', 'Application/jWt', ' JWT '].flatMap(
+				(typ) =>
+					[
+						[typ, exact, false],
+						[typ, media, true],
+					] as const,
+			),
+			...['at+jwt', 'AT+JWT', 'application/at+jwt', 'Application/AT+jwt'].map(
+				(policy) => ['at+JWT', policy, true] as const,
+			),
+			['application/at+jwt', 'at+jwt', true],
+			['x+jwt; Profile=Abc', 'x+jwt;profile=Abc', true],
+			['x+jwt; Profile=Abc', 'x+jwt;profile=abc', false],
+			['x+jwt; Flag', 'x+jwt;flag', true],
+			['x+jwt; Flag', 'x+jwt;other', false],
+		] as const) {
 			let calls = 0;
-			const result = await verifyCompactJws(await sign({ typ: 'at+jwt' }), {
-				...policy,
-				key: async () => {
-					calls++;
-					return { ok: true, value: primary.publicKey };
-				},
-			});
-			expect(result).toMatchObject({ code: 'token_type_mismatch' });
-			expect(calls).toBe(0);
+			const result = await verifyCompactJws(
+				await sign(typ === undefined ? {} : { typ }),
+				options({
+					tokenType: policy,
+					key: async () => {
+						calls++;
+						return { ok: true, value: primary.publicKey };
+					},
+				}),
+			);
+			expect(result.ok ? 'ok' : result.code).toBe(accepts ? 'ok' : 'token_type_mismatch');
+			expect(calls).toBe(accepts ? 1 : 0);
 		}
-	});
-
-	it('matches typ as a media type, case-insensitively, restoring application/', async () => {
-		const token = await sign({ typ: 'at+JWT' });
-		for (const expected of ['at+jwt', 'AT+JWT', 'application/at+jwt', 'Application/AT+jwt']) {
-			const result = await verifyCompactJws(token, options({ tokenType: expected }));
-			expect({ expected, ok: result.ok }).toEqual({ expected, ok: true });
-		}
-		const slashed = await sign({ typ: 'application/at+jwt' });
-		expect((await verifyCompactJws(slashed, options({ tokenType: 'at+jwt' }))).ok).toBe(true);
-	});
-
-	it('rejects another type, a missing typ, and a present typ when absent is required', async () => {
-		expect(
-			failureCode(
-				await verifyCompactJws(await sign({ typ: 'JWT' }), options({ tokenType: 'at+jwt' })),
-			),
-		).toBe('token_type_mismatch');
-		expect(failureCode(await verifyCompactJws(await sign(), options({ tokenType: 'JWT' })))).toBe(
-			'token_type_mismatch',
-		);
-		expect(
-			failureCode(
-				await verifyCompactJws(
-					await sign({ typ: 'JWT' }),
-					options({ tokenType: { absent: true } }),
-				),
-			),
-		).toBe('token_type_mismatch');
-		expect(
-			(await verifyCompactJws(await sign(), options({ tokenType: { absent: true } }))).ok,
-		).toBe(true);
-	});
-
-	it('compares media type parameters by exact value and name case-insensitively', async () => {
-		const token = await sign({ typ: 'x+jwt; Profile=Abc' });
-		expect((await verifyCompactJws(token, options({ tokenType: 'x+jwt;profile=Abc' }))).ok).toBe(
-			true,
-		);
-		expect(
-			failureCode(await verifyCompactJws(token, options({ tokenType: 'x+jwt;profile=abc' }))),
-		).toBe('token_type_mismatch');
-	});
-
-	it('compares media type parameters without a value by lower-cased name', async () => {
-		const token = await sign({ typ: 'x+jwt; Flag' });
-		expect((await verifyCompactJws(token, options({ tokenType: 'x+jwt;flag' }))).ok).toBe(true);
-		expect(failureCode(await verifyCompactJws(token, options({ tokenType: 'x+jwt;other' })))).toBe(
-			'token_type_mismatch',
-		);
-	});
-
-	it('applies the type policy before resolving a key', async () => {
-		let calls = 0;
-		const result = await verifyCompactJws(
-			await sign({ typ: 'JWT' }),
-			options({
-				tokenType: 'at+jwt',
-				key: async () => {
-					calls++;
-					return { ok: true, value: primary.publicKey };
-				},
-			}),
-		);
-		expect(failureCode(result)).toBe('token_type_mismatch');
-		expect(calls).toBe(0);
 	});
 
 	it('requires a token type policy', async () => {
