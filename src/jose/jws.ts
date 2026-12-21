@@ -517,7 +517,7 @@ export async function verifyPrepared(
 	prepared: PreparedVerify,
 ): Promise<JoseResult<VerifiedJws, VerifyJwsErrorCode>> {
 	const parsed = parseJwsWithLimits(token, prepared.limits);
-	return parsed.ok ? verifyParsedJws(parsed.value, prepared) : parsed;
+	return parsed.ok ? await verifyParsedJws(parsed.value, prepared) : parsed;
 }
 
 /** Verifies the original bytes from the bounded compact decoder. */
