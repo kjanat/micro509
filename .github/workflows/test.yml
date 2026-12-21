@@ -73,7 +73,7 @@ jobs:
         run: &playwright |
           docker run --rm --init --shm-size=1g \
             --volume "${GITHUB_WORKSPACE}:/work:ro" --workdir /work \
-            'mcr.microsoft.com/playwright:v1.66.0-noble' \
+            'mcr.microsoft.com/playwright:v1.66.1-noble' \
             node --run '${{ env.PLAYWRIGHT_TASK }}'
 
   runtime-smoke:
