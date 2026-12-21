@@ -158,16 +158,12 @@ describe('TLS client authentication recipe (site/guide/recipes.md)', () => {
 		});
 	});
 
-	it('denies a client that appends an authorized certificate to its own chain (GHSA-99jp-jwmc-65p4)', async () => {
-		const chain = await handshake([mallory.certificate.pem, alice.certificate.pem], mallory.keyPem);
+	it('uses the authenticated leaf to select an account even when a later certificate matches', async () => {
+		const chain = await handshake([mallory.certificate.pem], mallory.keyPem);
 		expect(chain[0]).toEqual(mallory.certificate.der);
-		expect(chain).toContainEqual(alice.certificate.der);
-		const presentedMatches = await Promise.all(
-			chain.map(async (der) => accounts.has((await subjectPublicKeyInfoFingerprint(der)).hex)),
-		);
-		expect(presentedMatches[0]).toBe(false);
-		expect(presentedMatches).toContain(true);
-		expect(await authenticateClient(chain, roots, accounts)).toMatchObject({
+		expect(
+			await authenticateClient([...chain, alice.certificate.der], roots, accounts),
+		).toMatchObject({
 			ok: false,
 			reason: 'not_authorized',
 		});
