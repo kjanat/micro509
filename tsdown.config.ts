@@ -8,7 +8,7 @@ import type { UserConfig } from 'tsdown';
 import { defineConfig } from 'tsdown';
 import jsr from '#jsr' with { type: 'json' };
 import pkg from '#pkg' with { type: 'json' };
-import fmtCfg from './.dprint.json' with { type: 'json' };
+import fmtCfg from './kprint.json' with { type: 'json' };
 import { OID_TREE } from './src/internal/asn1/oid-tree.ts';
 
 const fmt = createContext({ useTabs: true, indentWidth: 2, lineWidth: 100, newLineKind: 'lf' });
