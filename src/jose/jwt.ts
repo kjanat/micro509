@@ -14,16 +14,25 @@ import type {
 	JoseErrorResult,
 	JoseResult,
 	JwsParseErrorCode,
+	JwtIssuerErrorCode,
 	VerifyJwtErrorCode,
 } from '#micro509/jose/errors';
 import { joseFailure } from '#micro509/jose/errors';
-import type { JwsHeader, SignJwsInput, Unchecked, VerifyJwsOptions } from '#micro509/jose/jws';
+import type {
+	JwsHeader,
+	PreparedVerify,
+	SignJwsInput,
+	Unchecked,
+	VerifiedJws,
+	VerifyJwsOptions,
+} from '#micro509/jose/jws';
 import {
 	isUncheckedPolicy,
 	mediaTypeKey,
 	parseJwsWithLimits,
 	prepareVerify,
 	signCompactJws,
+	verifyParsedJws,
 	verifyPrepared,
 } from '#micro509/jose/jws';
 import type { JwsAlgorithm } from '#micro509/jose/jws-profile';
@@ -81,6 +90,12 @@ export interface JwtClaimsPolicy {
 	readonly issuer: string | readonly string[] | Unchecked;
 	/** Accepted `aud` values (any one may match), or `{ unchecked: true }`. */
 	readonly audience: string | readonly string[] | Unchecked;
+	/** Require a scalar string in the token's `aud`. By default strings and arrays are accepted. */
+	readonly audienceFormat?: 'string' | 'string-or-array';
+	/** Accepted `sub` values (any one may match). The default leaves subject selection to the caller. */
+	readonly subject?: string | readonly string[];
+	/** Require both `exp` and `iat` with `exp > iat`, independent of clock tolerance. Default false. */
+	readonly expirationAfterIssuedAt?: boolean;
 	/** Claims that must be present. Default `['exp']`. */
 	readonly requiredClaims?: readonly string[];
 	/** The clock. Default is the system time. */
@@ -211,6 +226,9 @@ function registeredClaims(claims: JsonObject): JoseResult<RegisteredClaims, 'inv
 interface PreparedClaims {
 	readonly issuers: readonly string[] | undefined;
 	readonly audiences: readonly string[] | undefined;
+	readonly scalarAudience: boolean;
+	readonly subjects: readonly string[] | undefined;
+	readonly expirationAfterIssuedAt: boolean;
 	readonly required: readonly string[];
 	readonly now: () => Date;
 	readonly toleranceSeconds: number;
@@ -220,9 +238,11 @@ interface PreparedClaims {
 
 function expectedValues(
 	expectation: unknown,
+	claim: 'issuer' | 'audience' | 'subject',
 ): JoseResult<readonly string[] | undefined, 'invalid_options'> {
 	if (typeof expectation === 'string') return successResult([expectation]);
-	if (isUncheckedPolicy(expectation)) return successResult(undefined);
+	if (expectation === undefined && claim === 'subject') return successResult(undefined);
+	if (claim !== 'subject' && isUncheckedPolicy(expectation)) return successResult(undefined);
 	if (
 		Array.isArray(expectation) &&
 		expectation.length > 0 &&
@@ -230,10 +250,32 @@ function expectedValues(
 	) {
 		return successResult([...expectation]);
 	}
-	return joseFailure(
-		'invalid_options',
-		'issuer and audience need expected values or { unchecked: true }',
-	);
+	return joseFailure('invalid_options', `Invalid expected ${claim} values`);
+}
+
+function prepareClaimProfile(
+	policy: JwtClaimsPolicy,
+): JoseResult<
+	Pick<PreparedClaims, 'scalarAudience' | 'expirationAfterIssuedAt'>,
+	'invalid_options'
+> {
+	if (
+		policy.audienceFormat !== undefined &&
+		policy.audienceFormat !== 'string' &&
+		policy.audienceFormat !== 'string-or-array'
+	) {
+		return joseFailure('invalid_options', 'Invalid audienceFormat');
+	}
+	if (
+		policy.expirationAfterIssuedAt !== undefined &&
+		typeof policy.expirationAfterIssuedAt !== 'boolean'
+	) {
+		return joseFailure('invalid_options', 'expirationAfterIssuedAt must be a boolean');
+	}
+	return successResult({
+		scalarAudience: policy.audienceFormat === 'string',
+		expirationAfterIssuedAt: policy.expirationAfterIssuedAt === true,
+	});
 }
 
 function prepareClaims(policy: JwtClaimsPolicy): JoseResult<PreparedClaims, 'invalid_options'> {
@@ -273,13 +315,19 @@ function prepareClaims(policy: JwtClaimsPolicy): JoseResult<PreparedClaims, 'inv
 	if (policy.now !== undefined && typeof policy.now !== 'function') {
 		return joseFailure('invalid_options', 'now must be a function');
 	}
-	const issuers = expectedValues(policy.issuer);
+	const profile = prepareClaimProfile(policy);
+	if (!profile.ok) return profile;
+	const issuers = expectedValues(policy.issuer, 'issuer');
 	if (!issuers.ok) return issuers;
-	const audiences = expectedValues(policy.audience);
+	const audiences = expectedValues(policy.audience, 'audience');
 	if (!audiences.ok) return audiences;
+	const subjects = expectedValues(policy.subject, 'subject');
+	if (!subjects.ok) return subjects;
 	return successResult({
 		issuers: issuers.value,
 		audiences: audiences.value,
+		subjects: subjects.value,
+		...profile.value,
 		required: [...required],
 		now: policy.now ?? (() => new Date()),
 		toleranceSeconds: tolerance,
@@ -304,6 +352,16 @@ function checkIdentity(
 		if (!carried.some((entry) => audiences.includes(entry))) {
 			return claimFailure('audience_mismatch', 'The token audience is not accepted', 'aud');
 		}
+	}
+	if (policy.scalarAudience && typeof registered.aud !== 'string') {
+		return claimFailure('invalid_claim', 'The token audience must be a string', 'aud');
+	}
+	const { subjects } = policy;
+	if (
+		subjects !== undefined &&
+		(registered.sub === undefined || !subjects.includes(registered.sub))
+	) {
+		return claimFailure('subject_mismatch', 'The token subject is not accepted', 'sub');
 	}
 	return undefined;
 }
@@ -331,6 +389,12 @@ function checkTimes(
 		if (nowSeconds - iat > policy.maxAgeSeconds + tolerance) {
 			return claimFailure('token_too_old', 'The token is older than the maximum age', 'iat');
 		}
+	}
+	if (policy.expirationAfterIssuedAt) {
+		if (iat === undefined) return claimFailure('missing_claim', 'Claim "iat" is required', 'iat');
+		if (exp === undefined) return claimFailure('missing_claim', 'Claim "exp" is required', 'exp');
+		if (exp <= iat)
+			return claimFailure('invalid_lifetime', 'Expiration must follow issuance', 'exp');
 	}
 	return undefined;
 }
@@ -368,6 +432,21 @@ function validateClaims(
 	return registered;
 }
 
+function authenticateClaims(
+	jws: VerifiedJws,
+	claims: JsonObject,
+	policy: PreparedClaims,
+): JoseResult<VerifiedJwt, VerifyJwtErrorCode> {
+	const registered = validateClaims(claims, policy);
+	if (!registered.ok) return registered;
+	return successResult({
+		verified: true,
+		header: jws.header,
+		claims,
+		registered: registered.value,
+	});
+}
+
 /**
  * Verifies a JWT: the signature and `tokenType` policy as {@linkcode verifyCompactJws} applies
  * them, then the payload as a duplicate-free JSON object, then `claims`.
@@ -392,14 +471,95 @@ export async function verifyJwt(
 	if (!jws.ok) return jws;
 	const claims = decodeClaims(jws.value.header, jws.value.payload, prepared.value.limits);
 	if (!claims.ok) return claims;
-	const registered = validateClaims(claims.value, claimsPolicy.value);
-	if (!registered.ok) return registered;
-	return successResult({
-		verified: true,
-		header: jws.value.header,
-		claims: claims.value,
-		registered: registered.value,
-	});
+	return authenticateClaims(jws.value, claims.value, claimsPolicy.value);
+}
+
+/** One configured issuer and the verification policy bound to that issuer. */
+export interface JwtIssuerPolicy extends Omit<VerifyJwtOptions, 'claims' | 'limits' | 'signal'> {
+	/** An exact issuer identifier and that issuer's claims policy. */
+	readonly claims: Omit<JwtClaimsPolicy, 'issuer'> & { readonly issuer: string };
+}
+
+/** Configuration for {@linkcode createJwtIssuerVerifier}. */
+export interface JwtIssuerVerifierOptions {
+	/** A nonempty list of trusted issuers. Issuer identifiers must be unique. */
+	readonly issuers: readonly JwtIssuerPolicy[];
+	/** Parsing bounds applied uniformly before choosing an issuer. */
+	readonly limits?: Partial<JoseLimits>;
+}
+
+/** A routed JWT and the issuer whose configured policy authenticated it. */
+export interface VerifiedIssuerJwt extends VerifiedJwt {
+	readonly issuer: string;
+}
+
+interface PreparedIssuer {
+	readonly issuer: string;
+	readonly claims: PreparedClaims;
+	readonly verify: PreparedVerify;
+}
+
+/**
+ * Creates a verifier for several trusted issuers. It parses the compact JWT once, then selects the
+ * configured key and policy by the unauthenticated issuer string. The selected issuer's signature
+ * and claims policy both have to pass. Unknown issuers return `unknown_issuer` without resolving
+ * a key. Configure trusted keys or resolvers when constructing the verifier.
+ *
+ * Invalid configuration throws a ResultError with code `invalid_options`.
+ */
+export function createJwtIssuerVerifier(
+	options: JwtIssuerVerifierOptions,
+): (
+	token: string,
+	signal?: AbortSignal,
+) => Promise<JoseResult<VerifiedIssuerJwt, JwtIssuerErrorCode>> {
+	if (
+		typeof options !== 'object' ||
+		options === null ||
+		!Array.isArray(options.issuers) ||
+		!options.issuers.length
+	) {
+		return throwMicro509Error('invalid_options', 'At least one trusted JWT issuer is required');
+	}
+	const overrides = options.limits;
+	const limits = resolveJoseLimits(overrides);
+	if (!limits.ok) return throwMicro509Error(limits.code, limits.message);
+	const issuers = new Map<string, PreparedIssuer>();
+	for (const entry of options.issuers) {
+		const issuer: unknown = entry?.claims?.issuer;
+		if (typeof issuer !== 'string' || issuer.length === 0 || issuers.has(issuer)) {
+			return throwMicro509Error('invalid_options', 'JWT issuers must be unique nonempty strings');
+		}
+		const claims = prepareClaims({ ...entry.claims, issuer });
+		if (!claims.ok) return throwMicro509Error(claims.code, claims.message);
+		const verify = prepareVerify({
+			algorithms: entry.algorithms,
+			key: entry.key,
+			tokenType: entry.tokenType,
+			protectedHeader: entry.protectedHeader,
+			limits: overrides,
+		});
+		if (!verify.ok) return throwMicro509Error(verify.code, verify.message);
+		issuers.set(issuer, { issuer, claims: claims.value, verify: verify.value });
+	}
+
+	return async (token, signal) => {
+		if (signal !== undefined && !(signal instanceof AbortSignal)) {
+			return joseFailure('invalid_options', 'signal must be an AbortSignal');
+		}
+		const parsed = parseJwsWithLimits(token, limits.value);
+		if (!parsed.ok) return parsed;
+		const claims = decodeClaims(parsed.value.header, parsed.value.payload, limits.value);
+		if (!claims.ok) return claims;
+		const issuer = Object.hasOwn(claims.value, 'iss') ? claims.value.iss : undefined;
+		const route = typeof issuer === 'string' ? issuers.get(issuer) : undefined;
+		if (route === undefined)
+			return joseFailure('unknown_issuer', 'The token issuer is not configured', { claim: 'iss' });
+		const jws = await verifyParsedJws(parsed.value, { ...route.verify, signal });
+		if (!jws.ok) return jws;
+		const verified = authenticateClaims(jws.value, claims.value, route.claims);
+		return verified.ok ? successResult({ ...verified.value, issuer: route.issuer }) : verified;
+	};
 }
 
 /**

@@ -142,12 +142,11 @@ include tokens signed by `jose`.
 
 ## Route to configured trust, then validate verified claims
 
-Unverified decoding can suggest an issuer lookup. The lookup must be exact and
-must select preconfigured algorithms, issuer/audience/type and key source.
-Never construct a JWKS URL from token `iss`, `jku` or `x5u`. Pass the **original
-compact token** into `verifyJwt`, and only pass `result.value.claims` to the
-application schema. `JSON.parse(atob(payload))` corrupts Unicode and duplicates
-an unauthenticated decoding boundary.
+Use `createJwtIssuerVerifier` when you trust more than one issuer. Give each
+issuer its own key or JWKS resolver, algorithms, token type and claims policy.
+The compact token can select only an issuer you configured. Its signature
+and signed issuer still have to match that entry before your application
+gets the claims.
 
 The example loads independently signed tokens and checks the application
 claims at runtime. A TypeScript type alone cannot detect a missing or
@@ -156,8 +155,8 @@ mistyped claim in a received token.
 <LiveCode data-output="deterministic">
 
 ```ts
-import type { JsonObject, VerifyJwtErrorCode } from 'micro509/jose';
-import { decodeJwtUnverified, verifyJwt } from 'micro509/jose';
+import type { JsonObject, JwtIssuerErrorCode } from 'micro509/jose';
+import { createJwtIssuerVerifier } from 'micro509/jose';
 import { importPublicJwk } from 'micro509/keys';
 import { unwrap } from 'micro509/result';
 
@@ -194,18 +193,20 @@ const publicKey = unwrap(
     { kind: 'rsa', hash: 'SHA-256' },
   ),
 );
-const trusted = new Map([
-  [
-    'https://issuer.example',
+const verify = createJwtIssuerVerifier({
+  issuers: [
     {
-      issuer: 'https://issuer.example',
-      audience: 'api://orders',
       key: publicKey,
-      algorithms: ['RS256'] as const,
+      algorithms: ['RS256'],
       tokenType: 'JWT',
+      claims: {
+        issuer: 'https://issuer.example',
+        audience: 'api://orders',
+        now: () => new Date(1_900_000_000_000),
+      },
     },
   ],
-]);
+});
 interface AppClaims {
   readonly name: string;
   readonly roles: readonly string[];
@@ -224,27 +225,10 @@ type Authentication =
   | { readonly ok: true; readonly claims: AppClaims }
   | {
       readonly ok: false;
-      readonly reason:
-        | VerifyJwtErrorCode
-        | 'untrusted_issuer'
-        | 'application_schema';
+      readonly reason: JwtIssuerErrorCode | 'application_schema';
     };
 async function authenticate(compact: string): Promise<Authentication> {
-  const candidate = decodeJwtUnverified(compact);
-  if (!candidate.ok) return { ok: false, reason: candidate.code };
-  const issuer = candidate.value.claims.iss;
-  const config = typeof issuer === 'string' ? trusted.get(issuer) : undefined;
-  if (config === undefined) return { ok: false, reason: 'untrusted_issuer' };
-  const verified = await verifyJwt(compact, {
-    key: config.key,
-    algorithms: config.algorithms,
-    tokenType: config.tokenType,
-    claims: {
-      issuer: config.issuer,
-      audience: config.audience,
-      now: () => new Date(1_900_000_000_000),
-    },
-  });
+  const verified = await verify(compact);
   if (!verified.ok) return { ok: false, reason: verified.code };
   const claims = applicationClaims(verified.value.claims);
   return claims === undefined
@@ -257,7 +241,7 @@ if (!valid.ok || valid.claims.name !== 'café 🦊')
 console.log('Verified application name:', valid.claims.name);
 for (const [id, expected] of [
   ['invalid-base64url', 'invalid_encoding'],
-  ['untrusted-issuer', 'untrusted_issuer'],
+  ['untrusted-issuer', 'unknown_issuer'],
   ['wrong-key', 'invalid_signature'],
   ['tampered-signature', 'invalid_signature'],
   ['schema-missing-roles', 'application_schema'],

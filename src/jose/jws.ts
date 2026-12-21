@@ -17,6 +17,7 @@ import type { JoseLimits, ResolvedJoseLimits } from '#micro509/jose/compact';
 import { decodeJsonObject, resolveJoseLimits } from '#micro509/jose/compact';
 import type {
 	JoseErrorDetails,
+	JoseErrorResult,
 	JoseResult,
 	JwsParseErrorCode,
 	KeyResolutionErrorCode,
@@ -112,6 +113,14 @@ export type TokenTypePolicy =
 	| { readonly ifPresent: string; readonly match: 'exact' | 'media' }
 	| Unchecked;
 
+/** Additional constraints on the protected header, checked before resolving a key. */
+export interface ProtectedHeaderPolicy {
+	/** Each named member must be present as a nonempty string, for example `kid`. */
+	readonly requiredNonEmptyStrings?: readonly string[];
+	/** Each named member must be absent, for example `b64` even when its value is true. */
+	readonly forbidden?: readonly string[];
+}
+
 /** Options for {@linkcode verifyCompactJws}. */
 export interface VerifyJwsOptions {
 	/** Algorithms admitted for this token use. Never derived from the token. */
@@ -120,6 +129,8 @@ export interface VerifyJwsOptions {
 	readonly key: CryptoKey | JwsKeyResolver;
 	/** The token type this verification accepts. */
 	readonly tokenType: TokenTypePolicy;
+	/** Optional profile-specific constraints in addition to the token type and parser checks. */
+	readonly protectedHeader?: ProtectedHeaderPolicy;
 	/** Overrides for {@linkcode DEFAULT_JOSE_LIMITS}. */
 	readonly limits?: Partial<JoseLimits>;
 	/** Cancels key resolution. */
@@ -389,6 +400,76 @@ function isAlgorithmAdmitted(
 	);
 }
 
+interface PreparedHeaderPolicy {
+	readonly requiredNonEmptyStrings: readonly string[];
+	readonly forbidden: readonly string[];
+}
+
+function headerNames(names: unknown): readonly string[] | undefined {
+	if (names === undefined) return [];
+	if (!Array.isArray(names)) return undefined;
+	const copied: string[] = [];
+	for (const name of names) {
+		if (typeof name !== 'string' || name.length === 0) return undefined;
+		copied.push(name);
+	}
+	return copied;
+}
+
+function prepareHeaderPolicy(
+	policy: unknown,
+): JoseResult<PreparedHeaderPolicy | undefined, 'invalid_options'> {
+	if (policy === undefined) return successResult(undefined);
+	if (
+		typeof policy !== 'object' ||
+		policy === null ||
+		Array.isArray(policy) ||
+		Reflect.ownKeys(policy).some(
+			(name) => name !== 'requiredNonEmptyStrings' && name !== 'forbidden',
+		)
+	) {
+		return joseFailure('invalid_options', 'Invalid protected header policy');
+	}
+	const required = headerNames(Reflect.get(policy, 'requiredNonEmptyStrings'));
+	const forbidden = headerNames(Reflect.get(policy, 'forbidden'));
+	if (
+		required === undefined ||
+		forbidden === undefined ||
+		required.some((name) => forbidden.includes(name))
+	) {
+		return joseFailure('invalid_options', 'Invalid or conflicting protected header constraints');
+	}
+	return successResult({ requiredNonEmptyStrings: required, forbidden });
+}
+
+function checkProtectedHeader(
+	header: JwsHeader,
+	policy: PreparedHeaderPolicy | undefined,
+): JoseErrorResult<'header_policy_rejected'> | undefined {
+	if (policy === undefined) return undefined;
+	const { members } = header;
+	for (const name of policy.forbidden) {
+		if (Object.hasOwn(members, name)) {
+			return joseFailure(
+				'header_policy_rejected',
+				'A forbidden protected header member is present',
+				{ header: name },
+			);
+		}
+	}
+	for (const name of policy.requiredNonEmptyStrings) {
+		const value = Object.hasOwn(members, name) ? members[name] : undefined;
+		if (typeof value !== 'string' || value.length === 0) {
+			return joseFailure(
+				'header_policy_rejected',
+				'A required protected header member is not a nonempty string',
+				{ header: name },
+			);
+		}
+	}
+	return undefined;
+}
+
 /** Verification options validated once and copied, so later changes by the caller cannot alter a run. */
 export interface PreparedVerify {
 	/** The admitted algorithms. */
@@ -397,6 +478,8 @@ export interface PreparedVerify {
 	readonly key: CryptoKey | JwsKeyResolver;
 	/** The token type rule. */
 	readonly typeRule: TypeRule;
+	/** The extra protected-header rules, if supplied. */
+	readonly headerPolicy: PreparedHeaderPolicy | undefined;
 	/** The resolved limits. */
 	readonly limits: ResolvedJoseLimits;
 	/** Cancellation for key resolution. */
@@ -414,7 +497,7 @@ export function prepareVerify(
 	if (typeof options !== 'object' || options === null) {
 		return joseFailure('invalid_options', 'Verification options are required');
 	}
-	const { algorithms, key, tokenType, limits, signal } = options;
+	const { algorithms, key, tokenType, protectedHeader, limits, signal } = options;
 	if (!Array.isArray(algorithms) || algorithms.length === 0) {
 		return joseFailure('invalid_options', 'An explicit, non-empty algorithm list is required');
 	}
@@ -433,12 +516,21 @@ export function prepareVerify(
 	if (typeRule === undefined) {
 		return joseFailure('invalid_options', 'A token type policy is required');
 	}
+	const headerPolicy = prepareHeaderPolicy(protectedHeader);
+	if (!headerPolicy.ok) return headerPolicy;
 	if (signal !== undefined && !(signal instanceof AbortSignal)) {
 		return joseFailure('invalid_options', 'signal must be an AbortSignal');
 	}
 	const bounds = resolveJoseLimits(limits);
 	if (!bounds.ok) return bounds;
-	return successResult({ algorithms: admitted, key, typeRule, limits: bounds.value, signal });
+	return successResult({
+		algorithms: admitted,
+		key,
+		typeRule,
+		headerPolicy: headerPolicy.value,
+		limits: bounds.value,
+		signal,
+	});
 }
 
 async function resolveKey(
@@ -506,7 +598,7 @@ function resolverDetails(resolved: object): JoseErrorDetails | undefined {
  * Verifies a compact JWS.
  *
  * The caller's `algorithms` list decides what is accepted; the token's `alg` only selects among
- * them, and `none` is always refused as `unsigned_token`. The `tokenType` policy is applied before
+ * them, and `none` is always refused as `unsigned_token`. The `tokenType` and `protectedHeader` policies apply before
  * any key is resolved. A wrong ML-DSA or ECDSA signature width then yields `invalid_signature`
  * before key resolution, even if the key would be unavailable or unsuitable. RSA width depends
  * on the resolved modulus. The key must match the admitted algorithm's RSA hash (at least 2048 bits),
@@ -560,7 +652,14 @@ export async function verifyPrepared(
 ): Promise<JoseResult<VerifiedJws, VerifyJwsErrorCode>> {
 	const parsed = parseJwsWithLimits(token, prepared.limits);
 	if (!parsed.ok) return parsed;
-	const unverified = parsed.value;
+	return await verifyParsedJws(parsed.value, prepared);
+}
+
+/** Internal path for a bounded parse owned by the JWT or JWS verifier. */
+export async function verifyParsedJws(
+	unverified: UnverifiedJws,
+	prepared: PreparedVerify,
+): Promise<JoseResult<VerifiedJws, VerifyJwsErrorCode>> {
 	const alg = unverified.header.alg;
 	if (alg === 'none') {
 		return joseFailure('unsigned_token', 'Unsigned tokens are never accepted', { alg });
@@ -575,6 +674,8 @@ export async function verifyPrepared(
 			alg,
 		});
 	}
+	const headerFailure = checkProtectedHeader(unverified.header, prepared.headerPolicy);
+	if (headerFailure !== undefined) return headerFailure;
 	const profile = jwsAlgorithmProfile(alg);
 	const header: JwsHeader<JwsAlgorithm> = { ...unverified.header, alg };
 	const key = await resolveVerificationKey(prepared, header, profile, unverified.signature.length);

@@ -42,6 +42,7 @@ export type JwsPolicyErrorCode =
 	| 'unsigned_token'
 	| 'algorithm_not_allowed'
 	| 'token_type_mismatch'
+	| 'header_policy_rejected'
 	| 'invalid_signature';
 
 /** Reasons a signature-verified token fails the claims policy. */
@@ -49,6 +50,8 @@ export type JwtClaimsErrorCode =
 	| 'missing_claim'
 	| 'invalid_claim'
 	| 'issuer_mismatch'
+	| 'subject_mismatch'
+	| 'invalid_lifetime'
 	| 'audience_mismatch'
 	| 'expired'
 	| 'not_yet_valid'
@@ -60,6 +63,9 @@ export type VerifyJwsErrorCode = JwsParseErrorCode | KeyResolutionErrorCode | Jw
 
 /** Failure codes of {@linkcode verifyJwt}. */
 export type VerifyJwtErrorCode = VerifyJwsErrorCode | JwtClaimsErrorCode;
+
+/** Failure codes of a verifier from {@linkcode createJwtIssuerVerifier}. */
+export type JwtIssuerErrorCode = VerifyJwtErrorCode | 'unknown_issuer';
 
 /** Failures for the compact JWE profile. */
 export type JweErrorCode =
@@ -81,7 +87,7 @@ export type JweErrorCode =
 	| 'decryption_failed';
 
 /** Every code a JOSE API reports. */
-export type JoseErrorCode = VerifyJwtErrorCode | JweErrorCode;
+export type JoseErrorCode = JwtIssuerErrorCode | JweErrorCode;
 
 /**
  * Structured context for a failure. Holds names, short identifiers and numeric diagnostics, never token
@@ -94,6 +100,8 @@ export interface JoseErrorDetails {
 	readonly kid?: string;
 	/** The claim name a claims failure concerns. */
 	readonly claim?: string;
+	/** Name of the protected member refused by caller policy. */
+	readonly header?: string;
 	/** The critical header names that were refused. */
 	readonly crit?: readonly string[];
 	/** The HTTP status a JWKS endpoint answered with. */

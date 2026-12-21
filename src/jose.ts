@@ -23,6 +23,7 @@ export type {
 	JwsParseErrorCode,
 	JwsPolicyErrorCode,
 	JwtClaimsErrorCode,
+	JwtIssuerErrorCode,
 	KeyResolutionErrorCode,
 	VerifyJwsErrorCode,
 	VerifyJwtErrorCode,
@@ -57,6 +58,7 @@ export type {
 	JwsHeaderInput,
 	JwsKeyRequest,
 	JwsKeyResolver,
+	ProtectedHeaderPolicy,
 	SignJoseErrorCode,
 	SignJwsInput,
 	TokenTypePolicy,
@@ -75,13 +77,17 @@ export {
 export type {
 	FutureIssuedAtPolicy,
 	JwtClaimsPolicy,
+	JwtIssuerPolicy,
+	JwtIssuerVerifierOptions,
 	RegisteredClaims,
 	SignJwtInput,
 	UnverifiedJwt,
+	VerifiedIssuerJwt,
 	VerifiedJwt,
 	VerifyJwtOptions,
 } from '#micro509/jose/jwt';
 export {
+	createJwtIssuerVerifier,
 	decodeJwtUnverified,
 	MAX_CLOCK_TOLERANCE_SECONDS,
 	signJwt,

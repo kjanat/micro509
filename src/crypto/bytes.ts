@@ -1,5 +1,7 @@
 /** Byte operations that need no certificate or token codecs. @module */
 
+import type { Sha2DigestName } from '#micro509/internal/crypto/digest-names';
+import { isSha2DigestName } from '#micro509/internal/crypto/digest-names';
 import { getCrypto } from '#micro509/internal/crypto/webcrypto';
 import { throwMicro509Error } from '#micro509/result/result';
 
@@ -10,9 +12,23 @@ export function cryptoBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
 		: new Uint8Array(bytes);
 }
 
+/**
+ * Computes a SHA-256, SHA-384 or SHA-512 digest over exactly the supplied view with WebCrypto.
+ * Throws a ResultError with code `unsupported_algorithm` for any other digest name.
+ */
+export async function sha2Digest(
+	algorithm: Sha2DigestName,
+	bytes: Uint8Array,
+): Promise<Uint8Array<ArrayBuffer>> {
+	if (!isSha2DigestName(algorithm)) {
+		return throwMicro509Error('unsupported_algorithm', 'Expected SHA-256, SHA-384 or SHA-512');
+	}
+	return new Uint8Array(await getCrypto().subtle.digest(algorithm, cryptoBytes(bytes)));
+}
+
 /** Compute the 32-byte SHA-256 digest of exactly the supplied bytes with WebCrypto. */
 export async function sha256(bytes: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
-	return new Uint8Array(await getCrypto().subtle.digest('SHA-256', cryptoBytes(bytes)));
+	return await sha2Digest('SHA-256', bytes);
 }
 
 /** Failure codes thrown by {@linkcode randomBytes}. */
