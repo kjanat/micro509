@@ -30,7 +30,7 @@
 	"include": [
 		"bench/argon2",
 		".config",
-		".dprint.json",
+		"kprint.json",
 		"src",
 		"src/**/*.json",
 		"test/**/*.ts",
