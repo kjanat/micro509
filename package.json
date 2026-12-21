@@ -268,8 +268,8 @@
 			"typescript": "npm:typescript@7.1.0-dev.20261024.1"
 		},
 		"typebridge": {
-			"@kjanat/tsc-bridge": "^0.0.0",
-			"@kjanat/tsc-vue-mapper": "^0.0.0"
+			"@kjanat/tsc-bridge": "^0.0.1",
+			"@kjanat/tsc-vue-mapper": "^0.0.1"
 		}
 	},
 	"trustedDependencies": ["deno", "@kprint/kprint", "@kjanat/fmt", "esbuild", "sharp", "workerd"]
