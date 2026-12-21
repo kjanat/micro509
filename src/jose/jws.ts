@@ -178,8 +178,8 @@ function parseHeader(
 	}
 	const strings: { typ?: string; kid?: string; cty?: string } = {};
 	for (const name of ['typ', 'kid', 'cty'] as const) {
+		if (!Object.hasOwn(members, name)) continue;
 		const value = members[name];
-		if (value === undefined) continue;
 		if (typeof value !== 'string')
 			return joseFailure('invalid_header', `JWS header "${name}" is not a string`);
 		strings[name] = value;
@@ -519,12 +519,13 @@ export async function verifyPrepared(
 }
 
 function matchesMember(
-	value: JsonObject[string] | undefined,
-	rule: ProtectedHeaderPolicy[string],
+	members: JsonObject,
+	[name, rule]: PreparedVerify['protectedHeader'][number],
 ): boolean {
-	if (rule === 'absent') return value === undefined;
-	if (rule === 'present') return value !== undefined;
-	return typeof value === 'string' && value.length > 0;
+	const present = Object.hasOwn(members, name);
+	if (rule !== 'nonempty-string') return present === (rule === 'present');
+	const value = members[name];
+	return present && typeof value === 'string' && value.length > 0;
 }
 
 /** Verifies the original bytes from the bounded compact decoder. */
@@ -546,7 +547,7 @@ export async function verifyParsedJws(
 		});
 	}
 	const failedMember = prepared.protectedHeader.find(
-		([name, rule]) => !matchesMember(unverified.header.members[name], rule),
+		(rule) => !matchesMember(unverified.header.members, rule),
 	);
 	if (failedMember)
 		return joseFailure('header_policy_rejected', 'A protected header requirement failed', {

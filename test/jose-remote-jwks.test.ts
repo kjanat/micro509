@@ -160,25 +160,26 @@ describe('opt-in and caching', () => {
 	it('resolves a key only after the protected header passes', async () => {
 		const path = freshPath();
 		const url = primaryServer.route(path, async () => jsonResponse(await jwksJson(await keyA())));
-		const key = resolverFor(url, clock());
+		const sign = (header: object) =>
+			signRawRs256Token(primary.privateKey, JSON.stringify({ alg: 'RS256', ...header }), '{}');
 		const opts = {
 			algorithms: ['RS256'],
-			key,
+			key: resolverFor(url, clock()),
 			tokenType: { unchecked: true },
-			protectedHeader: { kid: 'nonempty-string', b64: 'absent', cty: 'present' },
+			protectedHeader: {
+				kid: 'nonempty-string',
+				b64: 'absent',
+				toString: 'present',
+				constructor: 'absent',
+			},
 		} as const;
 		for (const [member, header] of [
-			['kid', { cty: 'json' }],
-			['kid', { kid: '', cty: 'json' }],
-			['b64', { kid: 'a', b64: true, cty: 'json' }],
-			['cty', { kid: 'a' }],
+			['kid', { toString: 'json' }],
+			['kid', { kid: '', toString: 'json' }],
+			['b64', { kid: 'a', b64: true, toString: 'json' }],
+			['toString', { kid: 'a' }],
 		] as const) {
-			const signed = await signRawRs256Token(
-				primary.privateKey,
-				JSON.stringify({ alg: 'RS256', ...header }),
-				'{}',
-			);
-			expect(await verifyCompactJws(signed, opts)).toMatchObject({
+			expect(await verifyCompactJws(await sign(header), opts)).toMatchObject({
 				code: 'header_policy_rejected',
 				details: { header: member },
 			});
@@ -187,12 +188,9 @@ describe('opt-in and caching', () => {
 			await verifyCompactJws(await token('a'), { ...opts, protectedHeader: { '': 'present' } }),
 		).toMatchObject({ code: 'invalid_options' });
 		expect(primaryServer.hits.get(path)).toBeUndefined();
-		const signed = await signRawRs256Token(
-			primary.privateKey,
-			'{"alg":"RS256","kid":"a","cty":"json"}',
-			'{}',
-		);
-		expect(await verifyCompactJws(signed, opts)).toMatchObject({ ok: true });
+		expect(await verifyCompactJws(await sign({ kid: 'a', toString: 'json' }), opts)).toMatchObject({
+			ok: true,
+		});
 		expect(primaryServer.hits.get(path)).toBe(1);
 	});
 

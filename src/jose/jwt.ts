@@ -149,21 +149,21 @@ function claimFailure<TCode extends VerifyJwtErrorCode>(
 function registeredClaims(claims: JsonObject): JoseResult<RegisteredClaims, 'invalid_claim'> {
 	const registered: { -readonly [Name in keyof RegisteredClaims]: RegisteredClaims[Name] } = {};
 	for (const name of ['iss', 'sub', 'jti'] as const) {
+		if (!Object.hasOwn(claims, name)) continue;
 		const value = claims[name];
-		if (value === undefined) continue;
 		if (typeof value !== 'string')
 			return claimFailure('invalid_claim', `Claim "${name}" is not a string`, name);
 		registered[name] = value;
 	}
-	const { aud } = claims;
+	const aud = Object.hasOwn(claims, 'aud') ? claims.aud : undefined;
 	if (typeof aud === 'string') registered.aud = aud;
 	else if (isJsonArray(aud) && aud.every((member) => typeof member === 'string'))
 		registered.aud = [...aud];
 	else if (aud !== undefined)
 		return claimFailure('invalid_claim', 'Claim "aud" is not a string or string array', 'aud');
 	for (const name of ['exp', 'nbf', 'iat'] as const) {
+		if (!Object.hasOwn(claims, name)) continue;
 		const value = claims[name];
-		if (value === undefined) continue;
 		if (typeof value !== 'number' || !Number.isFinite(value))
 			return claimFailure('invalid_claim', `Claim "${name}" is not a NumericDate`, name);
 		registered[name] = value;
@@ -396,7 +396,7 @@ export function createJwtIssuerVerifier(
 		if (!parsed.ok) return parsed;
 		const claims = decodeClaims(parsed.value.header, parsed.value.payload, bounds.value);
 		if (!claims.ok) return claims;
-		const { iss } = claims.value;
+		const iss = Object.hasOwn(claims.value, 'iss') ? claims.value.iss : undefined;
 		const route = typeof iss === 'string' ? routes.get(iss) : undefined;
 		if (!route) return claimFailure('issuer_mismatch', 'The token issuer is not configured', 'iss');
 		const jws = await verifyParsedJws(parsed.value, { ...route.jws, signal });

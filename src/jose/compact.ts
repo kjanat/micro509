@@ -96,8 +96,8 @@ export function decodeSegment(
 export function criticalNames(
 	members: JsonObject,
 ): JoseResult<readonly string[], 'invalid_header'> {
+	if (!Object.hasOwn(members, 'crit')) return successResult([]);
 	const { crit } = members;
-	if (crit === undefined) return successResult([]);
 	if (
 		!isJsonArray(crit) ||
 		!crit.length ||
