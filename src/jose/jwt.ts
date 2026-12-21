@@ -490,7 +490,8 @@ export interface JwtIssuerVerifierOptions {
 
 /** A routed JWT and the issuer whose configured policy authenticated it. */
 export interface VerifiedIssuerJwt extends VerifiedJwt {
-	readonly issuer: string;
+	/** Verified registered claims, including the exact issuer that matched a configured policy. */
+	readonly registered: RegisteredClaims & { readonly iss: string };
 }
 
 interface PreparedIssuer {
@@ -511,7 +512,7 @@ export function createJwtIssuerVerifier(
 	options: JwtIssuerVerifierOptions,
 ): (
 	token: string,
-	signal?: AbortSignal,
+	options?: Pick<VerifyJwsOptions, 'signal'>,
 ) => Promise<JoseResult<VerifiedIssuerJwt, JwtIssuerErrorCode>> {
 	if (
 		typeof options !== 'object' ||
@@ -543,7 +544,11 @@ export function createJwtIssuerVerifier(
 		issuers.set(issuer, { issuer, claims: claims.value, verify: verify.value });
 	}
 
-	return async (token, signal) => {
+	return async (token, request = {}) => {
+		if (typeof request !== 'object' || request === null) {
+			return joseFailure('invalid_options', 'Verification options must be an object');
+		}
+		const { signal } = request;
 		if (signal !== undefined && !(signal instanceof AbortSignal)) {
 			return joseFailure('invalid_options', 'signal must be an AbortSignal');
 		}
@@ -558,7 +563,11 @@ export function createJwtIssuerVerifier(
 		const jws = await verifyParsedJws(parsed.value, { ...route.verify, signal });
 		if (!jws.ok) return jws;
 		const verified = authenticateClaims(jws.value, claims.value, route.claims);
-		return verified.ok ? successResult({ ...verified.value, issuer: route.issuer }) : verified;
+		if (!verified.ok) return verified;
+		return successResult({
+			...verified.value,
+			registered: { ...verified.value.registered, iss: route.issuer },
+		});
 	};
 }
 

@@ -695,13 +695,13 @@ describe('createJwtIssuerVerifier', () => {
 		});
 		expect(calls).toEqual([]);
 
-		expect(await verify(a, signal)).toMatchObject({
+		expect(await verify(a, { signal })).toMatchObject({
 			ok: true,
-			value: { issuer: ISSUER, verified: true },
+			value: { registered: { iss: ISSUER }, verified: true },
 		});
 		expect(await verify(await fromB())).toMatchObject({
 			ok: true,
-			value: { issuer: other, verified: true },
+			value: { registered: { iss: other }, verified: true },
 		});
 		expect(await verify(await fromB(primary.privateKey))).toMatchObject({
 			ok: false,

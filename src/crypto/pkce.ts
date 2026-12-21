@@ -6,7 +6,9 @@ import { throwMicro509Error } from '#micro509/result/result';
 
 /** An OAuth code verifier and its S256 challenge. Send the verifier only when exchanging the code. */
 export interface S256Pkce {
+	/** The secret verifier sent during the token exchange. */
 	readonly verifier: string;
+	/** The S256 challenge sent in the authorization request. */
 	readonly challenge: string;
 }
 
