@@ -9,7 +9,7 @@ No `package.json`, no npm, no bundler.\
 
 ```html
 <script type="module">
-  import { createSelfSignedCertificate } from 'https://esm.run/micro509@0.23.0';
+  import { createSelfSignedCertificate } from 'https://esm.run/micro509@0.23.1';
 </script>
 ```
 
