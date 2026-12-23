@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-23
+
 ### Added
 
 - JWT verification accepts signature and claims options in one object.
@@ -2426,7 +2428,8 @@ Initial prerelease. API may change before 1.0.
 - Zero runtime dependencies, WebCrypto-native, tree-shakeable subpath exports;
   runs on Node, Bun, Deno, browsers, and Cloudflare Workers.
 
-[Unreleased]: https://github.com/kjanat/micro509/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/kjanat/micro509/compare/v0.23.1...HEAD
+[0.23.1]: https://github.com/kjanat/micro509/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/kjanat/micro509/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/kjanat/micro509/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/kjanat/micro509/compare/v0.20.0...v0.21.0
