@@ -343,7 +343,9 @@ describe('verifyJwtOrThrow', () => {
 		const result = await verifyJwt(token, nested);
 		expect(result.ok ? 'ok' : result.code).toBe(expected);
 		const { claims: claimOptions, ...signatureOptions } = nested;
-		const verified = verifyJwtOrThrow(token, { ...signatureOptions, ...claimOptions, now });
+		const flat = { ...signatureOptions, ...claimOptions, now };
+		expect(await verifyJwt(token, flat)).toEqual(result);
+		const verified = verifyJwtOrThrow(token, flat);
 		if (result.ok) {
 			expect(await verified).toEqual(result.value);
 		} else {
@@ -352,6 +354,39 @@ describe('verifyJwtOrThrow', () => {
 			expect(error.code).toBe(result.code);
 			expect(error.error).toEqual(result.error);
 		}
+	});
+
+	it('uses ordinary property lookup for signature policies and cancellation', async () => {
+		const token = await tokenFor(validClaims());
+		const { claims, ...signature } = options();
+		const flat = { ...signature, ...claims };
+		Object.setPrototypeOf(flat, { protectedHeader: { kid: 'present' } });
+		await expectRejectedErrorCode(verifyJwtOrThrow(token, flat), 'header_policy_rejected');
+		const bounded = { ...signature, ...claims };
+		Object.defineProperty(bounded, 'limits', { value: { maxTokenLength: 4 } });
+		await expectRejectedErrorCode(verifyJwtOrThrow(token, bounded), 'token_too_large');
+		const jwks = parseJwks(
+			JSON.stringify({ keys: [await crypto.subtle.exportKey('jwk', primary.publicKey)] }),
+		);
+		if (!jwks.ok) throw new Error(jwks.code);
+		const cancelled = { ...signature, ...claims, key: createJwksKeyResolver(jwks.value) };
+		const controller = new AbortController();
+		controller.abort();
+		Object.defineProperty(cancelled, 'signal', { value: controller.signal });
+		await expectRejectedErrorCode(verifyJwtOrThrow(token, cancelled), 'aborted');
+	});
+
+	it('validates claims before reading signature options', async () => {
+		const token = await tokenFor(validClaims());
+		const { claims, ...signature } = options({ clockToleranceSeconds: -1 });
+		const flat = {
+			...signature,
+			...claims,
+			get key(): CryptoKey {
+				throw new Error('key was read');
+			},
+		};
+		await expectRejectedErrorCode(verifyJwtOrThrow(token, flat), 'invalid_options');
 	});
 });
 
@@ -653,8 +688,8 @@ describe('claims policy hardening', () => {
 					policy.issuer.push('https://evil.example');
 					policy.audience[0] = 'api://other';
 					policy.requiredClaims.push('jti');
-					if (policy.now instanceof Date) policy.now.setTime(0);
-					policy.now = () => new Date(0);
+					if (policy.now instanceof Date) policy.now.setTime((NOW + 61) * 1000);
+					policy.now = () => new Date((NOW + 61) * 1000);
 					return { ok: true, value: primary.publicKey };
 				},
 			});

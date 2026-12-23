@@ -74,6 +74,7 @@ export {
 	MIN_RS256_MODULUS_BITS,
 } from '#micro509/jose/jws-profile';
 export type {
+	FlatVerifyJwtOptions,
 	FutureIssuedAtPolicy,
 	JwtClaimsPolicy,
 	JwtIssuerPolicy,
@@ -82,7 +83,6 @@ export type {
 	UnverifiedJwt,
 	VerifiedJwt,
 	VerifyJwtOptions,
-	VerifyJwtOrThrowOptions,
 } from '#micro509/jose/jwt';
 export {
 	createJwtIssuerVerifier,
