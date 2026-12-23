@@ -77,10 +77,7 @@ export function sameCertificate(a: ParsedCertificate, b: ParsedCertificate): boo
  * - `resolved-indeterminate`: Can't determine signer status
  */
 export type SignerValidationState =
-	| 'visiting'
-	| 'resolved-valid'
-	| 'resolved-revoked'
-	| 'resolved-indeterminate';
+	'visiting' | 'resolved-valid' | 'resolved-revoked' | 'resolved-indeterminate';
 
 /** Context for CRL signer validation with memoization cache. */
 export interface SignerValidationContext {

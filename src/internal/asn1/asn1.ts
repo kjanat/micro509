@@ -256,8 +256,7 @@ export function decodeIntegerNumber(bytes: Uint8Array): number {
 
 /** A non-negative INTEGER value as a `number`, or `unsafe` once it exceeds {@linkcode Number.MAX_SAFE_INTEGER}. */
 export type IntegerMagnitude =
-	| { readonly type: 'safe'; readonly value: number }
-	| { readonly type: 'unsafe' };
+	{ readonly type: 'safe'; readonly value: number } | { readonly type: 'unsafe' };
 
 /**
  * Decodes DER INTEGER content octets holding a non-negative value, stopping at the first octet past {@linkcode Number.MAX_SAFE_INTEGER}.

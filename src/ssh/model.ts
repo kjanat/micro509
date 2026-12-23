@@ -8,11 +8,7 @@ import type { SshErrorCode } from '#micro509/ssh/wire';
 
 /** SSH public-key type names (RFC 4253 §6.6, RFC 5656 §6.2, RFC 8709 §4) this module reads and writes. */
 export type SshKeyType =
-	| 'ssh-rsa'
-	| 'ssh-ed25519'
-	| 'ecdsa-sha2-nistp256'
-	| 'ecdsa-sha2-nistp384'
-	| 'ecdsa-sha2-nistp521';
+	'ssh-rsa' | 'ssh-ed25519' | 'ecdsa-sha2-nistp256' | 'ecdsa-sha2-nistp384' | 'ecdsa-sha2-nistp521';
 
 /** Algorithm family of an SSH key, discriminated by `kind`. */
 export type SshKeyAlgorithm =

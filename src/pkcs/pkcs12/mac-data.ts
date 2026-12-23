@@ -12,9 +12,7 @@ import { throwMicro509Error } from '#micro509/result/result';
 
 /** Machine-readable reason {@linkcode createPkcs12MacData} rejected its construction input. */
 export type CreatePkcs12MacDataErrorCode =
-	| 'password_not_bmp_string'
-	| 'password_not_utf8'
-	| 'invalid_iterations';
+	'password_not_bmp_string' | 'password_not_utf8' | 'invalid_iterations';
 
 export function throwPkcs12MacError(code: CreatePkcs12MacDataErrorCode, message: string): never {
 	throwMicro509Error(code, message);

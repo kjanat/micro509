@@ -23,10 +23,7 @@ export interface VerifiedPkcs7Signer {
 }
 
 type SignerFailureCode =
-	| DecodeFailureCode
-	| 'signer_not_found'
-	| 'signature_invalid'
-	| 'message_digest_mismatch';
+	DecodeFailureCode | 'signer_not_found' | 'signature_invalid' | 'message_digest_mismatch';
 
 /** Resolves and verifies one signer entry in a parsed PKCS#7 SignedData value. */
 export async function verifyPkcs7SignerInfo(

@@ -427,8 +427,7 @@ export interface CheckCertificateRevocationAgainstCrlRevokedValue {
 
 /** Discriminated union of `good` and `revoked` outcomes. */
 export type CheckCertificateRevocationAgainstCrlValue =
-	| CheckCertificateRevocationAgainstCrlGoodValue
-	| CheckCertificateRevocationAgainstCrlRevokedValue;
+	CheckCertificateRevocationAgainstCrlGoodValue | CheckCertificateRevocationAgainstCrlRevokedValue;
 
 /**
  * Result of {@linkcode checkCertificateRevocationAgainstCrl}.

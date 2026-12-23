@@ -121,8 +121,7 @@ export type JoseErrorResult<TCode extends string = JoseErrorCode> = ErrorResult<
 
 /** Success-or-failure result of a JOSE API. */
 export type JoseResult<TValue, TCode extends string = JoseErrorCode> =
-	| { readonly ok: true; readonly value: TValue }
-	| JoseErrorResult<TCode>;
+	{ readonly ok: true; readonly value: TValue } | JoseErrorResult<TCode>;
 
 /** Builds a failed result, truncating any reported `kid`. */
 export function joseFailure<TCode extends JoseErrorCode>(

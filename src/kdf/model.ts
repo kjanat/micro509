@@ -48,10 +48,7 @@ export interface Argon2Limits {
 
 /** Stable failures without password, salt, or backend exception content. */
 export type Argon2ErrorCode =
-	| 'invalid_parameters'
-	| 'limit_exceeded'
-	| 'unsupported'
-	| 'derivation_failed';
+	'invalid_parameters' | 'limit_exceeded' | 'unsupported' | 'derivation_failed';
 
 /** Derived bytes or a typed error. Successful output belongs to the caller. */
 export type Argon2Result = Result<Uint8Array, Micro509Error<Argon2ErrorCode>>;

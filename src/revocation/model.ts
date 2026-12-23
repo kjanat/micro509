@@ -492,9 +492,7 @@ export interface CheckCertificateRevocationInput {
 
 /** Error codes that {@linkcode checkCertificateRevocation} may surface inside an `indeterminate` result. */
 export type CheckCertificateRevocationErrorCode =
-	| 'revocation_evidence_missing'
-	| 'revocation_status_indeterminate'
-	| DecodeFailureCode;
+	'revocation_evidence_missing' | 'revocation_status_indeterminate' | DecodeFailureCode;
 
 /** Every {@linkcode RevocationIndeterminateReasonCode}, as a runtime array. */
 export const REVOCATION_INDETERMINATE_REASON_CODES = [

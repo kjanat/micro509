@@ -43,9 +43,7 @@ export interface NameConstraintValidationState {
 
 /** Discriminant codes for name-constraint validation failures. */
 export type NameConstraintValidationFailureCode =
-	| 'name_constraints_violated'
-	| 'unsupported_name_constraints'
-	| DecodeRefusalCode;
+	'name_constraints_violated' | 'unsupported_name_constraints' | DecodeRefusalCode;
 
 /** Diagnostic context attached to a name-constraint validation failure. */
 export interface NameConstraintValidationFailureDetails {

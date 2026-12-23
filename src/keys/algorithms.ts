@@ -52,9 +52,7 @@ export interface Ed25519KeyAlgorithmInput {
 
 /** Input for {@linkcode generateKeyPair}. Selects algorithm family and parameters. */
 export type KeyAlgorithmInput =
-	| RsaKeyAlgorithmInput
-	| EcKeyAlgorithmInput
-	| Ed25519KeyAlgorithmInput;
+	RsaKeyAlgorithmInput | EcKeyAlgorithmInput | Ed25519KeyAlgorithmInput;
 
 /** RSA variant of {@linkcode PublicKeyImportInput} / {@linkcode PrivateKeyImportInput}. */
 export type ImportRsaKeyInput = {

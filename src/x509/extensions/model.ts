@@ -390,9 +390,7 @@ export interface CustomPolicyQualifierInfo {
 
 /** Discriminated union of all supported policy qualifier types. */
 export type PolicyQualifierInfo =
-	| CpsPolicyQualifierInfo
-	| UserNoticePolicyQualifierInfo
-	| CustomPolicyQualifierInfo;
+	CpsPolicyQualifierInfo | UserNoticePolicyQualifierInfo | CustomPolicyQualifierInfo;
 
 /** Maps a policy OID in the issuer's domain to an equivalent OID in the subject's domain. */
 export interface PolicyMapping {
@@ -712,8 +710,7 @@ export interface CustomAuthorityInfoAccessMethod {
 
 /** AIA access method — either a well-known string or a custom OID. */
 export type AuthorityInfoAccessMethod =
-	| KnownAuthorityInfoAccessMethod
-	| CustomAuthorityInfoAccessMethod;
+	KnownAuthorityInfoAccessMethod | CustomAuthorityInfoAccessMethod;
 
 /** A single entry in the Authority Information Access extension (RFC 5280 §4.2.2.1). */
 export interface AuthorityInformationAccess {
