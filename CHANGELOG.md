@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- JWT verification accepts signature and claims options in one object.
+  `verifyJwtOrThrow` throws the structured verification error on failure. JWT
+  clocks also accept a fixed `Date` directly.
+
 - Compact JWS and JWT verification can require, forbid, or require a nonempty
   string for named protected header members before looking up keys.
 - `createJwtIssuerVerifier` verifies JWTs from several explicitly configured

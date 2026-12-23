@@ -35,7 +35,7 @@ import {
 	verifyPrepared,
 } from '#micro509/jose/jws';
 import type { JwsAlgorithm } from '#micro509/jose/jws-profile';
-import { successResult, throwMicro509Error } from '#micro509/result/result';
+import { successResult, throwMicro509Error, unwrap } from '#micro509/result/result';
 
 /** Largest clock tolerance {@linkcode JwtClaimsPolicy.clockToleranceSeconds} accepts. */
 export const MAX_CLOCK_TOLERANCE_SECONDS = 600;
@@ -83,7 +83,7 @@ export interface VerifiedJwt {
 /** Whether an `iat` later than the clock is accepted. */
 export type FutureIssuedAtPolicy = 'reject' | 'allow';
 
-/** Claims policy for {@linkcode verifyJwt}. Application authorization stays with the caller. */
+/** Claims policy for JWT verification. Application authorization stays with the caller. */
 export interface JwtClaimsPolicy {
 	/** Accepted `iss` values (any one may match), or `{ unchecked: true }`. */
 	readonly issuer: string | readonly string[] | Unchecked;
@@ -91,8 +91,11 @@ export interface JwtClaimsPolicy {
 	readonly audience: string | readonly string[] | Unchecked;
 	/** Claims that must be present. Default `['exp']`. */
 	readonly requiredClaims?: readonly string[];
-	/** The clock. Default is the system time. */
-	readonly now?: () => Date;
+	/**
+	 * A fixed time (copied when configured) or a clock function. Default is the system time.
+	 * Omit this or use a function for an advancing clock in a reusable issuer verifier.
+	 */
+	readonly now?: Date | (() => Date);
 	/** Leeway in seconds for `exp`, `nbf` and `iat`, from 0 to 600. Default `0`. */
 	readonly clockToleranceSeconds?: number;
 	/** Oldest acceptable token age in seconds, measured from `iat`. Requires `iat`. */
@@ -101,11 +104,14 @@ export interface JwtClaimsPolicy {
 	readonly futureIssuedAt?: FutureIssuedAtPolicy;
 }
 
-/** Options for {@linkcode verifyJwt}. */
+/** JWT verification options with a separate claims policy. */
 export interface VerifyJwtOptions extends VerifyJwsOptions {
 	/** Claims policy. */
 	readonly claims: JwtClaimsPolicy;
 }
+
+/** JWT verification options with the signature and claims policy in one object. */
+export interface FlatVerifyJwtOptions extends VerifyJwsOptions, JwtClaimsPolicy {}
 
 /** Input for {@linkcode signJwt}. */
 export interface SignJwtInput extends Omit<SignJwsInput, 'payload'> {
@@ -224,9 +230,10 @@ function prepareClaims(
 	if (futureIssuedAt !== undefined && futureIssuedAt !== 'reject' && futureIssuedAt !== 'allow') {
 		return joseFailure('invalid_options', "futureIssuedAt must be 'reject' or 'allow'");
 	}
-	if (now !== undefined && typeof now !== 'function') {
-		return joseFailure('invalid_options', 'now must be a function');
+	if (now !== undefined && !(now instanceof Date) && typeof now !== 'function') {
+		return joseFailure('invalid_options', 'now must be a Date or a function');
 	}
+	const clock = now instanceof Date ? new Date(now) : now;
 	const issuers = expectedValues(configuredIssuer ?? policy.issuer);
 	const audiences = expectedValues(policy.audience);
 	if (issuers === null || audiences === null)
@@ -238,7 +245,7 @@ function prepareClaims(
 		issuers,
 		audiences,
 		required: [...required],
-		now: now ?? (() => new Date()),
+		now: typeof clock === 'function' ? clock : () => clock ?? new Date(),
 		toleranceSeconds: tolerance,
 		maxAgeSeconds: maxAge,
 		allowFutureIssuedAt: futureIssuedAt === 'allow',
@@ -330,7 +337,8 @@ function authenticateClaims(
 
 /**
  * Verifies a JWT: the signature and `tokenType` policy as {@linkcode verifyCompactJws} applies
- * them, then the payload as a duplicate-free JSON object, then `claims`.
+ * them, then the payload as a duplicate-free JSON object, then the claims policy.
+ * Supply the claims policy directly or under `claims`; when `claims` is present, it owns the policy.
  *
  * `iss` and `aud` must be stated explicitly. Time claims follow RFC 7519 §4.1.4 and §4.1.5: the
  * token is expired when the clock is at or after `exp` and not yet valid when it is before
@@ -339,12 +347,12 @@ function authenticateClaims(
  */
 export async function verifyJwt(
 	token: string,
-	options: VerifyJwtOptions,
+	options: VerifyJwtOptions | FlatVerifyJwtOptions,
 ): Promise<JoseResult<VerifiedJwt, VerifyJwtErrorCode>> {
 	if (typeof options !== 'object' || options === null) {
 		return joseFailure('invalid_options', 'Verification options are required');
 	}
-	const claimsPolicy = prepareClaims(options.claims);
+	const claimsPolicy = prepareClaims('claims' in options ? options.claims : options);
 	if (!claimsPolicy.ok) return claimsPolicy;
 	const prepared = prepareVerify(options);
 	if (!prepared.ok) return prepared;
@@ -352,6 +360,18 @@ export async function verifyJwt(
 	if (!jws.ok) return jws;
 	const claims = decodeClaims(jws.value.header, jws.value.payload, prepared.value.limits);
 	return claims.ok ? authenticateClaims(jws.value, claims.value, claimsPolicy.value) : claims;
+}
+
+/**
+ * Verifies a JWT like {@linkcode verifyJwt}, returning the authenticated claims and header directly.
+ * Throws a `ResultError` carrying the original structured failure (see `isResultError` and
+ * {@linkcode VerifyJwtErrorCode}). Accepts the same options as {@linkcode verifyJwt}.
+ */
+export async function verifyJwtOrThrow(
+	token: string,
+	options: VerifyJwtOptions | FlatVerifyJwtOptions,
+): Promise<VerifiedJwt> {
+	return unwrap(await verifyJwt(token, options));
 }
 
 /** Per-issuer verification settings. Each uses one exact issuer, with shared parsing limits. */

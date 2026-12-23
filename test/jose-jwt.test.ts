@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import { signData } from '#micro509/crypto';
-import type { JwtClaimsPolicy, JwtIssuerPolicy, VerifyJwtOptions } from '#micro509/jose';
+import type {
+	JwtClaimsPolicy,
+	JwtIssuerPolicy,
+	VerifyJwsOptions,
+	VerifyJwtErrorCode,
+	VerifyJwtOptions,
+} from '#micro509/jose';
 import {
 	createJwksKeyResolver,
 	createJwtIssuerVerifier,
@@ -9,8 +15,10 @@ import {
 	parseJwks,
 	signJwt,
 	verifyJwt,
+	verifyJwtOrThrow,
 } from '#micro509/jose';
 import { base64UrlEncode } from '#micro509/jose/codecs/base64url';
+import { isResultError } from '#micro509/result';
 import {
 	callUntyped,
 	expectBuildErrorCode,
@@ -297,6 +305,91 @@ describe('token profiles', () => {
 	});
 });
 
+describe('verifyJwtOrThrow', () => {
+	const time = NOW + 0.5;
+	const now = new Date(time * 1000);
+	const policy = claimsPolicy({
+		now: () => now,
+		clockToleranceSeconds: 10,
+		maxAgeSeconds: 600,
+		requiredClaims: ['exp', 'iat', 'nbf', 'sub'],
+	});
+	const cases: {
+		name: string;
+		claims?: Record<string, unknown>;
+		jws?: Partial<VerifyJwsOptions>;
+		expected: VerifyJwtErrorCode | 'ok';
+	}[] = [
+		{ name: 'valid', expected: 'ok' },
+		{ name: 'issuer', claims: { iss: 'other' }, expected: 'issuer_mismatch' },
+		{ name: 'audience', claims: { aud: 'other' }, expected: 'audience_mismatch' },
+		{ name: 'key', jws: { key: secondary.publicKey }, expected: 'invalid_signature' },
+		{ name: 'algorithm', jws: { algorithms: ['RS384'] }, expected: 'algorithm_not_allowed' },
+		{ name: 'type', jws: { tokenType: 'at+jwt' }, expected: 'token_type_mismatch' },
+		{ name: 'unchecked type', jws: { tokenType: { unchecked: true } }, expected: 'ok' },
+		{ name: 'missing claim', claims: { sub: undefined }, expected: 'missing_claim' },
+		{ name: 'before expiry', claims: { exp: time - 9.999 }, expected: 'ok' },
+		{ name: 'at expiry', claims: { exp: time - 10 }, expected: 'expired' },
+		{ name: 'at not-before', claims: { nbf: time + 10 }, expected: 'ok' },
+		{ name: 'before not-before', claims: { nbf: time + 10.001 }, expected: 'not_yet_valid' },
+		{ name: 'at future-iat limit', claims: { iat: time + 10 }, expected: 'ok' },
+		{ name: 'past future-iat limit', claims: { iat: time + 10.001 }, expected: 'issued_in_future' },
+		{ name: 'at age limit', claims: { iat: time - 610 }, expected: 'ok' },
+		{ name: 'past age limit', claims: { iat: time - 610.001 }, expected: 'token_too_old' },
+	];
+	it.each(cases)('matches the Result API: $name', async ({ claims, jws, expected }) => {
+		const token = await tokenFor(validClaims({ iat: NOW, nbf: NOW, ...claims }));
+		const nested = options(policy, jws);
+		const result = await verifyJwt(token, nested);
+		expect(result.ok ? 'ok' : result.code).toBe(expected);
+		const { claims: claimOptions, ...signatureOptions } = nested;
+		const flat = { ...signatureOptions, ...claimOptions, now };
+		expect(await verifyJwt(token, flat)).toEqual(result);
+		const verified = verifyJwtOrThrow(token, flat);
+		if (result.ok) {
+			expect(await verified).toEqual(result.value);
+		} else {
+			const error: unknown = await verified.catch((failure: unknown) => failure);
+			if (!isResultError(error)) throw new Error('Expected a ResultError');
+			expect(error.code).toBe(result.code);
+			expect(error.error).toEqual(result.error);
+		}
+	});
+
+	it('uses ordinary property lookup for signature policies and cancellation', async () => {
+		const token = await tokenFor(validClaims());
+		const { claims, ...signature } = options();
+		const flat = { ...signature, ...claims };
+		Object.setPrototypeOf(flat, { protectedHeader: { kid: 'present' } });
+		await expectRejectedErrorCode(verifyJwtOrThrow(token, flat), 'header_policy_rejected');
+		const bounded = { ...signature, ...claims };
+		Object.defineProperty(bounded, 'limits', { value: { maxTokenLength: 4 } });
+		await expectRejectedErrorCode(verifyJwtOrThrow(token, bounded), 'token_too_large');
+		const jwks = parseJwks(
+			JSON.stringify({ keys: [await crypto.subtle.exportKey('jwk', primary.publicKey)] }),
+		);
+		if (!jwks.ok) throw new Error(jwks.code);
+		const cancelled = { ...signature, ...claims, key: createJwksKeyResolver(jwks.value) };
+		const controller = new AbortController();
+		controller.abort();
+		Object.defineProperty(cancelled, 'signal', { value: controller.signal });
+		await expectRejectedErrorCode(verifyJwtOrThrow(token, cancelled), 'aborted');
+	});
+
+	it('validates claims before reading signature options', async () => {
+		const token = await tokenFor(validClaims());
+		const { claims, ...signature } = options({ clockToleranceSeconds: -1 });
+		const flat = {
+			...signature,
+			...claims,
+			get key(): CryptoKey {
+				throw new Error('key was read');
+			},
+		};
+		await expectRejectedErrorCode(verifyJwtOrThrow(token, flat), 'invalid_options');
+	});
+});
+
 describe('required claims', () => {
 	it('requires exp by default and lets the caller choose what is required', async () => {
 		const noExp = validClaims();
@@ -533,6 +626,7 @@ describe('claims policy hardening', () => {
 	it('refuses invalid clocks even for expired tokens', async () => {
 		const expired = await tokenFor(validClaims({ exp: 1 }));
 		for (const now of [
+			new Date(Number.NaN),
 			() => new Date(Number.NaN),
 			() => {
 				throw new Error('clock broke');
@@ -576,28 +670,32 @@ describe('claims policy hardening', () => {
 		});
 	});
 
-	it('uses the claims policy as it was when the call began', async () => {
-		const policy = {
-			issuer: [ISSUER],
-			audience: [AUDIENCE],
-			requiredClaims: ['exp'],
-			now: claimsPolicy().now,
-		};
-		const result = await callUntyped(verifyJwt, await token(), {
-			algorithms: ['RS256'],
-			tokenType: 'JWT',
-			claims: policy,
-			key: async () => {
-				policy.issuer.length = 0;
-				policy.issuer.push('https://evil.example');
-				policy.audience[0] = 'api://other';
-				policy.requiredClaims.push('jti');
-				policy.now = () => new Date(0);
-				return { ok: true, value: primary.publicKey };
-			},
-		});
-		expect(result.ok).toBe(true);
-	});
+	it.each([new Date(NOW * 1000), () => new Date(NOW * 1000)])(
+		'uses the claims policy as it was when the call began (%#)',
+		async (now) => {
+			const policy = {
+				issuer: [ISSUER],
+				audience: [AUDIENCE],
+				requiredClaims: ['exp'],
+				now,
+			};
+			const result = await callUntyped(verifyJwt, await token(), {
+				algorithms: ['RS256'],
+				tokenType: 'JWT',
+				claims: policy,
+				key: async () => {
+					policy.issuer.length = 0;
+					policy.issuer.push('https://evil.example');
+					policy.audience[0] = 'api://other';
+					policy.requiredClaims.push('jti');
+					if (policy.now instanceof Date) policy.now.setTime((NOW + 61) * 1000);
+					policy.now = () => new Date((NOW + 61) * 1000);
+					return { ok: true, value: primary.publicKey };
+				},
+			});
+			expect(result.ok).toBe(true);
+		},
+	);
 
 	it('bounds payload parsing with the validated limits', async () => {
 		const result = await verifyJwt(await token(), options({}, { limits: { maxPayloadBytes: 8 } }));

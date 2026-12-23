@@ -263,7 +263,10 @@ import against a fresh set needs no fetch and leaves the refresh cooldown in pla
 
 When `verifyJwt` returns `ok: false`, branch on `result.code`. Reject a token
 that fails its checks. If the key source or provider fails, the token
-remains unverified.
+remains unverified. If your application handles exceptions,
+`verifyJwtOrThrow` takes the same options as `verifyJwt` and throws a
+`ResultError` carrying the original error code and details. Both accept the
+claims policy directly or under `claims`.
 
 | Failure               | Response       |
 | --------------------- | -------------- |
@@ -306,8 +309,10 @@ requiring an expiry.
 `clockToleranceSeconds` defaults to 0 and accepts 0 to 600 seconds.
 Setting `maxAgeSeconds` also
 requires `iat`. Use `futureIssuedAt: 'allow'` only if your profile permits
-future issue times. For a fixed clock, pass a function returning a valid
-`Date` as `now`.
+future issue times. For a fixed clock, pass a valid `Date` as `now`.
+For a clock read during each verification, pass a function returning a `Date`.
+With `createJwtIssuerVerifier`, omit `now` or use a function for a live clock;
+a fixed `Date` keeps that issuer at the same instant across requests.
 
 The API also exposes `{ unchecked: true }` for issuer, audience and token-type
 policies when an application deliberately delegates those checks. The examples

@@ -74,6 +74,7 @@ export {
 	MIN_RS256_MODULUS_BITS,
 } from '#micro509/jose/jws-profile';
 export type {
+	FlatVerifyJwtOptions,
 	FutureIssuedAtPolicy,
 	JwtClaimsPolicy,
 	JwtIssuerPolicy,
@@ -89,6 +90,7 @@ export {
 	MAX_CLOCK_TOLERANCE_SECONDS,
 	signJwt,
 	verifyJwt,
+	verifyJwtOrThrow,
 } from '#micro509/jose/jwt';
 export type {
 	JwksRequestInit,
