@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Compact JWS and JWT verification can require, forbid, or require a nonempty
+  string for named protected header members before looking up keys.
+- `createJwtIssuerVerifier` verifies JWTs from several explicitly configured
+  issuers using a separate key source and policy for each.
+
 ## [0.23.0] - 2026-12-20
 
 The optional `pathPolicy` filter lets applications reject a candidate chain

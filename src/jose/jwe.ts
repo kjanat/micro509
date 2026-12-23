@@ -2,12 +2,17 @@
 
 import { RSA_ALGORITHMS, validRsaPublicExponent } from '#micro509/internal/crypto/rsa';
 import { getCrypto, keyHashName } from '#micro509/internal/crypto/webcrypto';
-import { base64UrlDecode, base64UrlEncode } from '#micro509/jose/codecs/base64url';
+import { base64UrlEncode } from '#micro509/jose/codecs/base64url';
 import { snapshotJsonData } from '#micro509/jose/codecs/json-data';
 import type { JsonObject } from '#micro509/jose/codecs/strict-json';
-import { isJsonArray, isJsonObject } from '#micro509/jose/codecs/strict-json';
+import { isJsonObject } from '#micro509/jose/codecs/strict-json';
 import type { JoseLimits } from '#micro509/jose/compact';
-import { decodeJsonObject, resolveJoseLimits } from '#micro509/jose/compact';
+import {
+	criticalNames,
+	decodeJsonObject,
+	decodeSegment,
+	resolveJoseLimits,
+} from '#micro509/jose/compact';
 import type { JoseResult, JweErrorCode } from '#micro509/jose/errors';
 import { joseFailure } from '#micro509/jose/errors';
 import { RSA_JWA } from '#micro509/jose/jwa';
@@ -109,25 +114,6 @@ function checkKey(
 	return successResult(Math.ceil(algorithm.modulusLength / 8));
 }
 
-function checkCritical(members: JsonObject): JoseResult<undefined, JweErrorCode> {
-	if (!Object.hasOwn(members, 'crit')) return successResult(undefined);
-	const names = members.crit;
-	if (!isJsonArray(names) || names.length === 0)
-		return joseFailure('invalid_header', 'JWE crit must be a nonempty array');
-	const seen = new Set<string>();
-	for (const name of names) {
-		if (
-			typeof name !== 'string' ||
-			name.length === 0 ||
-			seen.has(name) ||
-			!Object.hasOwn(members, name)
-		)
-			return joseFailure('invalid_header', 'JWE crit has a repeated, absent or invalid member');
-		seen.add(name);
-	}
-	return joseFailure('unsupported_critical_header', 'JWE critical extensions are not supported');
-}
-
 function headerFromMembers(members: JsonObject): JoseResult<JweHeader, JweErrorCode> {
 	if (
 		typeof members.alg !== 'string' ||
@@ -140,8 +126,12 @@ function headerFromMembers(members: JsonObject): JoseResult<JweHeader, JweErrorC
 		if (Object.hasOwn(members, name) && typeof members[name] !== 'string')
 			return joseFailure('invalid_header', `JWE ${name} must be a string`);
 	}
-	const critical = checkCritical(members);
+	const critical = criticalNames(members);
 	if (!critical.ok) return critical;
+	if (critical.value.some((name) => !name || !Object.hasOwn(members, name)))
+		return joseFailure('invalid_header', 'JWE crit references an absent or invalid member');
+	if (critical.value.length)
+		return joseFailure('unsupported_critical_header', 'JWE critical extensions are not supported');
 	if (Object.hasOwn(members, 'zip'))
 		return joseFailure('unsupported_compression', 'JWE compression is not supported');
 	return successResult({ alg: members.alg, enc: members.enc, members });
@@ -267,16 +257,6 @@ interface ParsedJwe {
 	readonly tag: Uint8Array;
 }
 
-function decodeSegment(segment: string, maxBytes: number): JoseResult<Uint8Array, JweErrorCode> {
-	if (segment.length > encodedLength(maxBytes))
-		return joseFailure('limit_exceeded', 'JWE segment exceeds its byte limit');
-	const decoded = base64UrlDecode(segment);
-	if (decoded === undefined)
-		return joseFailure('invalid_encoding', 'JWE segment is not canonical base64url');
-	if (decoded.length > maxBytes)
-		return joseFailure('limit_exceeded', 'JWE segment exceeds its byte limit');
-	return successResult(decoded);
-}
 function parse(token: string, limits: JoseLimits): JoseResult<ParsedJwe, JweErrorCode> {
 	if (typeof token !== 'string') return joseFailure('malformed_token', 'JWE must be a string');
 	if (token.length > limits.maxTokenLength)
@@ -293,19 +273,19 @@ function parse(token: string, limits: JoseLimits): JoseResult<ParsedJwe, JweErro
 		!tagSegment
 	)
 		return joseFailure('malformed_token', 'JWE requires five compact segments');
-	const protectedBytes = decodeSegment(protectedSegment, limits.maxHeaderBytes);
+	const protectedBytes = decodeSegment(protectedSegment, limits.maxHeaderBytes, 'JWE segment');
 	if (!protectedBytes.ok) return protectedBytes;
 	const object = decodeJsonObject(protectedBytes.value, limits, 'header', 'invalid_header', 'JWE');
 	if (!object.ok) return object;
 	const header = headerFromMembers(object.value);
 	if (!header.ok) return header;
-	const encryptedKey = decodeSegment(encryptedKeySegment, limits.maxSignatureBytes);
+	const encryptedKey = decodeSegment(encryptedKeySegment, limits.maxSignatureBytes, 'JWE segment');
 	if (!encryptedKey.ok) return encryptedKey;
-	const iv = decodeSegment(ivSegment, IV_BYTES);
+	const iv = decodeSegment(ivSegment, IV_BYTES, 'JWE segment');
 	if (!iv.ok) return iv;
-	const ciphertext = decodeSegment(ciphertextSegment, limits.maxPayloadBytes);
+	const ciphertext = decodeSegment(ciphertextSegment, limits.maxPayloadBytes, 'JWE segment');
 	if (!ciphertext.ok) return ciphertext;
-	const tag = decodeSegment(tagSegment, TAG_BYTES);
+	const tag = decodeSegment(tagSegment, TAG_BYTES, 'JWE segment');
 	if (!tag.ok) return tag;
 	if (iv.value.length !== IV_BYTES || tag.value.length !== TAG_BYTES)
 		return joseFailure('malformed_token', 'JWE requires a 12-byte IV and 16-byte tag');

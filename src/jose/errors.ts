@@ -42,9 +42,10 @@ export type JwsPolicyErrorCode =
 	| 'unsigned_token'
 	| 'algorithm_not_allowed'
 	| 'token_type_mismatch'
+	| 'header_policy_rejected'
 	| 'invalid_signature';
 
-/** Reasons a signature-verified token fails the claims policy. */
+/** Claims policy failures. Issuer routing can report a mismatch before key resolution. */
 export type JwtClaimsErrorCode =
 	| 'missing_claim'
 	| 'invalid_claim'
@@ -94,6 +95,8 @@ export interface JoseErrorDetails {
 	readonly kid?: string;
 	/** The claim name a claims failure concerns. */
 	readonly claim?: string;
+	/** Protected member whose configured requirement failed. */
+	readonly header?: string;
 	/** The critical header names that were refused. */
 	readonly crit?: readonly string[];
 	/** The HTTP status a JWKS endpoint answered with. */

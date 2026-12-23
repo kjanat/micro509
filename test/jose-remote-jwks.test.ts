@@ -157,13 +157,40 @@ async function eventually(condition: () => boolean, timeoutMs = 2000): Promise<b
 }
 
 describe('opt-in and caching', () => {
-	it('makes no request until a verification needs a key', async () => {
+	it('resolves a key only after the protected header passes', async () => {
 		const path = freshPath();
 		const url = primaryServer.route(path, async () => jsonResponse(await jwksJson(await keyA())));
-		const time = clock();
-		const resolver = resolverFor(url, time);
+		const sign = (header: object) =>
+			signRawRs256Token(primary.privateKey, JSON.stringify({ alg: 'RS256', ...header }), '{}');
+		const opts = {
+			algorithms: ['RS256'],
+			key: resolverFor(url, clock()),
+			tokenType: { unchecked: true },
+			protectedHeader: Object.setPrototypeOf(
+				{
+					kid: 'nonempty-string',
+					b64: 'absent',
+					toString: 'present',
+					constructor: 'absent',
+				},
+				null,
+			),
+		} as const;
+		for (const [member, header] of [
+			['kid', { toString: 'json' }],
+			['kid', { kid: '', toString: 'json' }],
+			['b64', { kid: 'a', b64: true, toString: 'json' }],
+			['toString', { kid: 'a' }],
+		] as const) {
+			expect(await verifyCompactJws(await sign(header), opts)).toMatchObject({
+				code: 'header_policy_rejected',
+				details: { header: member },
+			});
+		}
 		expect(primaryServer.hits.get(path)).toBeUndefined();
-		expect(await verifyKid('a', resolver)).toBe('ok');
+		expect(await verifyCompactJws(await sign({ kid: 'a', toString: 'json' }), opts)).toMatchObject({
+			ok: true,
+		});
 		expect(primaryServer.hits.get(path)).toBe(1);
 	});
 

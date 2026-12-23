@@ -10,11 +10,15 @@ import { ecdsaSignatureDerToRaw, signData, verifySignatureWithKey } from '#micro
 import { toArrayBuffer } from '#micro509/internal/asn1/asn1';
 import { ECDSA_CURVES, ecdsaSignatureBytes } from '#micro509/internal/crypto/curve-parameters';
 import { getCrypto } from '#micro509/internal/crypto/webcrypto';
-import { base64UrlDecode, base64UrlEncode } from '#micro509/jose/codecs/base64url';
-import type { JsonObject, JsonValue } from '#micro509/jose/codecs/strict-json';
-import { isJsonArray } from '#micro509/jose/codecs/strict-json';
+import { base64UrlEncode } from '#micro509/jose/codecs/base64url';
+import type { JsonObject } from '#micro509/jose/codecs/strict-json';
 import type { JoseLimits, ResolvedJoseLimits } from '#micro509/jose/compact';
-import { decodeJsonObject, resolveJoseLimits } from '#micro509/jose/compact';
+import {
+	criticalNames,
+	decodeJsonObject,
+	decodeSegment,
+	resolveJoseLimits,
+} from '#micro509/jose/compact';
 import type {
 	JoseErrorDetails,
 	JoseResult,
@@ -112,6 +116,15 @@ export type TokenTypePolicy =
 	| { readonly ifPresent: string; readonly match: 'exact' | 'media' }
 	| Unchecked;
 
+/**
+ * Protected members to check before key resolution. Each name can require presence, absence, or
+ * a nonempty string. Matching is case-sensitive and applies only to members carried by the token.
+ * Supply an object with its own enumerable string keys and an ordinary or null prototype.
+ */
+export type ProtectedHeaderPolicy = Readonly<
+	Record<string, 'present' | 'absent' | 'nonempty-string'>
+>;
+
 /** Options for {@linkcode verifyCompactJws}. */
 export interface VerifyJwsOptions {
 	/** Algorithms admitted for this token use. Never derived from the token. */
@@ -120,6 +133,8 @@ export interface VerifyJwsOptions {
 	readonly key: CryptoKey | JwsKeyResolver;
 	/** The token type this verification accepts. */
 	readonly tokenType: TokenTypePolicy;
+	/** Optional protected-header requirements in addition to the token type policy. */
+	readonly protectedHeader?: ProtectedHeaderPolicy;
 	/** Overrides for {@linkcode DEFAULT_JOSE_LIMITS}. */
 	readonly limits?: Partial<JoseLimits>;
 	/** Cancels key resolution. */
@@ -127,14 +142,7 @@ export interface VerifyJwsOptions {
 }
 
 /** Header members {@linkcode signCompactJws} sets beside `alg`. */
-export interface JwsHeaderInput {
-	/** Token type. */
-	readonly typ?: string;
-	/** Key identifier. */
-	readonly kid?: string;
-	/** Content type. */
-	readonly cty?: string;
-}
+export type JwsHeaderInput = Pick<JwsHeader, 'typ' | 'kid' | 'cty'>;
 
 /** Input for {@linkcode signCompactJws}. */
 export interface SignJwsInput {
@@ -158,53 +166,6 @@ export type SignJoseErrorCode =
 
 const textEncoder = new TextEncoder();
 
-function maxEncodedLength(decodedBytes: number): number {
-	return Math.ceil((decodedBytes * 4) / 3);
-}
-
-function decodeSegment(
-	segment: string,
-	maxBytes: number,
-	name: string,
-): JoseResult<Uint8Array, JwsParseErrorCode> {
-	if (segment.length > maxEncodedLength(maxBytes)) {
-		return joseFailure('limit_exceeded', `JWS ${name} exceeds ${maxBytes} bytes`);
-	}
-	const bytes = base64UrlDecode(segment);
-	if (bytes === undefined) {
-		return joseFailure('invalid_encoding', `JWS ${name} is not canonical base64url`);
-	}
-	return successResult(bytes);
-}
-
-function optionalString(
-	members: JsonObject,
-	name: string,
-): JoseResult<string | undefined, JwsParseErrorCode> {
-	if (!Object.hasOwn(members, name)) return successResult(undefined);
-	const value = members[name];
-	if (typeof value !== 'string') {
-		return joseFailure('invalid_header', `JWS header "${name}" is not a string`);
-	}
-	return successResult(value);
-}
-
-function criticalNames(members: JsonObject): JoseResult<readonly string[], JwsParseErrorCode> {
-	if (!Object.hasOwn(members, 'crit')) return successResult([]);
-	const crit: JsonValue | undefined = members.crit;
-	if (!isJsonArray(crit) || crit.length === 0) {
-		return joseFailure('invalid_header', 'JWS header "crit" is not a non-empty array');
-	}
-	const names: string[] = [];
-	for (const entry of crit) {
-		if (typeof entry !== 'string' || names.includes(entry)) {
-			return joseFailure('invalid_header', 'JWS header "crit" holds a non-string or repeated name');
-		}
-		names.push(entry);
-	}
-	return successResult(names);
-}
-
 function parseHeader(
 	bytes: Uint8Array,
 	limits: JoseLimits,
@@ -216,12 +177,14 @@ function parseHeader(
 	if (typeof alg !== 'string' || alg.length === 0) {
 		return joseFailure('invalid_header', 'JWS header "alg" is missing or not a string');
 	}
-	const typ = optionalString(members, 'typ');
-	if (!typ.ok) return typ;
-	const kid = optionalString(members, 'kid');
-	if (!kid.ok) return kid;
-	const cty = optionalString(members, 'cty');
-	if (!cty.ok) return cty;
+	const strings: { typ?: string; kid?: string; cty?: string } = {};
+	for (const name of ['typ', 'kid', 'cty'] as const) {
+		if (!Object.hasOwn(members, name)) continue;
+		const value = members[name];
+		if (typeof value !== 'string')
+			return joseFailure('invalid_header', `JWS header "${name}" is not a string`);
+		strings[name] = value;
+	}
 	const crit = criticalNames(members);
 	if (!crit.ok) return crit;
 	if (members.b64 === false || crit.value.includes('b64')) {
@@ -239,13 +202,7 @@ function parseHeader(
 			crit: crit.value,
 		});
 	}
-	return successResult({
-		alg,
-		...(typ.value === undefined ? {} : { typ: typ.value }),
-		...(kid.value === undefined ? {} : { kid: kid.value }),
-		...(cty.value === undefined ? {} : { cty: cty.value }),
-		members,
-	});
+	return successResult({ alg, ...strings, members });
 }
 
 /**
@@ -287,16 +244,16 @@ export function parseJwsWithLimits(
 	) {
 		return joseFailure('malformed_token', 'JWS compact serialization needs three segments');
 	}
-	const headerBytes = decodeSegment(headerSegment, bounds.maxHeaderBytes, 'header');
+	const headerBytes = decodeSegment(headerSegment, bounds.maxHeaderBytes, 'JWS header');
 	if (!headerBytes.ok) return headerBytes;
 	const header = parseHeader(headerBytes.value, bounds);
 	if (!header.ok) return header;
-	const payload = decodeSegment(payloadSegment, bounds.maxPayloadBytes, 'payload');
+	const payload = decodeSegment(payloadSegment, bounds.maxPayloadBytes, 'JWS payload');
 	if (!payload.ok) return payload;
 	const signatureLimit = isMlDsaAlgorithm(header.value.alg)
 		? bounds.maxMlDsaSignatureBytes
 		: bounds.maxSignatureBytes;
-	const signature = decodeSegment(signatureSegment, signatureLimit, 'signature');
+	const signature = decodeSegment(signatureSegment, signatureLimit, 'JWS signature');
 	if (!signature.ok) return signature;
 	return successResult({
 		verified: false,
@@ -335,8 +292,12 @@ export function isUncheckedPolicy(value: unknown): boolean {
 	return soleTrueMember(value) === 'unchecked';
 }
 
+function isPolicyObject(value: unknown): value is object {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function soleTrueMember(value: unknown): string | undefined {
-	if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+	if (!isPolicyObject(value)) return undefined;
 	const names = Object.keys(value);
 	const [name] = names;
 	if (names.length !== 1 || name === undefined) return undefined;
@@ -346,7 +307,7 @@ function soleTrueMember(value: unknown): string | undefined {
 function normalizeTokenType(policy: unknown): TypeRule | undefined {
 	if (typeof policy === 'string')
 		return { kind: 'media', key: mediaTypeKey(policy), optional: false };
-	if (typeof policy === 'object' && policy !== null && !Array.isArray(policy)) {
+	if (isPolicyObject(policy)) {
 		const names = Object.keys(policy);
 		if (names.length === 2 && names.includes('ifPresent') && names.includes('match')) {
 			const value: unknown = Reflect.get(policy, 'ifPresent');
@@ -373,34 +334,17 @@ function matchesTokenType(header: JwsHeader, rule: TypeRule): boolean {
 			return true;
 		case 'absent':
 			return header.typ === undefined;
-		default: {
-			const _exhaustive: never = rule;
-			return _exhaustive;
-		}
+		default:
+			return rule satisfies never;
 	}
 }
 
-function isAlgorithmAdmitted(
-	algorithm: string,
-	admitted: readonly string[],
-): algorithm is JwsAlgorithm {
-	return (
-		admitted.includes(algorithm) && JWS_ALGORITHMS.some((supported) => supported === algorithm)
-	);
-}
-
-/** Verification options validated once and copied, so later changes by the caller cannot alter a run. */
-export interface PreparedVerify {
-	/** The admitted algorithms. */
+/** Captured verification options, shared by compact JWS and JWT. */
+export interface PreparedVerify extends Pick<VerifyJwsOptions, 'key' | 'signal'> {
 	readonly algorithms: readonly JwsAlgorithm[];
-	/** The fixed key or the resolver. */
-	readonly key: CryptoKey | JwsKeyResolver;
-	/** The token type rule. */
 	readonly typeRule: TypeRule;
-	/** The resolved limits. */
+	readonly protectedHeader: readonly (readonly [string, ProtectedHeaderPolicy[string]])[];
 	readonly limits: ResolvedJoseLimits;
-	/** Cancellation for key resolution. */
-	readonly signal: AbortSignal | undefined;
 }
 
 function isCryptoKey(value: unknown): value is CryptoKey {
@@ -410,22 +354,18 @@ function isCryptoKey(value: unknown): value is CryptoKey {
 /** Validates and copies verification options. Everything the run reads is captured here. */
 export function prepareVerify(
 	options: VerifyJwsOptions,
+	sharedLimits?: ResolvedJoseLimits,
 ): JoseResult<PreparedVerify, 'invalid_options'> {
 	if (typeof options !== 'object' || options === null) {
 		return joseFailure('invalid_options', 'Verification options are required');
 	}
-	const { algorithms, key, tokenType, limits, signal } = options;
-	if (!Array.isArray(algorithms) || algorithms.length === 0) {
+	const { algorithms, key, tokenType, protectedHeader } = options;
+	const signal = sharedLimits ? undefined : options.signal;
+	if (!Array.isArray(algorithms) || !algorithms.length)
 		return joseFailure('invalid_options', 'An explicit, non-empty algorithm list is required');
-	}
-	const admitted: JwsAlgorithm[] = [];
-	for (const algorithm of algorithms) {
-		const supported = JWS_ALGORITHMS.find((candidate) => candidate === algorithm);
-		if (supported === undefined) {
-			return joseFailure('invalid_options', 'The algorithm list names an unsupported algorithm');
-		}
-		admitted.push(supported);
-	}
+	const admitted: JwsAlgorithm[] = [...algorithms];
+	if (admitted.some((algorithm) => !JWS_ALGORITHMS.includes(algorithm)))
+		return joseFailure('invalid_options', 'The algorithm list names an unsupported algorithm');
 	if (typeof key !== 'function' && !isCryptoKey(key)) {
 		return joseFailure('invalid_options', 'A key or key resolver is required');
 	}
@@ -436,9 +376,27 @@ export function prepareVerify(
 	if (signal !== undefined && !(signal instanceof AbortSignal)) {
 		return joseFailure('invalid_options', 'signal must be an AbortSignal');
 	}
-	const bounds = resolveJoseLimits(limits);
+	const rules = protectedHeader === undefined ? {} : protectedHeader;
+	if (!isPolicyObject(rules) || ![null, Object.prototype].includes(Object.getPrototypeOf(rules)))
+		return joseFailure('invalid_options', 'Expected a plain protected header policy object');
+	const headers = Object.entries(rules);
+	if (
+		Reflect.ownKeys(rules).length !== headers.length ||
+		headers.some(
+			([name, rule]) => !name || !['present', 'absent', 'nonempty-string'].includes(rule),
+		)
+	)
+		return joseFailure('invalid_options', 'Invalid protected header requirement');
+	const bounds = sharedLimits ? successResult(sharedLimits) : resolveJoseLimits(options.limits);
 	if (!bounds.ok) return bounds;
-	return successResult({ algorithms: admitted, key, typeRule, limits: bounds.value, signal });
+	return successResult({
+		algorithms: admitted,
+		key,
+		typeRule,
+		protectedHeader: headers,
+		limits: bounds.value,
+		signal,
+	});
 }
 
 async function resolveKey(
@@ -506,8 +464,8 @@ function resolverDetails(resolved: object): JoseErrorDetails | undefined {
  * Verifies a compact JWS.
  *
  * The caller's `algorithms` list decides what is accepted; the token's `alg` only selects among
- * them, and `none` is always refused as `unsigned_token`. The `tokenType` policy is applied before
- * any key is resolved. A wrong ML-DSA or ECDSA signature width then yields `invalid_signature`
+ * them, and `none` is always refused as `unsigned_token`. Header policies run before any key
+ * is resolved. A wrong ML-DSA or ECDSA signature width then yields `invalid_signature`
  * before key resolution, even if the key would be unavailable or unsuitable. RSA width depends
  * on the resolved modulus. The key must match the admitted algorithm's RSA hash (at least 2048 bits),
  * ECDSA curve or ML-DSA parameter set. ECDSA signatures must be fixed-width raw R || S, with no DER retry.
@@ -559,22 +517,37 @@ export async function verifyPrepared(
 	prepared: PreparedVerify,
 ): Promise<JoseResult<VerifiedJws, VerifyJwsErrorCode>> {
 	const parsed = parseJwsWithLimits(token, prepared.limits);
-	if (!parsed.ok) return parsed;
-	const unverified = parsed.value;
-	const alg = unverified.header.alg;
-	if (alg === 'none') {
-		return joseFailure('unsigned_token', 'Unsigned tokens are never accepted', { alg });
-	}
-	if (!isAlgorithmAdmitted(alg, prepared.algorithms)) {
+	return parsed.ok ? await verifyParsedJws(parsed.value, prepared) : parsed;
+}
+
+/** Verifies the original bytes from the bounded compact decoder. */
+export async function verifyParsedJws(
+	unverified: UnverifiedJws,
+	prepared: PreparedVerify,
+): Promise<JoseResult<VerifiedJws, VerifyJwsErrorCode>> {
+	const advertised = unverified.header.alg;
+	if (advertised === 'none')
+		return joseFailure('unsigned_token', 'Unsigned tokens are never accepted', { alg: advertised });
+	const alg = prepared.algorithms.find((name) => name === advertised);
+	if (alg === undefined)
 		return joseFailure('algorithm_not_allowed', 'The token algorithm is not in the allowed list', {
-			alg,
+			alg: advertised,
 		});
-	}
 	if (!matchesTokenType(unverified.header, prepared.typeRule)) {
 		return joseFailure('token_type_mismatch', 'The token "typ" does not match the expected type', {
 			alg,
 		});
 	}
+	const failedMember = prepared.protectedHeader.find(([name, rule]) => {
+		const members = unverified.header.members;
+		const value = Object.hasOwn(members, name) ? members[name] : undefined;
+		if (rule === 'nonempty-string') return typeof value !== 'string' || value.length === 0;
+		return (value !== undefined) !== (rule === 'present');
+	});
+	if (failedMember)
+		return joseFailure('header_policy_rejected', 'A protected header requirement failed', {
+			header: failedMember[0],
+		});
 	const profile = jwsAlgorithmProfile(alg);
 	const header: JwsHeader<JwsAlgorithm> = { ...unverified.header, alg };
 	const key = await resolveVerificationKey(prepared, header, profile, unverified.signature.length);
@@ -583,6 +556,8 @@ export async function verifyPrepared(
 		alg,
 		...(header.kid === undefined ? {} : { kid: header.kid }),
 	});
+	const verified = () =>
+		successResult({ verified: true, header, payload: unverified.payload } as const);
 	if (profile.kind === 'akp') {
 		try {
 			const valid = await getCrypto().subtle.verify(
@@ -591,9 +566,7 @@ export async function verifyPrepared(
 				toArrayBuffer(unverified.signature),
 				toArrayBuffer(unverified.signingInput),
 			);
-			return valid
-				? successResult({ verified: true, header, payload: unverified.payload })
-				: failure;
+			return valid ? verified() : failure;
 		} catch (error) {
 			return error instanceof Error && error.name === 'NotSupportedError'
 				? joseFailure('unsupported_algorithm', 'WebCrypto cannot verify this algorithm', { alg })
@@ -607,8 +580,7 @@ export async function verifyPrepared(
 		signature: unverified.signature,
 		data: unverified.signingInput,
 	});
-	if (!verification.ok || !verification.valid) return failure;
-	return successResult({ verified: true, header, payload: unverified.payload });
+	return verification.ok && verification.valid ? verified() : failure;
 }
 
 function assertSigningKey(algorithm: JwsAlgorithm, privateKey: CryptoKey): void {

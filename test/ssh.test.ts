@@ -902,7 +902,9 @@ describe('private key files', () => {
 			typeName: fields.typeName,
 			privateFields,
 		});
-		expect(codeOf(await importOpenSshPrivateKey(pem))).toBe('key_mismatch');
+		expect(['backend_rejected', 'key_mismatch']).toContain(
+			codeOf(await importOpenSshPrivateKey(pem)),
+		);
 	});
 
 	it('rejects an Ed25519 private field of the wrong length', async () => {

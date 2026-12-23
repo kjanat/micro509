@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import { signData } from '#micro509/crypto';
-import type { JwtClaimsPolicy, VerifyJwtOptions } from '#micro509/jose';
+import type { JwtClaimsPolicy, JwtIssuerPolicy, VerifyJwtOptions } from '#micro509/jose';
 import {
 	createJwksKeyResolver,
+	createJwtIssuerVerifier,
 	decodeJwtUnverified,
 	MAX_CLOCK_TOLERANCE_SECONDS,
 	parseJwks,
@@ -10,7 +11,11 @@ import {
 	verifyJwt,
 } from '#micro509/jose';
 import { base64UrlEncode } from '#micro509/jose/codecs/base64url';
-import { callUntyped, expectRejectedErrorCode } from '#test/helpers/assertions';
+import {
+	callUntyped,
+	expectBuildErrorCode,
+	expectRejectedErrorCode,
+} from '#test/helpers/assertions';
 import { base64UrlOfText, joseTestKeys, signRawRs256Token } from '#test/helpers/jose';
 
 import { forgeExponentOneJwt } from './fixtures/jose-exponent-one.mjs';
@@ -235,12 +240,60 @@ describe('token profiles', () => {
 		).toMatchObject({ code: 'audience_mismatch' });
 	});
 
-	it('separates profiles by audience and issuer as well as by type', async () => {
-		const token = await tokenFor(validClaims({ aud: 'api://billing' }), 'at+jwt');
-		const orders = options({}, { tokenType: 'at+jwt' });
-		expect(await verifyJwt(token, orders)).toMatchObject({ ok: false, code: 'audience_mismatch' });
-		const billing = options({ audience: 'api://billing' }, { tokenType: 'at+jwt' });
-		expect((await verifyJwt(token, billing)).ok).toBe(true);
+	it('routes only to configured issuers and checks their signature and claims', async () => {
+		const other = 'https://other.example';
+		const a: JwtIssuerPolicy = { ...options(), claims: { ...claimsPolicy(), issuer: ISSUER } };
+		Object.setPrototypeOf(a.claims, { requiredClaims: ['sub'] });
+		const calls: (AbortSignal | undefined)[] = [];
+		const b: JwtIssuerPolicy = {
+			...a,
+			tokenType: 'at+jwt',
+			key: async ({ signal }) => {
+				calls.push(signal);
+				return { ok: true, value: secondary.publicKey };
+			},
+			claims: { ...a.claims, issuer: other, audience: 'other-api' },
+		};
+		Object.defineProperty(b, 'protectedHeader', { get: () => ({ kid: 'nonempty-string' }) });
+		const verify = createJwtIssuerVerifier([a, b]);
+		const signAsOther = (key = secondary.privateKey, aud = 'other-api', kid = 'other-key') =>
+			signJwt({
+				algorithm: 'RS256',
+				privateKey: key,
+				header: { typ: 'at+jwt', kid },
+				claims: { iss: other, aud, exp: NOW + 60 },
+			});
+		expect(await verify(await tokenFor(validClaims()))).toMatchObject({ ok: true });
+		expect(
+			await verify(await tokenFor(validClaims({ iss: 'https://unknown.example' }))),
+		).toMatchObject({ code: 'issuer_mismatch' });
+		expect(await verify(await tokenFor(validClaims({ iss: other })))).toMatchObject({
+			code: 'token_type_mismatch',
+		});
+		expect(await verify(await tokenFor(validClaims({ sub: undefined })))).toMatchObject({
+			code: 'missing_claim',
+		});
+		expect(await verify(await signAsOther(undefined, undefined, ''))).toMatchObject({
+			code: 'header_policy_rejected',
+		});
+		expect(calls).toEqual([]);
+
+		const signal = new AbortController().signal;
+		expect(await verify(await signAsOther(), { signal })).toMatchObject({
+			ok: true,
+			value: { registered: { iss: other } },
+		});
+		expect(calls).toEqual([signal]);
+		expect(await verify(await signAsOther(primary.privateKey))).toMatchObject({
+			code: 'invalid_signature',
+		});
+		expect(await verify(await signAsOther(secondary.privateKey, AUDIENCE))).toMatchObject({
+			code: 'audience_mismatch',
+		});
+		expectBuildErrorCode(() => createJwtIssuerVerifier([]), 'invalid_options');
+		expectBuildErrorCode(() => createJwtIssuerVerifier([a, a]), 'invalid_options');
+		const bounded = createJwtIssuerVerifier([a], { maxTokenLength: 4 });
+		expect(await bounded(await tokenFor(validClaims()))).toMatchObject({ code: 'token_too_large' });
 	});
 });
 
@@ -320,28 +373,6 @@ describe('issuer and audience', () => {
 				{ issuer: { unchecked: true }, audience: { unchecked: true } },
 			),
 		).toBe('invalid_claim');
-	});
-
-	it('refuses an unusable policy', async () => {
-		expect(await code(validClaims(), { issuer: [] })).toBe('invalid_options');
-		expect(await code(validClaims(), { audience: [] })).toBe('invalid_options');
-		const token = await tokenFor(validClaims());
-		for (const claims of [
-			{ audience: AUDIENCE },
-			{ issuer: ISSUER, audience: {} },
-			{ issuer: [5], audience: AUDIENCE },
-		]) {
-			const result = await callUntyped(verifyJwt, token, {
-				algorithms: ['RS256'],
-				key: primary.publicKey,
-				tokenType: 'JWT',
-				claims: { now: claimsPolicy().now, ...claims },
-			});
-			expect({ claims, code: result.ok ? 'ok' : result.code }).toEqual({
-				claims,
-				code: 'invalid_options',
-			});
-		}
 	});
 });
 
@@ -492,70 +523,55 @@ describe('signJwt', () => {
 describe('claims policy hardening', () => {
 	const token = () => tokenFor(validClaims());
 
-	async function verifyWith(claims: unknown, extra: Record<string, unknown> = {}): Promise<string> {
-		const result = await callUntyped(verifyJwt, await token(), {
-			algorithms: ['RS256'],
-			key: primary.publicKey,
-			tokenType: 'JWT',
-			claims,
-			...extra,
+	async function invalidOptions(compact: string, claims: unknown): Promise<void> {
+		expect(await callUntyped(verifyJwt, compact, { ...options(), claims })).toMatchObject({
+			ok: false,
+			code: 'invalid_options',
 		});
-		return result.ok ? 'ok' : result.code;
 	}
 
-	it('refuses an invalid clock instead of treating time as unchecked', async () => {
+	it('refuses invalid clocks even for expired tokens', async () => {
 		const expired = await tokenFor(validClaims({ exp: 1 }));
 		for (const now of [
 			() => new Date(Number.NaN),
 			() => {
 				throw new Error('clock broke');
 			},
-			() => Date.now(),
+			Date.now,
 			() => '2026-01-01',
 			() => undefined,
 			() => null,
 			() => ({ getTime: () => NOW * 1000 }),
-		]) {
-			const result = await callUntyped(verifyJwt, expired, {
-				algorithms: ['RS256'],
-				key: primary.publicKey,
-				tokenType: 'JWT',
-				claims: { issuer: ISSUER, audience: AUDIENCE, now },
-			});
-			expect({ now: String(now), code: result.ok ? 'ok' : result.code }).toEqual({
-				now: String(now),
-				code: 'invalid_options',
-			});
-		}
-		expect(await verifyWith({ issuer: ISSUER, audience: AUDIENCE, now: 5 })).toBe(
-			'invalid_options',
-		);
+			5,
+		])
+			await invalidOptions(expired, { ...claimsPolicy(), now });
 	});
 
-	it('handles null and mistyped policy members without throwing', async () => {
-		for (const claims of [
-			null,
-			undefined,
-			5,
-			'x',
-			{ issuer: null, audience: AUDIENCE },
-			{ issuer: ISSUER, audience: null },
-			{ issuer: { unchecked: false }, audience: AUDIENCE },
-			{ issuer: { unchecked: 1 }, audience: AUDIENCE },
-			{ issuer: { unchecked: true, other: 1 }, audience: AUDIENCE },
-			{ issuer: ISSUER, audience: AUDIENCE, requiredClaims: 'exp' },
-			{ issuer: ISSUER, audience: AUDIENCE, requiredClaims: [1] },
-			{ issuer: ISSUER, audience: AUDIENCE, futureIssuedAt: 'maybe' },
-			{ issuer: ISSUER, audience: AUDIENCE, clockToleranceSeconds: '5' },
-			{ issuer: ISSUER, audience: AUDIENCE, maxAgeSeconds: '5' },
-		]) {
-			expect({ claims, code: await verifyWith(claims) }).toEqual({
-				claims,
-				code: 'invalid_options',
-			});
-		}
+	it.each([
+		...[null, undefined, 5, 'x'],
+		...[
+			{ issuer: [] },
+			{ audience: [] },
+			{ issuer: undefined },
+			{ audience: {} },
+			{ issuer: [5] },
+			{ issuer: null },
+			{ audience: null },
+			{ issuer: { unchecked: false } },
+			{ issuer: { unchecked: 1 } },
+			{ issuer: { unchecked: true, other: 1 } },
+			{ requiredClaims: 'exp' },
+			{ requiredClaims: [1] },
+			{ futureIssuedAt: 'maybe' },
+			{ clockToleranceSeconds: '5' },
+			{ maxAgeSeconds: '5' },
+		].map((overrides) => ({ ...claimsPolicy(), ...overrides })),
+	])('rejects malformed claims policy %# (%j)', async (claims) => {
+		await invalidOptions(await token(), claims);
+	});
+
+	it('rejects null verification options', async () => {
 		expect(await callUntyped(verifyJwt, await token(), null)).toMatchObject({
-			ok: false,
 			code: 'invalid_options',
 		});
 	});

@@ -17,13 +17,21 @@ import type {
 	VerifyJwtErrorCode,
 } from '#micro509/jose/errors';
 import { joseFailure } from '#micro509/jose/errors';
-import type { JwsHeader, SignJwsInput, Unchecked, VerifyJwsOptions } from '#micro509/jose/jws';
+import type {
+	JwsHeader,
+	PreparedVerify,
+	SignJwsInput,
+	Unchecked,
+	VerifiedJws,
+	VerifyJwsOptions,
+} from '#micro509/jose/jws';
 import {
 	isUncheckedPolicy,
 	mediaTypeKey,
 	parseJwsWithLimits,
 	prepareVerify,
 	signCompactJws,
+	verifyParsedJws,
 	verifyPrepared,
 } from '#micro509/jose/jws';
 import type { JwsAlgorithm } from '#micro509/jose/jws-profile';
@@ -138,73 +146,29 @@ function claimFailure<TCode extends VerifyJwtErrorCode>(
 	return joseFailure(code, message, { claim });
 }
 
-function numericDate(
-	claims: JsonObject,
-	name: 'exp' | 'nbf' | 'iat',
-): JoseResult<number | undefined, 'invalid_claim'> {
-	if (!Object.hasOwn(claims, name)) return successResult(undefined);
-	const value = claims[name];
-	if (typeof value !== 'number' || !Number.isFinite(value)) {
-		return claimFailure('invalid_claim', `Claim "${name}" is not a NumericDate`, name);
-	}
-	return successResult(value);
-}
-
-function stringClaim(
-	claims: JsonObject,
-	name: 'iss' | 'sub' | 'jti',
-): JoseResult<string | undefined, 'invalid_claim'> {
-	if (!Object.hasOwn(claims, name)) return successResult(undefined);
-	const value = claims[name];
-	if (typeof value !== 'string') {
-		return claimFailure('invalid_claim', `Claim "${name}" is not a string`, name);
-	}
-	return successResult(value);
-}
-
-function audienceClaim(
-	claims: JsonObject,
-): JoseResult<string | readonly string[] | undefined, 'invalid_claim'> {
-	if (!Object.hasOwn(claims, 'aud')) return successResult(undefined);
-	const value = claims.aud;
-	if (typeof value === 'string') return successResult(value);
-	if (!isJsonArray(value)) {
-		return claimFailure('invalid_claim', 'Claim "aud" is neither a string nor an array', 'aud');
-	}
-	const audiences: string[] = [];
-	for (const entry of value) {
-		if (typeof entry !== 'string') {
-			return claimFailure('invalid_claim', 'Claim "aud" holds a non-string', 'aud');
-		}
-		audiences.push(entry);
-	}
-	return successResult(audiences);
-}
-
 function registeredClaims(claims: JsonObject): JoseResult<RegisteredClaims, 'invalid_claim'> {
-	const iss = stringClaim(claims, 'iss');
-	if (!iss.ok) return iss;
-	const sub = stringClaim(claims, 'sub');
-	if (!sub.ok) return sub;
-	const jti = stringClaim(claims, 'jti');
-	if (!jti.ok) return jti;
-	const aud = audienceClaim(claims);
-	if (!aud.ok) return aud;
-	const exp = numericDate(claims, 'exp');
-	if (!exp.ok) return exp;
-	const nbf = numericDate(claims, 'nbf');
-	if (!nbf.ok) return nbf;
-	const iat = numericDate(claims, 'iat');
-	if (!iat.ok) return iat;
-	return successResult({
-		...(iss.value === undefined ? {} : { iss: iss.value }),
-		...(sub.value === undefined ? {} : { sub: sub.value }),
-		...(aud.value === undefined ? {} : { aud: aud.value }),
-		...(exp.value === undefined ? {} : { exp: exp.value }),
-		...(nbf.value === undefined ? {} : { nbf: nbf.value }),
-		...(iat.value === undefined ? {} : { iat: iat.value }),
-		...(jti.value === undefined ? {} : { jti: jti.value }),
-	});
+	const registered: { -readonly [Name in keyof RegisteredClaims]: RegisteredClaims[Name] } = {};
+	for (const name of ['iss', 'sub', 'jti'] as const) {
+		if (!Object.hasOwn(claims, name)) continue;
+		const value = claims[name];
+		if (typeof value !== 'string')
+			return claimFailure('invalid_claim', `Claim "${name}" is not a string`, name);
+		registered[name] = value;
+	}
+	const aud = Object.hasOwn(claims, 'aud') ? claims.aud : undefined;
+	if (typeof aud === 'string') registered.aud = aud;
+	else if (isJsonArray(aud) && aud.every((member) => typeof member === 'string'))
+		registered.aud = [...aud];
+	else if (aud !== undefined)
+		return claimFailure('invalid_claim', 'Claim "aud" is not a string or string array', 'aud');
+	for (const name of ['exp', 'nbf', 'iat'] as const) {
+		if (!Object.hasOwn(claims, name)) continue;
+		const value = claims[name];
+		if (typeof value !== 'number' || !Number.isFinite(value))
+			return claimFailure('invalid_claim', `Claim "${name}" is not a NumericDate`, name);
+		registered[name] = value;
+	}
+	return successResult(registered);
 }
 
 /** Claims policy validated once and copied, so later changes by the caller cannot alter a run. */
@@ -218,25 +182,18 @@ interface PreparedClaims {
 	readonly allowFutureIssuedAt: boolean;
 }
 
-function expectedValues(
-	expectation: unknown,
-): JoseResult<readonly string[] | undefined, 'invalid_options'> {
-	if (typeof expectation === 'string') return successResult([expectation]);
-	if (isUncheckedPolicy(expectation)) return successResult(undefined);
-	if (
-		Array.isArray(expectation) &&
-		expectation.length > 0 &&
-		expectation.every((value) => typeof value === 'string')
-	) {
-		return successResult([...expectation]);
-	}
-	return joseFailure(
-		'invalid_options',
-		'issuer and audience need expected values or { unchecked: true }',
-	);
+function expectedValues(expectation: unknown): readonly string[] | undefined | null {
+	if (typeof expectation === 'string') return [expectation];
+	if (isUncheckedPolicy(expectation)) return undefined;
+	if (!Array.isArray(expectation)) return null;
+	const values: unknown[] = [...expectation];
+	return values.length && values.every((value) => typeof value === 'string') ? values : null;
 }
 
-function prepareClaims(policy: JwtClaimsPolicy): JoseResult<PreparedClaims, 'invalid_options'> {
+function prepareClaims(
+	policy: JwtClaimsPolicy,
+	configuredIssuer?: string,
+): JoseResult<PreparedClaims, 'invalid_options'> {
 	if (typeof policy !== 'object' || policy === null) {
 		return joseFailure('invalid_options', 'A claims policy is required');
 	}
@@ -263,28 +220,28 @@ function prepareClaims(policy: JwtClaimsPolicy): JoseResult<PreparedClaims, 'inv
 	if (!Array.isArray(required) || !required.every((name) => typeof name === 'string')) {
 		return joseFailure('invalid_options', 'requiredClaims must be an array of strings');
 	}
-	if (
-		policy.futureIssuedAt !== undefined &&
-		policy.futureIssuedAt !== 'reject' &&
-		policy.futureIssuedAt !== 'allow'
-	) {
+	const { futureIssuedAt, now } = policy;
+	if (futureIssuedAt !== undefined && futureIssuedAt !== 'reject' && futureIssuedAt !== 'allow') {
 		return joseFailure('invalid_options', "futureIssuedAt must be 'reject' or 'allow'");
 	}
-	if (policy.now !== undefined && typeof policy.now !== 'function') {
+	if (now !== undefined && typeof now !== 'function') {
 		return joseFailure('invalid_options', 'now must be a function');
 	}
-	const issuers = expectedValues(policy.issuer);
-	if (!issuers.ok) return issuers;
+	const issuers = expectedValues(configuredIssuer ?? policy.issuer);
 	const audiences = expectedValues(policy.audience);
-	if (!audiences.ok) return audiences;
+	if (issuers === null || audiences === null)
+		return joseFailure(
+			'invalid_options',
+			'issuer and audience need expected values or { unchecked: true }',
+		);
 	return successResult({
-		issuers: issuers.value,
-		audiences: audiences.value,
+		issuers,
+		audiences,
 		required: [...required],
-		now: policy.now ?? (() => new Date()),
+		now: now ?? (() => new Date()),
 		toleranceSeconds: tolerance,
 		maxAgeSeconds: maxAge,
-		allowFutureIssuedAt: policy.futureIssuedAt === 'allow',
+		allowFutureIssuedAt: futureIssuedAt === 'allow',
 	});
 }
 
@@ -348,10 +305,11 @@ function clockSeconds(policy: PreparedClaims): JoseResult<number, 'invalid_optio
 	return successResult(reading.getTime() / 1000);
 }
 
-function validateClaims(
+function authenticateClaims(
+	jws: VerifiedJws,
 	claims: JsonObject,
 	policy: PreparedClaims,
-): JoseResult<RegisteredClaims, VerifyJwtErrorCode> {
+): JoseResult<VerifiedJwt, VerifyJwtErrorCode> {
 	for (const name of policy.required) {
 		if (!Object.hasOwn(claims, name)) {
 			return claimFailure('missing_claim', `Claim "${name}" is required`, name);
@@ -364,8 +322,10 @@ function validateClaims(
 	const now = clockSeconds(policy);
 	if (!now.ok) return now;
 	const times = checkTimes(registered.value, policy, now.value);
-	if (times !== undefined) return times;
-	return registered;
+	return (
+		times ??
+		successResult({ verified: true, header: jws.header, claims, registered: registered.value })
+	);
 }
 
 /**
@@ -391,15 +351,57 @@ export async function verifyJwt(
 	const jws = await verifyPrepared(token, prepared.value);
 	if (!jws.ok) return jws;
 	const claims = decodeClaims(jws.value.header, jws.value.payload, prepared.value.limits);
-	if (!claims.ok) return claims;
-	const registered = validateClaims(claims.value, claimsPolicy.value);
-	if (!registered.ok) return registered;
-	return successResult({
-		verified: true,
-		header: jws.value.header,
-		claims: claims.value,
-		registered: registered.value,
-	});
+	return claims.ok ? authenticateClaims(jws.value, claims.value, claimsPolicy.value) : claims;
+}
+
+/** Per-issuer verification settings. Each uses one exact issuer, with shared parsing limits. */
+export interface JwtIssuerPolicy extends Omit<VerifyJwtOptions, 'limits' | 'signal' | 'claims'> {
+	/** The claims policy bound to this issuer and key source. */
+	readonly claims: JwtClaimsPolicy & { readonly issuer: string };
+}
+
+/**
+ * Builds a verifier for explicitly configured issuers. The decoded issuer selects one key
+ * source and policy. Signature and signed claims still have to pass that policy.
+ * Invalid configuration throws a ResultError with code `invalid_options`.
+ */
+export function createJwtIssuerVerifier(
+	issuers: readonly JwtIssuerPolicy[],
+	limits?: Partial<JoseLimits>,
+): (
+	token: string,
+	request?: Pick<VerifyJwsOptions, 'signal'>,
+) => Promise<JoseResult<VerifiedJwt, VerifyJwtErrorCode>> {
+	const bounds = resolveJoseLimits(limits);
+	if (!bounds.ok) return throwMicro509Error(bounds.code, bounds.message);
+	if (!Array.isArray(issuers) || !issuers.length)
+		return throwMicro509Error('invalid_options', 'Expected at least one configured issuer');
+	const routes = new Map<string, { claims: PreparedClaims; jws: PreparedVerify }>();
+	for (const entry of issuers) {
+		const policy = entry?.claims;
+		const issuer = policy?.issuer;
+		if (typeof issuer !== 'string' || !issuer || routes.has(issuer))
+			return throwMicro509Error('invalid_options', 'Expected unique nonempty issuer names');
+		const claims = prepareClaims(policy, issuer);
+		if (!claims.ok) return throwMicro509Error(claims.code, claims.message);
+		const jws = prepareVerify(entry, bounds.value);
+		if (!jws.ok) return throwMicro509Error(jws.code, jws.message);
+		routes.set(issuer, { claims: claims.value, jws: jws.value });
+	}
+	return async (token, request) => {
+		const signal = request?.signal;
+		if (signal !== undefined && !(signal instanceof AbortSignal))
+			return joseFailure('invalid_options', 'signal must be an AbortSignal');
+		const parsed = parseJwsWithLimits(token, bounds.value);
+		if (!parsed.ok) return parsed;
+		const claims = decodeClaims(parsed.value.header, parsed.value.payload, bounds.value);
+		if (!claims.ok) return claims;
+		const iss = Object.hasOwn(claims.value, 'iss') ? claims.value.iss : undefined;
+		const route = typeof iss === 'string' ? routes.get(iss) : undefined;
+		if (!route) return claimFailure('issuer_mismatch', 'The token issuer is not configured', 'iss');
+		const jws = await verifyParsedJws(parsed.value, { ...route.jws, signal });
+		return jws.ok ? authenticateClaims(jws.value, claims.value, route.claims) : jws;
+	};
 }
 
 /**

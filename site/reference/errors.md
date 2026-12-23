@@ -616,13 +616,14 @@ A provider can support signature verification while lacking AKP key import.
 
 A well-formed token is refused by the verification policy or its signature.
 
-| Code                    | Meaning                                                                |
-| ----------------------- | ---------------------------------------------------------------------- |
-| `algorithm_not_allowed` | The token `alg` is not in the caller's algorithm list                  |
-| `invalid_options`       | The verification options are unusable, such as an empty algorithm list |
-| `invalid_signature`     | The signature is invalid or has the wrong length for the key           |
-| `token_type_mismatch`   | The token `typ` does not satisfy the token type policy                 |
-| `unsigned_token`        | The token `alg` is `none`                                              |
+| Code                     | Meaning                                                                |
+| ------------------------ | ---------------------------------------------------------------------- |
+| `algorithm_not_allowed`  | The token `alg` is not in the caller's algorithm list                  |
+| `invalid_options`        | The verification options are unusable, such as an empty algorithm list |
+| `invalid_signature`      | The signature is invalid or has the wrong length for the key           |
+| `token_type_mismatch`    | The token `typ` does not satisfy the token type policy                 |
+| `header_policy_rejected` | A protected member failed a caller-supplied requirement                |
+| `unsigned_token`         | The token `alg` is `none`                                              |
 
 ### JwtClaimsErrorCode
 
@@ -666,6 +667,7 @@ Failure codes of `verifyCompactJws`: `JwsParseErrorCode`, `KeyResolutionErrorCod
 | `malformed_token`               | The token is not three dot-separated segments                                              |
 | `token_too_large`               | The token exceeds `maxTokenLength`                                                         |
 | `token_type_mismatch`           | The token `typ` does not satisfy the token type policy                                     |
+| `header_policy_rejected`        | A protected member failed a caller-supplied requirement                                    |
 | `unsigned_token`                | The token `alg` is `none`                                                                  |
 | `unsupported_critical_header`   | The header lists `crit` extensions                                                         |
 | `unsupported_nested_jwt`        | The `cty` is `JWT`                                                                         |
@@ -706,6 +708,7 @@ Failure codes of `verifyJwt`: `VerifyJwsErrorCode` and `JwtClaimsErrorCode`.
 | `token_too_large`               | The token exceeds `maxTokenLength`                                                         |
 | `token_too_old`                 | The age since `iat` exceeds `maxAgeSeconds`                                                |
 | `token_type_mismatch`           | The token `typ` does not satisfy the token type policy                                     |
+| `header_policy_rejected`        | A protected member failed a caller-supplied requirement                                    |
 | `unsigned_token`                | The token `alg` is `none`                                                                  |
 | `unsupported_critical_header`   | The header lists `crit` extensions                                                         |
 | `unsupported_nested_jwt`        | The `cty` is `JWT`                                                                         |
@@ -769,6 +772,7 @@ Every code a JOSE API reports: `VerifyJwtErrorCode` and `JweErrorCode`.
 | `token_too_large`               | The token exceeds `maxTokenLength`                                                         |
 | `token_too_old`                 | The age since `iat` exceeds `maxAgeSeconds`                                                |
 | `token_type_mismatch`           | The token `typ` does not satisfy the token type policy                                     |
+| `header_policy_rejected`        | A protected member failed a caller-supplied requirement                                    |
 | `unsigned_token`                | The token `alg` is `none`                                                                  |
 | `unsupported_critical_header`   | The header lists `crit` extensions                                                         |
 | `unsupported_nested_jwt`        | The `cty` is `JWT`                                                                         |

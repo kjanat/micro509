@@ -329,6 +329,20 @@ Keep a required type such as `tokenType: 'at+jwt'` when the protocol uses
 explicit typing to distinguish token profiles
 ([RFC 8725 §3.11](https://www.rfc-editor.org/rfc/rfc8725.html#section-3.11)).
 
+### Require protected header members
+
+Set `protectedHeader` when your token profile requires or forbids a header
+member. For a profile that requires a key ID and excludes `b64`, pass this
+option to `verifyJwt` or `verifyCompactJws`.
+
+```ts
+const protectedHeader = { kid: 'nonempty-string', b64: 'absent' } as const;
+```
+
+Use `present` when any parsed value is acceptable. A failed requirement
+returns `header_policy_rejected` with the member name in `details.header`.
+The key resolver runs only after these checks pass.
+
 ## Sign and verify raw JWS data
 
 Use compact JWS for a signed byte payload. This separate API verifies the signature
@@ -582,7 +596,8 @@ Continue with the [JOSE API reference](../api/jose.md),
 [^timing]: `expired`, `not_yet_valid`, `issued_in_future` and `token_too_old`
     indicate a failure of the configured [time checks](#adjust-claims-policy).
 
-[^profile]: `issuer_mismatch`, `audience_mismatch` and `token_type_mismatch`
+[^profile]: `issuer_mismatch`, `audience_mismatch`, `token_type_mismatch` and
+    `header_policy_rejected`
     mean the token does not match your application's [expected profile](#choose-your-verification-inputs).
 
 [^token]: Reject `invalid_signature` and parsing failures such as
