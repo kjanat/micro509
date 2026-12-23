@@ -120,8 +120,7 @@ export type MatchServiceIdentityFailureResult = ErrorResult<
 
 /** Result of matching a reference identifier against a certificate's presented identifiers. */
 export type MatchServiceIdentityResult =
-	| MatchServiceIdentitySuccess
-	| MatchServiceIdentityFailureResult;
+	MatchServiceIdentitySuccess | MatchServiceIdentityFailureResult;
 
 /** Input for {@linkcode matchServiceIdentity}. */
 export interface MatchServiceIdentityInput {

@@ -29,9 +29,7 @@ import {
  * (`'limit_exceeded'`, see {@linkcode ImportKeyErrorCode}).
  */
 export type ImportEncryptedKeyErrorCode =
-	| ImportKeyErrorCode
-	| 'invalid_password'
-	| 'kdf_iterations_exceeded';
+	ImportKeyErrorCode | 'invalid_password' | 'kdf_iterations_exceeded';
 
 /** Options for the encrypted PKCS#8 import functions. */
 export type ImportEncryptedKeyOptions = KdfLimitOptions;

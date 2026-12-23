@@ -25,9 +25,7 @@ export interface RsaOaepOptions {
  * checks gives `provider_failure`.
  */
 export type EncryptRsaOaepErrorCode =
-	| 'invalid_key'
-	| 'message_too_long'
-	| Extract<KeyOperationErrorCode, 'provider_failure'>;
+	'invalid_key' | 'message_too_long' | Extract<KeyOperationErrorCode, 'provider_failure'>;
 
 /** Structured failure payload for {@linkcode encryptRsaOaep}. */
 export interface EncryptRsaOaepFailure extends Micro509Error<EncryptRsaOaepErrorCode> {
@@ -49,9 +47,7 @@ export type EncryptRsaOaepResult =
  * reveal which. Distinguishable WebCrypto faults give `provider_failure`.
  */
 export type DecryptRsaOaepErrorCode =
-	| 'invalid_key'
-	| 'decryption_failed'
-	| Extract<KeyOperationErrorCode, 'provider_failure'>;
+	'invalid_key' | 'decryption_failed' | Extract<KeyOperationErrorCode, 'provider_failure'>;
 
 /** Structured failure payload for {@linkcode decryptRsaOaep}. */
 export interface DecryptRsaOaepFailure extends Micro509Error<DecryptRsaOaepErrorCode> {

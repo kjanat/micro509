@@ -12,12 +12,7 @@ import type { ParsedCertificate } from '#micro509/x509/certificate/model';
 
 /** Extended key usage purpose checked by {@linkcode checkExtendedKeyUsage}. */
 export type EkuCheckPurpose =
-	| 'serverAuth'
-	| 'clientAuth'
-	| 'codeSigning'
-	| 'emailProtection'
-	| 'timeStamping'
-	| 'ocspSigning';
+	'serverAuth' | 'clientAuth' | 'codeSigning' | 'emailProtection' | 'timeStamping' | 'ocspSigning';
 
 /** Result of {@linkcode checkExtendedKeyUsage}. Success carries no value; failure identifies the offending certificate. */
 export type EkuCheckResult =

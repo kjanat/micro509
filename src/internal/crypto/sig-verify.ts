@@ -199,8 +199,7 @@ export interface VerifySignatureConfigSuccess {
 
 /** Result of resolving signature algorithm OIDs into a {@linkcode VerifySignatureConfig}. */
 export type VerifySignatureConfigResult =
-	| VerifySignatureConfigSuccess
-	| VerifySignatureConfigFailure;
+	VerifySignatureConfigSuccess | VerifySignatureConfigFailure;
 
 /** Success branch of {@linkcode VerifySignedDataResult}. */
 export interface VerifySignedDataSuccess {
@@ -212,9 +211,7 @@ export interface VerifySignedDataSuccess {
 
 /** Result of a full signature verification: validity, unsupported params, or a runtime verification failure. */
 export type VerifySignedDataResult =
-	| VerifySignedDataSuccess
-	| VerifySignatureConfigFailure
-	| VerifySignedDataFailure;
+	VerifySignedDataSuccess | VerifySignatureConfigFailure | VerifySignedDataFailure;
 
 /**
  * Resolve algorithm OIDs into a {@linkcode VerifySignatureConfig}.

@@ -98,8 +98,7 @@ export type RelativeDistinguishedNameInput = readonly NameAttribute[];
 export type GeneralNameContentFailure = 'malformed' | 'unsupported';
 
 export type GeneralNameContentCheck =
-	| { readonly ok: true }
-	| { readonly ok: false; readonly reason: GeneralNameContentFailure };
+	{ readonly ok: true } | { readonly ok: false; readonly reason: GeneralNameContentFailure };
 
 /**
  * RFC 5280 §4.2.1.6 Subject Alternative Name / GeneralName.

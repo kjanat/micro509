@@ -62,18 +62,7 @@ export type IdnaResult =
 	| { readonly ok: false; readonly reason: IdnaFailure };
 
 type BidiClass =
-	| 'L'
-	| 'R'
-	| 'AL'
-	| 'AN'
-	| 'EN'
-	| 'ES'
-	| 'CS'
-	| 'ET'
-	| 'ON'
-	| 'BN'
-	| 'NSM'
-	| 'other';
+	'L' | 'R' | 'AL' | 'AN' | 'EN' | 'ES' | 'CS' | 'ET' | 'ON' | 'BN' | 'NSM' | 'other';
 
 const BIDI_TABLES: readonly (readonly [Exclude<BidiClass, 'other'>, readonly number[]])[] = [
 	['L', BIDI_L_RANGES],

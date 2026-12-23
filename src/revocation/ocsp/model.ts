@@ -95,12 +95,7 @@ export type OcspCertStatus = 'good' | 'revoked' | 'unknown';
 
 /** RFC 6960 overall response status — anything other than `'successful'` means the response body is absent or unusable. */
 export type OcspResponseStatus =
-	| 'successful'
-	| 'malformedRequest'
-	| 'internalError'
-	| 'tryLater'
-	| 'sigRequired'
-	| 'unauthorized';
+	'successful' | 'malformedRequest' | 'internalError' | 'tryLater' | 'sigRequired' | 'unauthorized';
 
 /**
  * Status of one certificate inside an OCSP BasicResponse.
@@ -246,9 +241,7 @@ export type CreateOcspCertStatusInput =
 
 /** Machine-readable reason an OCSP encoder rejected its construction input. */
 export type OcspEncoderErrorCode =
-	| 'invalid_date'
-	| 'invalid_revocation_reason_code'
-	| 'signer_certificate_key_mismatch';
+	'invalid_date' | 'invalid_revocation_reason_code' | 'signer_certificate_key_mismatch';
 
 /**
  * Input for {@linkcode createOcspResponse}.
@@ -333,10 +326,7 @@ export type VerifyOcspResponseSignatureResult =
  * - `'skip'`: no responder revocation checking.
  */
 export type OcspResponderRevocationPolicy =
-	| 'nocheck-or-evidence'
-	| 'honor-nocheck'
-	| 'require-evidence'
-	| 'skip';
+	'nocheck-or-evidence' | 'honor-nocheck' | 'require-evidence' | 'skip';
 
 /**
  * Input for {@linkcode validateOcspResponse}.

@@ -16,8 +16,7 @@ import { failureResult, rethrowIfInvariant, successResult } from '#micro509/resu
 
 /** Distinguish mismatched keys from incompatible parameters or a failed operation. */
 export type VerifyKeyPairErrorCode =
-	| Exclude<KeyOperationErrorCode, 'key_not_extractable'>
-	| 'decryption_failed';
+	Exclude<KeyOperationErrorCode, 'key_not_extractable'> | 'decryption_failed';
 
 /** Success means the two keys completed a fresh challenge. */
 export type VerifyKeyPairResult =

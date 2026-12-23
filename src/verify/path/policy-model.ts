@@ -77,8 +77,7 @@ export interface PolicyValidationState {
 
 /** Discriminant codes for policy-validation failures. */
 export type PolicyValidationFailureCode =
-	| 'explicit_policy_required'
-	| 'initial_policy_set_not_satisfied';
+	'explicit_policy_required' | 'initial_policy_set_not_satisfied';
 
 /** Diagnostic context for a policy-validation failure. */
 export interface PolicyValidationFailureDetails {

@@ -140,10 +140,7 @@ export async function certificateMatchesPrivateKey<
 
 /** Machine-readable failure reason for {@linkcode matchCertificatePrivateKey}. */
 export type MatchCertificatePrivateKeyErrorCode =
-	| 'malformed_certificate'
-	| KeyOperationErrorCode
-	| 'unsupported_algorithm'
-	| DecodeRefusalCode;
+	'malformed_certificate' | KeyOperationErrorCode | 'unsupported_algorithm' | DecodeRefusalCode;
 
 /** Structured failure payload for {@linkcode matchCertificatePrivateKey}. */
 export interface MatchCertificatePrivateKeyFailure
@@ -169,8 +166,7 @@ export type MatchCertificatePrivateKeyFailureResult = ErrorResult<
 
 /** Result of {@linkcode matchCertificatePrivateKey}. */
 export type MatchCertificatePrivateKeyResult =
-	| MatchCertificatePrivateKeySuccess
-	| MatchCertificatePrivateKeyFailureResult;
+	MatchCertificatePrivateKeySuccess | MatchCertificatePrivateKeyFailureResult;
 
 /**
  * Check whether a certificate's subject public key belongs to a private key,
