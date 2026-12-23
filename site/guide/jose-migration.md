@@ -49,9 +49,29 @@ Replace `new SignJWT(...).sign(key)` with
 `signJwt({ privateKey, algorithm, header, claims })`. Set NumericDates
 explicitly. The default `typ` is `JWT`.
 
-Replace `jwtVerify(token, key, options)` with `verifyJwt(token, options)`.
-Supply the algorithms, key source, token type, issuer and audience. Branch on
-[`result.ok`](./jose.md#handle-rejected-tokens) for verification failures.
+If your application already handles verification exceptions, replace
+`jwtVerify(token, key, options)` with `verifyJwtOrThrow(token, options)`:
+
+```ts
+import { verifyJwtOrThrow } from 'micro509/jose';
+
+const { claims } = await verifyJwtOrThrow(token, {
+  key,
+  algorithms: ['RS256'],
+  tokenType: { unchecked: true },
+  issuer,
+  audience: expectedAudience,
+  now: currentDate,
+  clockToleranceSeconds: 10,
+  maxAgeSeconds: 600,
+  requiredClaims: ['exp', 'iat', 'nbf', 'sub'],
+});
+```
+
+This policy deliberately leaves `typ` unchecked, as when omitting `typ`
+in jose. To handle verification failures as values instead, use `verifyJwt`
+with the claims options nested under `claims` and branch on
+[`result.ok`](./jose.md#handle-rejected-tokens).
 
 ### Read a token
 
@@ -107,7 +127,8 @@ policy accepts `{ unchecked: true }`.
 
 - Replace `maxTokenAge` with `maxAgeSeconds`. Convert duration strings to
   positive seconds. A maximum age requires `iat`.
-- Replace `currentDate: date` with `claims.now: () => date`.
+- Replace `currentDate: date` with `now: date` (`claims.now` in `verifyJwt`).
+  To preserve jose's integer-second clock, supply a `Date` truncated to seconds.
 - Convert clock tolerance to seconds. `clockToleranceSeconds` accepts 0 to
   600 and defaults to 0 for `exp`, `nbf` and `iat`.
 

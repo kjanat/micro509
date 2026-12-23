@@ -35,7 +35,7 @@ import {
 	verifyPrepared,
 } from '#micro509/jose/jws';
 import type { JwsAlgorithm } from '#micro509/jose/jws-profile';
-import { successResult, throwMicro509Error } from '#micro509/result/result';
+import { successResult, throwMicro509Error, unwrap } from '#micro509/result/result';
 
 /** Largest clock tolerance {@linkcode JwtClaimsPolicy.clockToleranceSeconds} accepts. */
 export const MAX_CLOCK_TOLERANCE_SECONDS = 600;
@@ -91,8 +91,8 @@ export interface JwtClaimsPolicy {
 	readonly audience: string | readonly string[] | Unchecked;
 	/** Claims that must be present. Default `['exp']`. */
 	readonly requiredClaims?: readonly string[];
-	/** The clock. Default is the system time. */
-	readonly now?: () => Date;
+	/** A fixed time (copied when configured) or a clock function. Default is the system time. */
+	readonly now?: Date | (() => Date);
 	/** Leeway in seconds for `exp`, `nbf` and `iat`, from 0 to 600. Default `0`. */
 	readonly clockToleranceSeconds?: number;
 	/** Oldest acceptable token age in seconds, measured from `iat`. Requires `iat`. */
@@ -106,6 +106,9 @@ export interface VerifyJwtOptions extends VerifyJwsOptions {
 	/** Claims policy. */
 	readonly claims: JwtClaimsPolicy;
 }
+
+/** Signature and claims policy for {@linkcode verifyJwtOrThrow}, in one object. */
+export interface VerifyJwtOrThrowOptions extends VerifyJwsOptions, JwtClaimsPolicy {}
 
 /** Input for {@linkcode signJwt}. */
 export interface SignJwtInput extends Omit<SignJwsInput, 'payload'> {
@@ -224,9 +227,10 @@ function prepareClaims(
 	if (futureIssuedAt !== undefined && futureIssuedAt !== 'reject' && futureIssuedAt !== 'allow') {
 		return joseFailure('invalid_options', "futureIssuedAt must be 'reject' or 'allow'");
 	}
-	if (now !== undefined && typeof now !== 'function') {
-		return joseFailure('invalid_options', 'now must be a function');
+	if (now !== undefined && !(now instanceof Date) && typeof now !== 'function') {
+		return joseFailure('invalid_options', 'now must be a Date or a function');
 	}
+	const clock = now instanceof Date ? new Date(now) : now;
 	const issuers = expectedValues(configuredIssuer ?? policy.issuer);
 	const audiences = expectedValues(policy.audience);
 	if (issuers === null || audiences === null)
@@ -238,7 +242,7 @@ function prepareClaims(
 		issuers,
 		audiences,
 		required: [...required],
-		now: now ?? (() => new Date()),
+		now: typeof clock === 'function' ? clock : () => clock ?? new Date(),
 		toleranceSeconds: tolerance,
 		maxAgeSeconds: maxAge,
 		allowFutureIssuedAt: futureIssuedAt === 'allow',
@@ -352,6 +356,18 @@ export async function verifyJwt(
 	if (!jws.ok) return jws;
 	const claims = decodeClaims(jws.value.header, jws.value.payload, prepared.value.limits);
 	return claims.ok ? authenticateClaims(jws.value, claims.value, claimsPolicy.value) : claims;
+}
+
+/**
+ * Verifies a JWT like {@linkcode verifyJwt}, returning the authenticated claims and header directly.
+ * Throws a `ResultError` carrying the original structured failure (see `isResultError` and
+ * {@linkcode VerifyJwtErrorCode}). Signature and claims policy values are supplied in one object.
+ */
+export async function verifyJwtOrThrow(
+	token: string,
+	options: VerifyJwtOrThrowOptions,
+): Promise<VerifiedJwt> {
+	return unwrap(await verifyJwt(token, { ...options, claims: options }));
 }
 
 /** Per-issuer verification settings. Each uses one exact issuer, with shared parsing limits. */

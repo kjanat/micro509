@@ -82,6 +82,7 @@ export type {
 	UnverifiedJwt,
 	VerifiedJwt,
 	VerifyJwtOptions,
+	VerifyJwtOrThrowOptions,
 } from '#micro509/jose/jwt';
 export {
 	createJwtIssuerVerifier,
@@ -89,6 +90,7 @@ export {
 	MAX_CLOCK_TOLERANCE_SECONDS,
 	signJwt,
 	verifyJwt,
+	verifyJwtOrThrow,
 } from '#micro509/jose/jwt';
 export type {
 	JwksRequestInit,
