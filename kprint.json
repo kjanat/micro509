@@ -107,7 +107,7 @@
 		"https://plugins.dprint.dev/kjanat/shfmt-1.1.1.wasm",
 		"https://plugins.dprint.dev/kjanat/sortpackagejson-0.2.1.wasm",
 		"https://plugins.dprint.dev/kjanat/svg-v0.4.1.wasm",
-		"npm:@dprint/biome@0.16.2",
+		"npm:@dprint/biome@0.16.3",
 		"npm:dprint-plugin-malva@0.16.2",
 		"npm:@dprint/json@0.28.3",
 		"npm:@dprint/markdown@0.31.1",
